@@ -262,6 +262,18 @@ final class AuthModel {
         await loadTeam()
     }
 
+    /// Changes the account's name, and the name the team sees.
+    func updateName(_ name: String) async throws {
+        guard let uid, account != nil else { throw AccountError.notSignedIn }
+        let batch = db.batch()
+        batch.setData(["name": name], forDocument: db.collection("users").document(uid), merge: true)
+        if let teamID = account?.teamID {
+            batch.setData(["name": name], forDocument: db.collection("teams").document(teamID).collection("members").document(uid), merge: true)
+        }
+        try await batch.commit()
+        account?.name = name
+    }
+
     /// Done with setup: show the tabs.
     func finishSetup() {
         if account != nil {

@@ -1,0 +1,132 @@
+import SwiftUI
+
+/// The coach's Profile tab: their account, the team and its join code, timing settings, and sign out.
+struct CoachProfileView: View {
+    @Environment(AuthModel.self) private var auth
+    @Environment(TrackBoardModel.self) private var board
+    @AppStorage(TimingSettings.restSoundsKey) private var restSounds = true
+    @AppStorage(TimingSettings.volumeButtonsKey) private var volumeButtons = false
+
+    @State private var name = ""
+    @State private var isCreatingTeam = false
+    @State private var nameError: String?
+
+    private var trimmedName: String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    HStack(spacing: 16) {
+                        Text(initials)
+                            .font(.title2.bold())
+                            .foregroundStyle(.white)
+                            .frame(width: 64, height: 64)
+                            .background(Theme.blue, in: .circle)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(auth.account?.name ?? "Coach")
+                                .font(.title3.bold())
+                            Text(auth.team.map { "Coach · \($0.name)" } ?? "Coach")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                Section {
+                    TextField("Name", text: $name)
+                        .textContentType(.name)
+                        .onSubmit(saveName)
+                    if let email = auth.email {
+                        LabeledContent("Email", value: email)
+                    }
+                } header: {
+                    Text("Account")
+                } footer: {
+                    if let nameError {
+                        Text(nameError).foregroundStyle(.red)
+                    }
+                }
+
+                Section {
+                    if let team = auth.team {
+                        LabeledContent("Team", value: team.name)
+                        LabeledContent("Join Code") {
+                            Text(team.joinCode)
+                                .font(.system(.body, design: .monospaced).weight(.semibold))
+                                .textSelection(.enabled)
+                        }
+                        ShareLink(
+                            "Share Join Code",
+                            item: "Join \(team.name) on TracKing with code \(team.joinCode)"
+                        )
+                    } else {
+                        Button("Create a Team", systemImage: "person.3.fill") {
+                            isCreatingTeam = true
+                        }
+                    }
+                } header: {
+                    Text("Team")
+                } footer: {
+                    if auth.team != nil {
+                        Text("Athletes enter this code when they set up their account.")
+                    }
+                }
+
+                Section {
+                    Toggle("Rest Beeps", systemImage: "speaker.wave.2", isOn: $restSounds)
+                    Toggle("Volume Buttons Tap Finish", systemImage: "hand.tap", isOn: $volumeButtons)
+                } header: {
+                    Text("Timing")
+                } footer: {
+                    Text("Rest beeps play with 10 seconds left and when rest is over. Volume buttons are a test feature: they hold the phone's volume while the Workout tab is open.")
+                }
+
+                Section {
+                    Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                        auth.signOut()
+                    }
+                }
+            }
+            .navigationTitle("Profile")
+            .sheet(isPresented: $isCreatingTeam) {
+                TeamSetupView { isCreatingTeam = false }
+            }
+            .onAppear { name = auth.account?.name ?? "" }
+            .onChange(of: volumeButtons) { board.volumeButtonSettingChanged() }
+        }
+    }
+
+    private var initials: String {
+        let letters = (auth.account?.name ?? "")
+            .split(separator: " ")
+            .prefix(2)
+            .compactMap(\.first)
+            .map(String.init)
+            .joined()
+            .uppercased()
+        return letters.isEmpty ? "C" : letters
+    }
+
+    private func saveName() {
+        guard !trimmedName.isEmpty, trimmedName != auth.account?.name else { return }
+        nameError = nil
+        Task {
+            do {
+                try await auth.updateName(trimmedName)
+            } catch {
+                nameError = error.localizedDescription
+            }
+        }
+    }
+}
+
+#Preview {
+    CoachProfileView()
+        .environment(AuthModel())
+        .environment(TrackBoardModel())
+}

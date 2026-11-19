@@ -15,8 +15,6 @@ struct CoachWorkoutView: View {
     @State private var planSessionID: String?
     @State private var isCombining = false
     @State private var editing: EditPlanRoute?
-    @AppStorage(TimingSettings.restSoundsKey) private var restSounds = true
-    @AppStorage(TimingSettings.volumeButtonsKey) private var volumeButtons = false
 
     enum Mode: String, CaseIterable {
         case timing = "Timing"
@@ -79,12 +77,6 @@ struct CoachWorkoutView: View {
                 GroupWorkoutEditor(group: route.group, workout: route.workout)
             }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Menu("Timing Options", systemImage: "gearshape") {
-                        Toggle("Rest Beeps", systemImage: "speaker.wave.2", isOn: $restSounds)
-                        Toggle("Volume Buttons Tap Finish", systemImage: "hand.tap", isOn: $volumeButtons)
-                    }
-                }
                 ToolbarItem(placement: .primaryAction) {
                     Button("Combine Groups", systemImage: "rectangle.stack.badge.plus") {
                         isCombining = true
@@ -100,7 +92,6 @@ struct CoachWorkoutView: View {
         }
         .onAppear { board.workoutTitle = workout?.title ?? "" }
         .onChange(of: date) { board.workoutTitle = workout?.title ?? "" }
-        .onChange(of: volumeButtons) { board.volumeButtonSettingChanged() }
     }
 
     /// Opens the plan editor for the group on screen. Combined groups each have their own

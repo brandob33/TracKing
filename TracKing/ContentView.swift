@@ -113,6 +113,9 @@ struct ContentView: View {
             Tab("Team", systemImage: "person.3.fill") {
                 CoachView()
             }
+            Tab("Profile", systemImage: "person.crop.circle") {
+                CoachProfileView()
+            }
         }
     }
 
