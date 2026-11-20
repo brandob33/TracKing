@@ -2,7 +2,7 @@ import SwiftUI
 import SwiftData
 
 /// What kind of account someone has. It's picked when the account is created and decides
-/// which tabs they get: the coach's (Workout, Results, Team) or the athlete's (Today, History, Profile).
+/// which tabs they get: the coach's (Workout, Results, Library, Team, Profile) or the athlete's (Today, History, Profile).
 enum AppRole: String, Codable {
     case coach
     case athlete
@@ -109,6 +109,9 @@ struct ContentView: View {
             }
             Tab("Results", systemImage: "tablecells") {
                 CoachResultsView()
+            }
+            Tab("Library", systemImage: "books.vertical.fill") {
+                LibraryView()
             }
             Tab("Team", systemImage: "person.3.fill") {
                 CoachView()

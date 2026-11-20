@@ -1,0 +1,270 @@
+import Foundation
+import SwiftData
+
+// MARK: - Plan values
+
+/// One set in a saved plan, e.g. "SS · 2 × 120m @ 85%". A plain value, so plans can be copied,
+/// edited as drafts, and saved to Firestore as-is. Becomes a `WorkoutSet` when scheduled.
+struct PlannedSet: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var label = ""
+    var setCount = 1
+    var reps = 1
+    var distanceMeters: Int?
+    var intensityPercent: Int?
+    var surface = ""
+    var restSeconds = 0
+    var setRestSeconds = 0
+    var notes = ""
+    /// The event group (or athlete) this set is for; `nil` means everyone.
+    var groupID: String?
+    var targets: [GroupTarget] = []
+
+    init() {}
+
+    init(from workoutSet: WorkoutSet) {
+        label = workoutSet.label
+        setCount = workoutSet.setCount
+        reps = workoutSet.reps
+        distanceMeters = workoutSet.distanceMeters
+        intensityPercent = workoutSet.intensityPercent
+        surface = workoutSet.surface
+        restSeconds = workoutSet.restSeconds
+        setRestSeconds = workoutSet.setRestSeconds
+        notes = workoutSet.notes
+        groupID = workoutSet.groupID
+        targets = workoutSet.targets
+    }
+
+    func makeWorkoutSet(order: Int) -> WorkoutSet {
+        WorkoutSet(
+            order: order,
+            label: label,
+            setCount: setCount,
+            reps: reps,
+            distanceMeters: distanceMeters,
+            intensityPercent: intensityPercent,
+            surface: surface,
+            restSeconds: restSeconds,
+            setRestSeconds: setRestSeconds,
+            notes: notes,
+            groupID: groupID,
+            targets: targets
+        )
+    }
+
+    /// The editor's draft for this set.
+    var draft: SetDraft {
+        SetDraft(from: makeWorkoutSet(order: 0))
+    }
+
+    /// Takes the editor's changes, keeping this set's ID and group.
+    mutating func apply(_ draft: SetDraft) {
+        let scratch = makeWorkoutSet(order: 0)
+        draft.apply(to: scratch)
+        var updated = PlannedSet(from: scratch)
+        updated.id = id
+        updated.groupID = groupID
+        self = updated
+    }
+
+    /// e.g. "SS · 2 × 120m · 85% · Grass"
+    var summary: String {
+        makeWorkoutSet(order: 0).summary
+    }
+}
+
+/// One numbered unit of a saved plan: a warm-up, running block, lift, recovery, and so on.
+struct PlannedUnit: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var kind: UnitKind
+    var title: String
+    var details = ""
+    /// Routines from the Library's warm-ups and drills, by name.
+    var seriesNames: [String] = []
+    var groupNotes: [GroupNote] = []
+    var exercises: [UnitExercise] = []
+    var sets: [PlannedSet] = []
+
+    func makeUnit(order: Int, startTimes: [GroupStartTime]) -> WorkoutUnit {
+        WorkoutUnit(
+            order: order,
+            kind: kind,
+            title: title,
+            details: details,
+            seriesNames: seriesNames,
+            startTimes: startTimes,
+            groupNotes: groupNotes,
+            exercises: exercises,
+            sets: sets.enumerated().map { $0.element.makeWorkoutSet(order: $0.offset) }
+        )
+    }
+}
+
+/// One day of a saved plan. In a week plan, a day with nothing in it is a rest day.
+struct PlannedDay: Codable, Hashable {
+    var title = ""
+    var notes = ""
+    var location = ""
+    /// When practice starts for everyone, if the coach set one.
+    var startTime: GroupStartTime?
+    var units: [PlannedUnit] = []
+
+    var isEmpty: Bool {
+        title.trimmingCharacters(in: .whitespaces).isEmpty && units.isEmpty
+    }
+
+    /// A workout for this day, ready to insert. The start time goes on the first unit.
+    func makeWorkout(on date: Date, sessionNumber: Int, calendar: Calendar = .current) -> Workout {
+        let noon = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: date) ?? date
+        let workout = Workout(
+            date: noon,
+            sessionNumber: sessionNumber,
+            title: title.isEmpty ? "Workout" : title,
+            notes: notes,
+            location: location
+        )
+        workout.units = units.enumerated().map { index, unit in
+            unit.makeUnit(order: index, startTimes: index == 0 ? (startTime.map { [$0] } ?? []) : [])
+        }
+        return workout
+    }
+}
+
+// MARK: - Library items
+
+/// A saved single-day workout in the Library.
+@Model
+final class WorkoutTemplate {
+    var name: String
+    var createdAt: Date
+    /// The day, stored as JSON so the whole plan is one value.
+    var dayData: Data
+
+    init(name: String, day: PlannedDay, createdAt: Date = .now) {
+        self.name = name
+        self.createdAt = createdAt
+        self.dayData = (try? JSONEncoder().encode(day)) ?? Data()
+    }
+
+    var day: PlannedDay {
+        get { (try? JSONDecoder().decode(PlannedDay.self, from: dayData)) ?? PlannedDay() }
+        set { dayData = (try? JSONEncoder().encode(newValue)) ?? dayData }
+    }
+}
+
+/// A saved week in the Library: Monday through Sunday, with any days left empty.
+@Model
+final class WeekTemplate {
+    var name: String
+    var createdAt: Date
+    var phase: String
+    var focus: String
+    var notes: String
+    /// Seven days, Monday first, stored as JSON.
+    var daysData: Data
+
+    init(name: String, days: [PlannedDay] = Array(repeating: PlannedDay(), count: 7), phase: String = "", focus: String = "", notes: String = "", createdAt: Date = .now) {
+        self.name = name
+        self.phase = phase
+        self.focus = focus
+        self.notes = notes
+        self.createdAt = createdAt
+        self.daysData = (try? JSONEncoder().encode(days)) ?? Data()
+    }
+
+    var days: [PlannedDay] {
+        get {
+            let decoded = (try? JSONDecoder().decode([PlannedDay].self, from: daysData)) ?? []
+            return decoded + Array(repeating: PlannedDay(), count: max(0, 7 - decoded.count))
+        }
+        set { daysData = (try? JSONEncoder().encode(newValue)) ?? daysData }
+    }
+
+    var plannedDayCount: Int {
+        days.count { !$0.isEmpty }
+    }
+}
+
+extension Calendar {
+    static let weekdayNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+    /// The Monday on or before a date.
+    func monday(onOrBefore date: Date) -> Date {
+        let day = startOfDay(for: date)
+        let daysSinceMonday = (component(.weekday, from: day) - 2 + 7) % 7
+        return self.date(byAdding: .day, value: -daysSinceMonday, to: day) ?? day
+    }
+}
+
+// MARK: - Scheduling
+
+enum PlanScheduler {
+    /// Workouts already on any of these days. Scheduling replaces them, along with their logged times.
+    @MainActor
+    static func existingWorkouts(on dates: [Date], in context: ModelContext, calendar: Calendar = .current) -> [Workout] {
+        let all = (try? context.fetch(FetchDescriptor<Workout>())) ?? []
+        return all.filter { workout in dates.contains { calendar.isDate(workout.date, inSameDayAs: $0) } }
+    }
+
+    /// Puts one day's plan on the calendar, replacing anything already on that date.
+    @MainActor
+    static func schedule(_ day: PlannedDay, on date: Date, in context: ModelContext, calendar: Calendar = .current) {
+        for workout in existingWorkouts(on: [date], in: context, calendar: calendar) {
+            context.delete(workout)
+        }
+        let monday = calendar.monday(onOrBefore: date)
+        let week = trainingWeek(startingOn: monday, in: context)
+        let sessionNumber = calendar.dateComponents([.day], from: monday, to: calendar.startOfDay(for: date)).day.map { $0 + 1 } ?? 1
+        let workout = day.makeWorkout(on: date, sessionNumber: sessionNumber, calendar: calendar)
+        workout.week = week
+        context.insert(workout)
+    }
+
+    /// Puts a week's plan on the calendar starting that Monday. Empty days are left as rest days
+    /// and anything already on them stays.
+    @MainActor
+    static func schedule(
+        days: [PlannedDay],
+        phase: String,
+        focus: String,
+        notes: String,
+        weekOf monday: Date,
+        in context: ModelContext,
+        calendar: Calendar = .current
+    ) {
+        let week = trainingWeek(startingOn: monday, in: context)
+        if !phase.isEmpty { week.phase = phase }
+        week.focus = focus
+        if !notes.isEmpty { week.notes = notes }
+
+        for (offset, day) in days.enumerated() where !day.isEmpty {
+            guard let date = calendar.date(byAdding: .day, value: offset, to: monday) else { continue }
+            for workout in existingWorkouts(on: [date], in: context, calendar: calendar) {
+                context.delete(workout)
+            }
+            let workout = day.makeWorkout(on: date, sessionNumber: offset + 1, calendar: calendar)
+            workout.week = week
+            context.insert(workout)
+        }
+    }
+
+    /// The dates a week plan would fill, for warning about what it replaces.
+    static func plannedDates(for days: [PlannedDay], weekOf monday: Date, calendar: Calendar = .current) -> [Date] {
+        days.enumerated().compactMap { offset, day in
+            day.isEmpty ? nil : calendar.date(byAdding: .day, value: offset, to: monday)
+        }
+    }
+
+    /// The training week starting that Monday, made if there isn't one.
+    @MainActor
+    private static func trainingWeek(startingOn monday: Date, in context: ModelContext) -> TrainingWeek {
+        let weeks = (try? context.fetch(FetchDescriptor<TrainingWeek>())) ?? []
+        if let existing = weeks.first(where: { Calendar.current.isDate($0.startDate, inSameDayAs: monday) }) {
+            return existing
+        }
+        let week = TrainingWeek(startDate: monday, teamName: "", phase: "", mesocycle: 0, microcycle: 0)
+        context.insert(week)
+        return week
+    }
+}

@@ -22,51 +22,7 @@ struct SetEditorView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Reps") {
-                    TextField("Label, e.g. SS or Accelerations", text: $draft.label)
-                    Stepper("Sets: \(draft.setCount)", value: $draft.setCount, in: 1...20)
-                    Stepper("Reps: \(draft.reps)", value: $draft.reps, in: 1...50)
-                    NumberField(title: "Distance", unit: "m", text: $draft.distanceText)
-                    NumberField(title: "Intensity", unit: "%", text: $draft.intensityText)
-                    TextField("Surface, e.g. Grass or Track", text: $draft.surface)
-                }
-
-                Section {
-                    TimeField(title: "Between Reps", prompt: "e.g. 4:00", text: $draft.restText)
-                    if draft.setCount > 1 {
-                        TimeField(title: "Between Sets", prompt: "e.g. 8:00", text: $draft.setRestText)
-                    }
-                } header: {
-                    Text("Rest")
-                }
-
-                Section {
-                    Picker("Goal Times", selection: $draft.goalMode) {
-                        ForEach(GoalMode.allCases, id: \.self) { mode in
-                            Text(mode.title).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-
-                    switch draft.goalMode {
-                    case .none:
-                        EmptyView()
-                    case .same:
-                        TargetFields(target: $draft.everyone)
-                    case .separate:
-                        TargetFields(title: "Men", target: $draft.men)
-                        TargetFields(title: "Women", target: $draft.women)
-                    }
-                } header: {
-                    Text("Goal Times")
-                } footer: {
-                    Text(draft.goalMode.footer)
-                }
-
-                Section("Notes") {
-                    TextField("Optional", text: $draft.notes, axis: .vertical)
-                        .lineLimit(2...6)
-                }
+                SetDraftSections(draft: $draft)
             }
             .navigationTitle(existing == nil ? "New Set" : "Edit Set")
             .navigationBarTitleDisplayMode(.inline)
@@ -94,6 +50,60 @@ struct SetEditorView: View {
             let workoutSet = WorkoutSet(order: nextOrder, reps: draft.reps, groupID: groupID)
             draft.apply(to: workoutSet)
             unit.sets.append(workoutSet)
+        }
+    }
+}
+
+/// The fields for one set: reps and distance, rest, goal times, and notes. Shared by the
+/// per-group set editor and the Library's workout editor.
+struct SetDraftSections: View {
+    @Binding var draft: SetDraft
+
+    var body: some View {
+        Section("Reps") {
+            TextField("Label, e.g. SS or Accelerations", text: $draft.label)
+            Stepper("Sets: \(draft.setCount)", value: $draft.setCount, in: 1...20)
+            Stepper("Reps: \(draft.reps)", value: $draft.reps, in: 1...50)
+            NumberField(title: "Distance", unit: "m", text: $draft.distanceText)
+            NumberField(title: "Intensity", unit: "%", text: $draft.intensityText)
+            TextField("Surface, e.g. Grass or Track", text: $draft.surface)
+        }
+
+        Section {
+            TimeField(title: "Between Reps", prompt: "e.g. 4:00", text: $draft.restText)
+            if draft.setCount > 1 {
+                TimeField(title: "Between Sets", prompt: "e.g. 8:00", text: $draft.setRestText)
+            }
+        } header: {
+            Text("Rest")
+        }
+
+        Section {
+            Picker("Goal Times", selection: $draft.goalMode) {
+                ForEach(GoalMode.allCases, id: \.self) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            switch draft.goalMode {
+            case .none:
+                EmptyView()
+            case .same:
+                TargetFields(target: $draft.everyone)
+            case .separate:
+                TargetFields(title: "Men", target: $draft.men)
+                TargetFields(title: "Women", target: $draft.women)
+            }
+        } header: {
+            Text("Goal Times")
+        } footer: {
+            Text(draft.goalMode.footer)
+        }
+
+        Section("Notes") {
+            TextField("Optional", text: $draft.notes, axis: .vertical)
+                .lineLimit(2...6)
         }
     }
 }

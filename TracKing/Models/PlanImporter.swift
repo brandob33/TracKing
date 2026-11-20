@@ -1,0 +1,343 @@
+import Foundation
+import FoundationModels
+import PDFKit
+import UIKit
+
+// MARK: - What the model fills in
+
+// These mirror the Library's plan types, kept small and simple (no optionals) so they fit the
+// on-device model's 4K-token window alongside the document. Zero or empty means "not listed".
+
+@Generable(description: "One day of a track and field practice plan")
+struct ImportedDay {
+    @Guide(description: "Short title for the day, e.g. Speed Endurance. Empty if it's a rest day.")
+    var title: String
+    @Guide(description: "Practice start time if listed, e.g. 1:30 PM. Empty if not listed.")
+    var startTime: String
+    @Guide(description: "The numbered units in order, e.g. warm up, workout, cool down, lift, recovery.")
+    var units: [ImportedUnit]
+}
+
+@Generable
+struct ImportedUnit {
+    var kind: ImportedKind
+    var title: String
+    @Guide(description: "Any other instructions for this unit, in the coach's words")
+    var details: String
+    @Guide(description: "Named routines, e.g. Warm Up Series A, CD Series C, Shin Circuit")
+    var routines: [String]
+    @Guide(description: "Timed running reps, e.g. 2x120 @ 85%")
+    var sets: [ImportedSet]
+    @Guide(description: "Lifting or strength exercises, e.g. Hip Thrust Complex 2 sets of 8")
+    var exercises: [ImportedExercise]
+    @Guide(description: "Notes for one group or athlete, e.g. Hurdlers = above + drills")
+    var groupNotes: [ImportedNote]
+}
+
+@Generable
+enum ImportedKind {
+    case warmUp, running, mobility, drills, plyometrics, strength, coolDown, rehab, recovery, lifestyle, activeRest
+}
+
+@Generable
+struct ImportedSet {
+    @Guide(description: "Label like SS or LS, else empty")
+    var label: String
+    @Guide(description: "Number of sets, usually 1")
+    var sets: Int
+    var reps: Int
+    @Guide(description: "Distance in meters, 0 if none")
+    var meters: Int
+    @Guide(description: "Effort percent, 0 if none")
+    var intensityPercent: Int
+    @Guide(description: "e.g. Grass or Track, else empty")
+    var surface: String
+    @Guide(description: "Rest between reps in minutes, 0 if none")
+    var restMinutes: Double
+    @Guide(description: "Group or athlete this set is only for, else empty")
+    var onlyFor: String
+    var goals: [ImportedGoal]
+}
+
+@Generable
+struct ImportedGoal {
+    @Guide(description: "Men, Women, or empty for everyone")
+    var who: String
+    @Guide(description: "Pace per 100m in seconds, the number in parentheses. 0 if none.")
+    var pacePer100: Double
+    @Guide(description: "Goal time in seconds")
+    var seconds: Double
+    @Guide(description: "Upper end of a range like 9-10, else 0")
+    var upTo: Double
+}
+
+@Generable
+struct ImportedExercise {
+    var name: String
+    var sets: Int
+    var reps: Int
+    var notes: String
+}
+
+@Generable
+struct ImportedNote {
+    @Guide(description: "The group or athlete, e.g. Hurdlers or Macaria")
+    var who: String
+    var text: String
+}
+
+@Generable(description: "Named warm-up, cool-down, or drill routines and their drills")
+struct ImportedRoutines {
+    var routines: [ImportedRoutine]
+}
+
+@Generable
+struct ImportedRoutine {
+    var name: String
+    var drills: [String]
+}
+
+// MARK: - Importer
+
+/// Reads a coach's PDF (usually an Excel sheet saved as PDF) and fills in Library plans with
+/// Apple's on-device model. The page is sent as an image along with its text, since grid
+/// layouts come out jumbled as plain text. Nothing is saved: results open in the editor for review.
+enum PlanImporter {
+    enum ImportError: LocalizedError {
+        case unreadable
+        case modelUnavailable(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .unreadable: "This PDF couldn't be read. Try exporting it again."
+            case .modelUnavailable(let reason): reason
+            }
+        }
+    }
+
+    /// Why the on-device model can't be used, or `nil` if it's ready.
+    static var unavailableReason: String? {
+        switch SystemLanguageModel.default.availability {
+        case .available:
+            return nil
+        case .unavailable(.deviceNotEligible):
+            return "This iPhone doesn't support Apple Intelligence."
+        case .unavailable(.appleIntelligenceNotEnabled):
+            return "Turn on Apple Intelligence in Settings to read documents."
+        case .unavailable(.modelNotReady):
+            return "Apple Intelligence is still downloading. Try again in a few minutes."
+        case .unavailable:
+            return "Apple Intelligence isn't available right now."
+        }
+    }
+
+    /// The document's text and a picture of each page.
+    struct Document {
+        let text: String
+        let pages: [CGImage]
+        let fileName: String
+    }
+
+    static func load(_ url: URL) throws -> Document {
+        let didAccess = url.startAccessingSecurityScopedResource()
+        defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
+        guard let pdf = PDFDocument(url: url) else { throw ImportError.unreadable }
+
+        var pages: [CGImage] = []
+        for index in 0..<min(pdf.pageCount, 3) {
+            guard let page = pdf.page(at: index) else { continue }
+            let bounds = page.bounds(for: .mediaBox)
+            // Big enough to read small spreadsheet text; the framework scales it for the model.
+            let scale = 2000 / max(bounds.width, bounds.height)
+            let size = CGSize(width: bounds.width * scale, height: bounds.height * scale)
+            if let image = page.thumbnail(of: size, for: .mediaBox).cgImage {
+                pages.append(image)
+            }
+        }
+        let text = (pdf.string ?? "")
+            .replacingOccurrences(of: "\n\n", with: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return Document(text: text, pages: pages, fileName: url.deletingPathExtension().lastPathComponent)
+    }
+
+    private static let instructions = """
+        You read track and field practice plans written by coaches, often spreadsheets saved as PDF. \
+        Copy what the coach wrote; don't invent anything. Times like (13.5) 16.0 mean a pace per \
+        100m of 13.5 and a goal of 16.0 seconds. M is men, W is women. R: 6 means 6 minutes rest.
+        """
+
+    /// Reads one weekday's column from a weekly plan.
+    static func day(_ weekday: String, in document: Document) async throws -> ImportedDay {
+        try await respond(generating: ImportedDay.self, document: document) {
+            """
+            This weekly plan has one column per day. Read only the \(weekday) column, top to bottom, \
+            and fill in that day. If \(weekday) is a rest day or empty, give an empty title and no units.
+            """
+        }
+    }
+
+    /// Reads a document that holds a single day's workout.
+    static func singleDay(in document: Document) async throws -> ImportedDay {
+        try await respond(generating: ImportedDay.self, document: document) {
+            "This document holds one practice. Fill in that day."
+        }
+    }
+
+    /// Reads every named routine (warm-ups, cool-downs, drill series) and its drills.
+    static func routines(in document: Document) async throws -> ImportedRoutines {
+        try await respond(generating: ImportedRoutines.self, document: document) {
+            "List every named warm-up, cool-down, or drill routine in this document, with its drills in order."
+        }
+    }
+
+    /// Asks with the page images and text, then with text alone if that doesn't fit the model.
+    private static func respond<Content: Generable>(
+        generating type: Content.Type,
+        document: Document,
+        task: () -> String
+    ) async throws -> Content {
+        if let reason = unavailableReason {
+            throw ImportError.modelUnavailable(reason)
+        }
+        let request = task()
+        let text = String(document.text.prefix(6000))
+
+        do {
+            let session = LanguageModelSession(instructions: instructions)
+            return try await session.respond(generating: type) {
+                request
+                "Document text:"
+                text
+                for page in document.pages.prefix(1) {
+                    Attachment(page)
+                }
+            }.content
+        } catch LanguageModelError.contextSizeExceeded {
+            // The page image plus text was too much for the on-device model; try the text alone.
+            let session = LanguageModelSession(instructions: instructions)
+            return try await session.respond(generating: type) {
+                request
+                "Document text:"
+                String(text.prefix(4000))
+            }.content
+        }
+    }
+}
+
+// MARK: - Into Library plans
+
+extension ImportedDay {
+    /// Turns what the model read into a Library day, matching group names to the team's groups.
+    func plannedDay(groups: [EventGroup]) -> PlannedDay {
+        PlannedDay(
+            title: title.trimmingCharacters(in: .whitespacesAndNewlines),
+            startTime: GroupStartTime(parsing: startTime),
+            units: units.map { $0.plannedUnit(groups: groups) }
+        )
+    }
+}
+
+extension ImportedUnit {
+    func plannedUnit(groups: [EventGroup]) -> PlannedUnit {
+        let unitKind = kind.unitKind
+        return PlannedUnit(
+            kind: unitKind,
+            title: title.isEmpty ? unitKind.title : title,
+            details: details,
+            seriesNames: routines.filter { !$0.isEmpty },
+            groupNotes: groupNotes.filter { !$0.text.isEmpty }.map {
+                GroupNote(groupID: GroupMatcher.groupID(for: $0.who, in: groups), text: $0.text)
+            },
+            exercises: exercises.filter { !$0.name.isEmpty }.map {
+                UnitExercise(name: $0.name, sets: max($0.sets, 1), reps: max($0.reps, 1), notes: $0.notes)
+            },
+            sets: sets.filter { $0.reps > 0 }.map { $0.plannedSet(groups: groups) }
+        )
+    }
+}
+
+extension ImportedSet {
+    func plannedSet(groups: [EventGroup]) -> PlannedSet {
+        var plannedSet = PlannedSet()
+        plannedSet.label = label
+        plannedSet.setCount = max(sets, 1)
+        plannedSet.reps = max(reps, 1)
+        plannedSet.distanceMeters = meters > 0 ? meters : nil
+        plannedSet.intensityPercent = intensityPercent > 0 ? intensityPercent : nil
+        plannedSet.surface = surface
+        plannedSet.restSeconds = Int((restMinutes * 60).rounded())
+        plannedSet.groupID = GroupMatcher.groupID(for: onlyFor, in: groups)
+        plannedSet.targets = goals.filter { $0.seconds > 0 }.map { goal in
+            GroupTarget(
+                groupID: GroupMatcher.genderID(for: goal.who),
+                pacePer100: goal.pacePer100 > 0 ? goal.pacePer100 : nil,
+                goalSeconds: goal.seconds,
+                goalMaxSeconds: goal.upTo > goal.seconds ? goal.upTo : nil
+            )
+        }
+        return plannedSet
+    }
+}
+
+extension ImportedKind {
+    var unitKind: UnitKind {
+        switch self {
+        case .warmUp: .warmUp
+        case .running: .running
+        case .mobility: .mobility
+        case .drills: .drills
+        case .plyometrics: .plyometrics
+        case .strength: .strength
+        case .coolDown: .coolDown
+        case .rehab: .rehab
+        case .recovery: .recovery
+        case .lifestyle: .lifestyle
+        case .activeRest: .activeRest
+        }
+    }
+}
+
+extension GroupStartTime {
+    /// Reads times like "1:30 PM", "1:30PM", or "13:30".
+    init?(parsing text: String) {
+        let cleaned = text.uppercased().replacingOccurrences(of: " ", with: "")
+        guard !cleaned.isEmpty else { return nil }
+        let isPM = cleaned.hasSuffix("PM")
+        let isAM = cleaned.hasSuffix("AM")
+        let digits = cleaned.replacingOccurrences(of: "AM", with: "").replacingOccurrences(of: "PM", with: "")
+        let parts = digits.split(separator: ":").compactMap { Int($0) }
+        guard let first = parts.first, first < 24 else { return nil }
+        var hour = first
+        if isPM, hour < 12 { hour += 12 }
+        if isAM, hour == 12 { hour = 0 }
+        self.init(groupID: nil, hour: hour, minute: parts.count > 1 ? min(parts[1], 59) : 0)
+    }
+}
+
+/// Matches names the coach wrote ("Hurdlers", "SS", "Macaria") to the team's groups.
+enum GroupMatcher {
+    static func genderID(for who: String) -> String? {
+        let lowered = who.lowercased().trimmingCharacters(in: .whitespaces)
+        if lowered.hasPrefix("m") { return TrainingGroup.men.id }
+        if lowered.hasPrefix("w") || lowered.hasPrefix("f") { return TrainingGroup.women.id }
+        return nil
+    }
+
+    static func groupID(for who: String, in groups: [EventGroup]) -> String? {
+        let lowered = who.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !lowered.isEmpty, !["everyone", "all", "team"].contains(lowered) else { return nil }
+        if let exact = groups.first(where: { $0.name.lowercased() == lowered }) {
+            return exact.groupID
+        }
+        // "Hurdlers" matches "Short Hurdles"; take the first group with a shared word stem.
+        let stem = String(lowered.prefix(5))
+        if let partial = groups.first(where: { $0.name.lowercased().contains(stem) }) {
+            return partial.groupID
+        }
+        // A single name is probably an athlete, e.g. "Macaria".
+        if !lowered.contains(" ") {
+            return TrainingGroup.athlete(who.trimmingCharacters(in: .whitespaces)).id
+        }
+        return nil
+    }
+}

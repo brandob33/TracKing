@@ -1,0 +1,275 @@
+import SwiftUI
+import SwiftData
+import UniformTypeIdentifiers
+
+/// Imports a coach's PDF into the Library: pick what's in it, choose the file, and Apple
+/// Intelligence fills in the plan. The result opens in the normal editor so the coach can fix
+/// anything before saving.
+struct PlanImportView: View {
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+    @Query(sort: \EventGroup.order) private var groups: [EventGroup]
+    @Query private var routines: [RoutineSeries]
+
+    @State private var kind = Kind.week
+    @State private var document: PlanImporter.Document?
+    @State private var isPickingFile = false
+    @State private var isReading = false
+    @State private var dayProgress: [DayProgress] = []
+    @State private var message: String?
+    @State private var result: ImportResult?
+
+    enum Kind: String, CaseIterable {
+        case week = "Week Plan"
+        case day = "Workout"
+        case routines = "Warm-ups"
+    }
+
+    struct DayProgress: Identifiable {
+        let weekday: String
+        var status: Status
+        var id: String { weekday }
+
+        enum Status: Equatable {
+            case waiting, reading, done(String), failed(String)
+        }
+    }
+
+    enum ImportResult {
+        case week(name: String, days: [PlannedDay])
+        case day(PlannedDay)
+        case routines([ImportedRoutine])
+    }
+
+    var body: some View {
+        switch result {
+        case .week(let name, let days):
+            // Review and fix in the normal editor; Save puts it in the Library.
+            WeekPlanEditor(template: nil, imported: (name, days))
+        case .day(let day):
+            WorkoutPlanEditor(template: nil, imported: day)
+        case .routines(let found):
+            ImportedRoutinesReview(routines: found, existingNames: Set(routines.map { $0.name.lowercased() }))
+        case nil:
+            importForm
+        }
+    }
+
+    private var importForm: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("What's in it", selection: $kind) {
+                        ForEach(Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                } footer: {
+                    Text(kindFooter)
+                }
+
+                Section {
+                    Button {
+                        isPickingFile = true
+                    } label: {
+                        Label(document?.fileName ?? "Choose PDF", systemImage: document == nil ? "doc.badge.plus" : "doc.fill")
+                    }
+                    if let page = document?.pages.first {
+                        Image(decorative: page, scale: 1)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxHeight: 220)
+                            .clipShape(.rect(cornerRadius: 8))
+                    }
+                }
+
+                if let reason = PlanImporter.unavailableReason {
+                    Section {
+                        Label(reason, systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                    }
+                }
+
+                if !dayProgress.isEmpty {
+                    Section("Reading") {
+                        ForEach(dayProgress) { day in
+                            LabeledContent(day.weekday) {
+                                switch day.status {
+                                case .waiting: Text("Waiting").foregroundStyle(.tertiary)
+                                case .reading: ProgressView()
+                                case .done(let summary): Text(summary).foregroundStyle(.secondary)
+                                case .failed(let reason): Text(reason).foregroundStyle(.red).lineLimit(2)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if let message {
+                    Section {
+                        Text(message).foregroundStyle(.red)
+                    }
+                }
+
+                Section {
+                    Button {
+                        Task { await read() }
+                    } label: {
+                        HStack {
+                            Spacer()
+                            if isReading {
+                                ProgressView()
+                            } else {
+                                Label("Read Document", systemImage: "sparkles")
+                                    .font(.headline)
+                            }
+                            Spacer()
+                        }
+                    }
+                    .disabled(document == nil || isReading || PlanImporter.unavailableReason != nil)
+                } footer: {
+                    Text("Reading happens on this iPhone with Apple Intelligence. A week takes about a minute. You'll check everything before it's saved.")
+                }
+            }
+            .navigationTitle("Import from PDF")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .disabled(isReading)
+                }
+            }
+            .fileImporter(isPresented: $isPickingFile, allowedContentTypes: [.pdf]) { picked in
+                switch picked {
+                case .success(let url):
+                    do {
+                        document = try PlanImporter.load(url)
+                        message = nil
+                        dayProgress = []
+                    } catch {
+                        message = error.localizedDescription
+                    }
+                case .failure(let error):
+                    message = error.localizedDescription
+                }
+            }
+            .interactiveDismissDisabled(isReading)
+        }
+    }
+
+    private var kindFooter: String {
+        switch kind {
+        case .week: "A weekly plan with a column for each day, like an Excel sheet saved as PDF."
+        case .day: "One practice."
+        case .routines: "Warm-ups, cool-downs, or drill series with their drills listed."
+        }
+    }
+
+    private func read() async {
+        guard let document else { return }
+        isReading = true
+        message = nil
+        defer { isReading = false }
+
+        do {
+            switch kind {
+            case .week:
+                result = .week(name: document.fileName, days: await readWeek(document))
+            case .day:
+                let day = try await PlanImporter.singleDay(in: document)
+                result = .day(day.plannedDay(groups: groups))
+            case .routines:
+                let found = try await PlanImporter.routines(in: document)
+                result = .routines(found.routines.filter { !$0.name.isEmpty })
+            }
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    /// Reads one day at a time, so each request stays small enough for the on-device model.
+    private func readWeek(_ document: PlanImporter.Document) async -> [PlannedDay] {
+        dayProgress = Calendar.weekdayNames.map { DayProgress(weekday: $0, status: .waiting) }
+        var days: [PlannedDay] = []
+        for (index, weekday) in Calendar.weekdayNames.enumerated() {
+            dayProgress[index].status = .reading
+            do {
+                let day = try await PlanImporter.day(weekday, in: document).plannedDay(groups: groups)
+                days.append(day)
+                dayProgress[index].status = .done(day.isEmpty ? "Rest" : (day.title.isEmpty ? "\(day.units.count) units" : day.title))
+            } catch {
+                // Keep going: a day that fails is left empty for the coach to fill in.
+                days.append(PlannedDay())
+                dayProgress[index].status = .failed(error.localizedDescription)
+            }
+        }
+        return days
+    }
+}
+
+/// Found routines, each with a switch to add it to the Library. Names already in the Library are skipped.
+private struct ImportedRoutinesReview: View {
+    let routines: [ImportedRoutine]
+    let existingNames: Set<String>
+
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+    @State private var selected: Set<String>
+
+    init(routines: [ImportedRoutine], existingNames: Set<String>) {
+        self.routines = routines
+        self.existingNames = existingNames
+        _selected = State(initialValue: Set(routines.map(\.name).filter { !existingNames.contains($0.lowercased()) }))
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if routines.isEmpty {
+                    ContentUnavailableView("No Routines Found", systemImage: "doc.questionmark", description: Text("Try another document, or build the warm-up by hand."))
+                }
+                ForEach(routines, id: \.name) { routine in
+                    let isTaken = existingNames.contains(routine.name.lowercased())
+                    Toggle(isOn: binding(for: routine.name)) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(routine.name).fontWeight(.medium)
+                            Text(isTaken ? "Already in your Library" : routine.drills.joined(separator: " · "))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(3)
+                        }
+                    }
+                    .disabled(isTaken)
+                }
+            }
+            .navigationTitle("Review Warm-ups")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save \(selected.count)") {
+                        for routine in routines where selected.contains(routine.name) {
+                            modelContext.insert(RoutineSeries(name: routine.name, kind: .warmUp, drills: routine.drills))
+                        }
+                        dismiss()
+                    }
+                    .disabled(selected.isEmpty)
+                }
+            }
+        }
+    }
+
+    private func binding(for name: String) -> Binding<Bool> {
+        Binding {
+            selected.contains(name)
+        } set: { isOn in
+            if isOn { selected.insert(name) } else { selected.remove(name) }
+        }
+    }
+}
+
+#Preview {
+    PlanImportView()
+        .modelContainer(SampleData.previewContainer)
+}

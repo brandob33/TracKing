@@ -3,7 +3,7 @@ import SwiftData
 
 /// Placeholder data modeled on a real weekly plan, until coaches can create and send their own.
 enum SampleData {
-    static let modelTypes: [any PersistentModel.Type] = [TrainingWeek.self, Workout.self, RoutineSeries.self, Athlete.self, EventGroup.self]
+    static let modelTypes: [any PersistentModel.Type] = [TrainingWeek.self, Workout.self, RoutineSeries.self, Athlete.self, EventGroup.self, WorkoutTemplate.self, WeekTemplate.self]
 
     /// Inserts sample weeks, the series library, and the starting event groups the first time the app launches.
     @MainActor

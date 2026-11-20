@@ -45,7 +45,8 @@ final class TrainingWeek {
 
     /// e.g. "General Prep · Meso 4 · Micro 4"
     var cycleSummary: String {
-        [phase, "Meso \(mesocycle)", "Micro \(microcycle)"]
+        // Weeks made from the Library may not have a meso or micro number.
+        [phase, mesocycle > 0 ? "Meso \(mesocycle)" : "", microcycle > 0 ? "Micro \(microcycle)" : ""]
             .filter { !$0.isEmpty }
             .joined(separator: " · ")
     }
