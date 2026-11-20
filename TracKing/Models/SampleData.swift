@@ -5,9 +5,13 @@ import SwiftData
 enum SampleData {
     static let modelTypes: [any PersistentModel.Type] = [TrainingWeek.self, Workout.self, RoutineSeries.self, Athlete.self, EventGroup.self, WorkoutTemplate.self, WeekTemplate.self]
 
-    /// Inserts sample weeks, the series library, and the starting event groups the first time the app launches.
+    /// Inserts the starting event groups and the test roster the first time the app launches.
+    /// Workouts, weeks, and warm-ups are no longer preloaded: coaches build or import them in
+    /// the Library. (Previews still use the sample week below.)
     @MainActor
     static func seedIfNeeded(_ context: ModelContext) {
+        clearPreloadedPlanOnce(context)
+
         // Checked separately so installs from before event groups existed still get them.
         let groupCount = (try? context.fetchCount(FetchDescriptor<EventGroup>())) ?? 0
         if groupCount == 0 {
@@ -19,11 +23,26 @@ enum SampleData {
         if rosterCount == 0 {
             roster().forEach { context.insert($0) }
         }
+    }
 
-        let existingCount = (try? context.fetchCount(FetchDescriptor<Workout>())) ?? 0
-        guard existingCount == 0 else { return }
-        seriesLibrary().forEach { context.insert($0) }
-        makeWeeks().forEach { context.insert($0) }
+    /// Installs from before the Library came preloaded with the sample Week 8 plan, its
+    /// workouts, and the series library. Clear them out once, leaving the roster and groups.
+    @MainActor
+    private static func clearPreloadedPlanOnce(_ context: ModelContext) {
+        let key = "sampleData.clearedPreloadedPlan"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        // One at a time, so each workout's units, sets, and logged times go with it.
+        for workout in (try? context.fetch(FetchDescriptor<Workout>())) ?? [] {
+            context.delete(workout)
+        }
+        for week in (try? context.fetch(FetchDescriptor<TrainingWeek>())) ?? [] {
+            context.delete(week)
+        }
+        for routine in (try? context.fetch(FetchDescriptor<RoutineSeries>())) ?? [] {
+            context.delete(routine)
+        }
+        try? context.save()
+        UserDefaults.standard.set(true, forKey: key)
     }
 
     /// An in-memory container populated with sample data for previews.
