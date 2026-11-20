@@ -43,7 +43,7 @@ struct SignInView: View {
                 .clipShape(.rect(cornerRadius: SignInButtonStyle.cornerRadius))
 
                 Button {
-                    run { try await auth.signInWithGoogle() }
+                    run(.google) { try await auth.signInWithGoogle() }
                 } label: {
                     SignInButtonLabel(title: "Continue with Google") {
                         // Google's official logo, as their branding guidelines require.
@@ -90,7 +90,7 @@ struct SignInView: View {
         switch result {
         case .success(let authorization):
             guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential else { return }
-            run {
+            run(.apple) {
                 try await auth.signInWithApple(idToken: credential.identityToken, fullName: credential.fullName)
             }
         case .failure(let error):
@@ -101,7 +101,7 @@ struct SignInView: View {
         }
     }
 
-    private func run(_ work: @escaping () async throws -> Void) {
+    private func run(_ method: SignInMethod, _ work: @escaping () async throws -> Void) {
         isWorking = true
         message = nil
         Task {
@@ -110,7 +110,7 @@ struct SignInView: View {
             } catch let error as GIDSignInError where error.code == .canceled {
                 // Closing Google's sheet isn't an error worth showing.
             } catch {
-                message = error.localizedDescription
+                message = AuthModel.message(for: error, method: method)
             }
             isWorking = false
         }
@@ -253,7 +253,7 @@ private struct EmailSignInView: View {
                 try await work()
             } catch {
                 isError = true
-                message = error.localizedDescription
+                message = AuthModel.message(for: error, method: .email)
             }
             isWorking = false
         }

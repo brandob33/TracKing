@@ -54,6 +54,55 @@ enum AccountError: LocalizedError {
     }
 }
 
+// MARK: - Error messages
+
+/// How someone tried to sign in, so an error can say what to do next.
+enum SignInMethod {
+    case email, apple, google
+}
+
+extension AuthModel {
+    /// Turns Firebase's errors into something a coach or athlete can act on. The full error
+    /// is printed to the Xcode console, since Firebase's detailed reason lives there.
+    static func message(for error: Error, method: SignInMethod) -> String {
+        let nsError = error as NSError
+        print("Sign-in error (\(method)): \(nsError.domain) \(nsError.code) \(nsError.userInfo)")
+
+        guard nsError.domain == AuthErrorDomain, let code = AuthErrorCode(rawValue: nsError.code) else {
+            return error.localizedDescription
+        }
+        switch code {
+        case .invalidCredential, .wrongPassword, .userNotFound:
+            switch method {
+            case .email:
+                // With email enumeration protection on, a wrong password and an email with no
+                // account both come back as an invalid credential.
+                return "That email and password don't match an account. Check them, or tap Create an account if you're new."
+            case .apple:
+                return "Sign in with Apple couldn't be verified. Try again, or use email."
+            case .google:
+                return "Google sign-in couldn't be verified. Try again, or use email."
+            }
+        case .emailAlreadyInUse:
+            return "There's already an account with this email. Switch to Sign In."
+        case .accountExistsWithDifferentCredential:
+            return "This email is already used with a different sign-in method. Try Apple, Google, or email instead."
+        case .invalidEmail:
+            return "That doesn't look like an email address."
+        case .weakPassword:
+            return "Choose a password with at least 6 characters."
+        case .networkError:
+            return "No connection. Check your internet and try again."
+        case .tooManyRequests:
+            return "Too many tries. Wait a minute and try again."
+        case .userDisabled:
+            return "This account has been turned off."
+        default:
+            return error.localizedDescription
+        }
+    }
+}
+
 // MARK: - Auth model
 
 /// Who's signed in, their account, and their team. Watches Firebase Auth and loads the
