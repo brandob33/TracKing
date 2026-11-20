@@ -54,6 +54,8 @@ struct ImportedSet {
     var surface: String
     @Guide(description: "Rest between reps in minutes, 0 if none")
     var restMinutes: Double
+    @Guide(description: "Rest between sets in minutes, 0 if none")
+    var setRestMinutes: Double
     @Guide(description: "Group or athlete this set is only for, else empty")
     var onlyFor: String
     var goals: [ImportedGoal]
@@ -84,6 +86,14 @@ struct ImportedNote {
     @Guide(description: "The group or athlete, e.g. Hurdlers or Macaria")
     var who: String
     var text: String
+}
+
+@Generable(description: "A track workout split into separate items")
+struct ImportedWorkout {
+    @Guide(description: "Each separate running item, in order")
+    var items: [ImportedSet]
+    @Guide(description: "Strength or mobility exercises, if any")
+    var exercises: [ImportedExercise]
 }
 
 @Generable(description: "Named warm-up, cool-down, or drill routines and their drills")
@@ -136,6 +146,8 @@ enum PlanImporter {
         let text: String
         let pages: [CGImage]
         let fileName: String
+        /// The week read straight from the grid, when the PDF is laid out with a column per day.
+        let sheet: PlanSheetReader.SheetWeek?
     }
 
     static func load(_ url: URL) throws -> Document {
@@ -157,7 +169,12 @@ enum PlanImporter {
         let text = (pdf.string ?? "")
             .replacingOccurrences(of: "\n\n", with: "\n")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        return Document(text: text, pages: pages, fileName: url.deletingPathExtension().lastPathComponent)
+        return Document(
+            text: text,
+            pages: pages,
+            fileName: url.deletingPathExtension().lastPathComponent,
+            sheet: PlanSheetReader.read(pdf)
+        )
     }
 
     private static let instructions = """
@@ -165,6 +182,39 @@ enum PlanImporter {
         Copy what the coach wrote; don't invent anything. Times like (13.5) 16.0 mean a pace per \
         100m of 13.5 and a goal of 16.0 seconds. M is men, W is women. R: 6 means 6 minutes rest.
         """
+
+    private static let workoutInstructions = """
+        Split a track coach's workout shorthand into separate items. Copy only what's written.
+        "+" separates items. "2 x Accels" is 2 reps of Accels with no distance. \
+        "3 x 20M = BLOCKS" is 3 reps of 20 meters labeled Blocks. "2x3x50" is 2 sets of 3 reps of 50 meters. \
+        "1x40/60/75M" is three items: 40, 60, and 75 meters, 1 rep each. \
+        "SS:" or "LS:" at the start means those items are only for SS or LS. \
+        "R: 4" is 4 minutes rest between reps. "R: 8/2/5" means 8 minutes after the first item, \
+        then 2 minutes between reps and 5 minutes between sets. \
+        Only add goals when the coach wrote goal times. \
+        "Hip Thrust Complex = 1 Set + 10 Reps" is an exercise, not a running item.
+        """
+
+    /// Splits one day's workout lines (already pulled from the right column) into items.
+    /// Returns `nil` if Apple Intelligence isn't available, so the lines are kept as notes instead.
+    static func workout(lines: [String], groups: [EventGroup]) async -> SheetDayBuilder.ParsedWorkout? {
+        guard unavailableReason == nil else { return nil }
+        do {
+            let session = LanguageModelSession(instructions: workoutInstructions)
+            let parsed = try await session.respond(generating: ImportedWorkout.self) {
+                lines.joined(separator: "\n")
+            }.content
+            return SheetDayBuilder.ParsedWorkout(
+                sets: parsed.items.filter { $0.reps > 0 }.map { $0.plannedSet(groups: groups) },
+                exercises: parsed.exercises.filter { !$0.name.isEmpty }.map {
+                    UnitExercise(name: $0.name, sets: max($0.sets, 1), reps: max($0.reps, 1), notes: $0.notes)
+                }
+            )
+        } catch {
+            print("Workout parsing failed: \(error)")
+            return nil
+        }
+    }
 
     /// Reads one weekday's column from a weekly plan.
     static func day(_ weekday: String, in document: Document) async throws -> ImportedDay {
@@ -266,6 +316,7 @@ extension ImportedSet {
         plannedSet.intensityPercent = intensityPercent > 0 ? intensityPercent : nil
         plannedSet.surface = surface
         plannedSet.restSeconds = Int((restMinutes * 60).rounded())
+        plannedSet.setRestSeconds = plannedSet.setCount > 1 ? Int((setRestMinutes * 60).rounded()) : 0
         plannedSet.groupID = GroupMatcher.groupID(for: onlyFor, in: groups)
         plannedSet.targets = goals.filter { $0.seconds > 0 }.map { goal in
             GroupTarget(
@@ -323,9 +374,13 @@ enum GroupMatcher {
         return nil
     }
 
+    /// Coaches' shorthand for groups.
+    private static let aliases = ["ss": "short sprint", "ls": "long sprint", "sh": "short hurdle", "lh": "long hurdle"]
+
     static func groupID(for who: String, in groups: [EventGroup]) -> String? {
-        let lowered = who.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        var lowered = who.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         guard !lowered.isEmpty, !["everyone", "all", "team"].contains(lowered) else { return nil }
+        lowered = aliases[lowered] ?? lowered
         if let exact = groups.first(where: { $0.name.lowercased() == lowered }) {
             return exact.groupID
         }

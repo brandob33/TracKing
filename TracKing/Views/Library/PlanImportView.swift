@@ -36,16 +36,16 @@ struct PlanImportView: View {
     }
 
     enum ImportResult {
-        case week(name: String, days: [PlannedDay])
+        case week(WeekImport)
         case day(PlannedDay)
         case routines([ImportedRoutine])
     }
 
     var body: some View {
         switch result {
-        case .week(let name, let days):
+        case .week(let week):
             // Review and fix in the normal editor; Save puts it in the Library.
-            WeekPlanEditor(template: nil, imported: (name, days))
+            WeekPlanEditor(template: nil, imported: week)
         case .day(let day):
             WorkoutPlanEditor(template: nil, imported: day)
         case .routines(let found):
@@ -173,7 +173,7 @@ struct PlanImportView: View {
         do {
             switch kind {
             case .week:
-                result = .week(name: document.fileName, days: await readWeek(document))
+                result = .week(await readWeek(document))
             case .day:
                 let day = try await PlanImporter.singleDay(in: document)
                 result = .day(day.plannedDay(groups: groups))
@@ -186,9 +186,33 @@ struct PlanImportView: View {
         }
     }
 
-    /// Reads one day at a time, so each request stays small enough for the on-device model.
-    private func readWeek(_ document: PlanImporter.Document) async -> [PlannedDay] {
+    /// Reads the week. A sheet with a column per day is read by position, and only each day's
+    /// workout lines go to Apple Intelligence. Other layouts are read one day at a time by the model.
+    private func readWeek(_ document: PlanImporter.Document) async -> WeekImport {
         dayProgress = Calendar.weekdayNames.map { DayProgress(weekday: $0, status: .waiting) }
+        if let sheet = document.sheet {
+            var days = Array(repeating: PlannedDay(), count: 7)
+            for index in Calendar.weekdayNames.indices {
+                guard let column = sheet.days.first(where: { $0.weekdayIndex == index }) else {
+                    dayProgress[index].status = .done("Rest")
+                    continue
+                }
+                dayProgress[index].status = .reading
+                let day = await SheetDayBuilder.plannedDay(from: column, groups: groups) { lines in
+                    await PlanImporter.workout(lines: lines, groups: groups)
+                }
+                days[index] = day
+                dayProgress[index].status = .done(day.isEmpty ? "Rest" : day.title)
+            }
+            return WeekImport(
+                name: sheet.name.isEmpty ? document.fileName : sheet.name,
+                phase: sheet.phase,
+                focus: sheet.focus,
+                notes: sheet.notes,
+                days: days
+            )
+        }
+
         var days: [PlannedDay] = []
         for (index, weekday) in Calendar.weekdayNames.enumerated() {
             dayProgress[index].status = .reading
@@ -202,7 +226,7 @@ struct PlanImportView: View {
                 dayProgress[index].status = .failed(error.localizedDescription)
             }
         }
-        return days
+        return WeekImport(name: document.fileName, phase: "", focus: "", notes: "", days: days)
     }
 }
 

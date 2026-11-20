@@ -3,6 +3,15 @@ import SwiftData
 
 // MARK: - Week
 
+/// A week read from a document, waiting for the coach to review it.
+struct WeekImport {
+    var name: String
+    var phase: String
+    var focus: String
+    var notes: String
+    var days: [PlannedDay]
+}
+
 /// Builds or edits a week plan: name, phase and focus, and each day Monday through Sunday.
 /// Edits stay in a draft until Save, so Cancel throws them away.
 struct WeekPlanEditor: View {
@@ -19,12 +28,12 @@ struct WeekPlanEditor: View {
     @State private var days: [PlannedDay]
     @State private var isScheduling = false
 
-    init(template: WeekTemplate?, imported: (name: String, days: [PlannedDay])? = nil) {
+    init(template: WeekTemplate?, imported: WeekImport? = nil) {
         self.template = template
         _name = State(initialValue: imported?.name ?? template?.name ?? "")
-        _phase = State(initialValue: template?.phase ?? "")
-        _focus = State(initialValue: template?.focus ?? "")
-        _notes = State(initialValue: template?.notes ?? "")
+        _phase = State(initialValue: imported?.phase ?? template?.phase ?? "")
+        _focus = State(initialValue: imported?.focus ?? template?.focus ?? "")
+        _notes = State(initialValue: imported?.notes ?? template?.notes ?? "")
         _days = State(initialValue: imported?.days ?? template?.days ?? Array(repeating: PlannedDay(), count: 7))
     }
 
@@ -172,109 +181,179 @@ struct WorkoutPlanEditor: View {
 
 // MARK: - Day
 
-/// One day: its title, start time, notes, and numbered units.
+/// One day, laid out the way coaches write it: the workout's name, then Warm-up, Workout,
+/// Cool Down, and Coach's Notes. Each section is a unit underneath, so it shows on the
+/// Track Board and the athlete's screens the same way.
 struct DayPlanEditor: View {
     @Binding var day: PlannedDay
     let heading: String
 
+    @Query(sort: \EventGroup.order) private var groups: [EventGroup]
+
+    private enum Part {
+        case warmUp, workout, coolDown
+
+        func contains(_ kind: UnitKind) -> Bool {
+            switch self {
+            case .warmUp: kind == .warmUp
+            case .coolDown: kind == .coolDown || kind == .rehab
+            case .workout: kind != .warmUp && kind != .coolDown && kind != .rehab
+            }
+        }
+    }
+
+    private func indices(_ part: Part) -> [Int] {
+        day.units.indices.filter { part.contains(day.units[$0].kind) }
+    }
+
     var body: some View {
         Form {
-            Section {
-                TextField("Title, e.g. Speed Endurance", text: $day.title)
-                Toggle("Start Time", isOn: hasStartTime)
-                if day.startTime != nil {
-                    DatePicker("Starts At", selection: startTime, displayedComponents: .hourAndMinute)
-                }
+            Section("Name") {
+                TextField("e.g. Acceleration Development", text: $day.title)
                 TextField("Location (optional)", text: $day.location)
-                TextField("Notes for everyone (optional)", text: $day.notes, axis: .vertical)
-                    .lineLimit(1...5)
             }
 
             Section {
-                ForEach($day.units) { $unit in
+                ForEach(indices(.warmUp), id: \.self) { index in
                     NavigationLink {
-                        UnitEditor(unit: $unit)
+                        UnitEditor(unit: $day.units[index])
                     } label: {
-                        UnitRow(unit: unit, number: (day.units.firstIndex { $0.id == unit.id } ?? 0) + 1)
+                        UnitSummary(unit: day.units[index], groups: groups, showsTitle: false)
                     }
                 }
-                .onDelete { day.units.remove(atOffsets: $0) }
-                .onMove { day.units.move(fromOffsets: $0, toOffset: $1) }
-
-                Menu {
-                    ForEach(UnitKind.allCases, id: \.self) { kind in
-                        Button(kind.title, systemImage: kind.systemImage) {
-                            day.units.append(PlannedUnit(kind: kind, title: kind.title))
-                        }
+                if indices(.warmUp).isEmpty {
+                    Button("Add Warm-up", systemImage: "plus") {
+                        day.units.insert(PlannedUnit(kind: .warmUp, title: "Warm Up"), at: 0)
                     }
-                } label: {
-                    Label("Add Unit", systemImage: "plus")
                 }
             } header: {
-                Text("Units")
+                Text("Warm-up")
             } footer: {
-                Text("Units run in order, like the rows of a plan sheet: warm-up, workout, cool-down, lift, recovery.")
+                Text("Start times for each group, routines, and anything to bring.")
+            }
+
+            Section("Workout") {
+                ForEach(indices(.workout), id: \.self) { index in
+                    NavigationLink {
+                        UnitEditor(unit: $day.units[index])
+                    } label: {
+                        UnitSummary(unit: day.units[index], groups: groups, showsTitle: true)
+                    }
+                }
+                .onDelete { offsets in remove(offsets, from: .workout) }
+                Button(indices(.workout).isEmpty ? "Add Workout" : "Add Another Part", systemImage: "plus") {
+                    let insertAt = (indices(.workout).last ?? indices(.warmUp).last).map { $0 + 1 } ?? 0
+                    day.units.insert(PlannedUnit(kind: .running, title: day.title.isEmpty ? "Workout" : day.title), at: insertAt)
+                }
+            }
+
+            Section("Cool Down") {
+                ForEach(indices(.coolDown), id: \.self) { index in
+                    NavigationLink {
+                        UnitEditor(unit: $day.units[index])
+                    } label: {
+                        UnitSummary(unit: day.units[index], groups: groups, showsTitle: false)
+                    }
+                }
+                if indices(.coolDown).isEmpty {
+                    Button("Add Cool Down", systemImage: "plus") {
+                        day.units.append(PlannedUnit(kind: .coolDown, title: "Cool Down"))
+                    }
+                }
+            }
+
+            Section {
+                TextField("e.g. Lift weights, stretch + foam roll, ice bath", text: $day.notes, axis: .vertical)
+                    .lineLimit(2...8)
+            } header: {
+                Text("Coach's Notes")
+            } footer: {
+                Text("Everything else for the day: lifting, recovery, rest, and reminders.")
             }
         }
         .navigationTitle(heading)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if !day.units.isEmpty {
-                ToolbarItem(placement: .secondaryAction) {
-                    EditButton()
-                }
-            }
-        }
     }
 
-    private var hasStartTime: Binding<Bool> {
-        Binding {
-            day.startTime != nil
-        } set: { isOn in
-            day.startTime = isOn ? GroupStartTime(groupID: nil, hour: 15, minute: 0) : nil
-        }
-    }
-
-    private var startTime: Binding<Date> {
-        Binding {
-            day.startTime?.date(on: .now) ?? .now
-        } set: { date in
-            let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
-            day.startTime = GroupStartTime(groupID: nil, hour: parts.hour ?? 15, minute: parts.minute ?? 0)
+    private func remove(_ offsets: IndexSet, from part: Part) {
+        let unitIndices = indices(part)
+        let toRemove = offsets.map { unitIndices[$0] }.sorted(by: >)
+        for index in toRemove {
+            day.units.remove(at: index)
         }
     }
 }
 
-private struct UnitRow: View {
+/// A section's contents at a glance: start times, routines, items, exercises, and notes.
+private struct UnitSummary: View {
     let unit: PlannedUnit
-    let number: Int
+    let groups: [EventGroup]
+    let showsTitle: Bool
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: unit.kind.systemImage)
-                .foregroundStyle(.tint)
-                .frame(width: 24)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(number). \(unit.title)")
-                    .fontWeight(.medium)
-                if let detail {
-                    Text(detail)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+        VStack(alignment: .leading, spacing: 4) {
+            if showsTitle {
+                Text(unit.title.isEmpty ? unit.kind.title : unit.title)
+                    .fontWeight(.semibold)
+            }
+            if let times = startTimes {
+                Label(times, systemImage: "clock")
+            }
+            ForEach(unit.seriesNames, id: \.self) { name in
+                Label(name, systemImage: "list.bullet.rectangle")
+            }
+            ForEach(unit.sets) { set in
+                Label {
+                    Text(set.summary + groupSuffix(set.groupID) + restSuffix(set))
+                } icon: {
+                    Image(systemName: "stopwatch")
                 }
             }
+            ForEach(unit.exercises, id: \.self) { exercise in
+                Label("\(exercise.name) · \(exercise.sets) × \(exercise.reps)", systemImage: "dumbbell")
+            }
+            ForEach(unit.groupNotes, id: \.self) { note in
+                Label((note.groupID.map { "\(groupName($0)): " } ?? "") + note.text, systemImage: "text.bubble")
+            }
+            if !unit.details.isEmpty {
+                Text(unit.details)
+                    .foregroundStyle(.secondary)
+            }
+            if isEmpty {
+                Text("Tap to fill in")
+                    .foregroundStyle(.tertiary)
+            }
         }
+        .font(.subheadline)
+        .padding(.vertical, 2)
     }
 
-    private var detail: String? {
-        var parts: [String] = []
-        if !unit.sets.isEmpty { parts.append(unit.sets.count == 1 ? "1 set" : "\(unit.sets.count) sets") }
-        parts.append(contentsOf: unit.seriesNames)
-        if !unit.exercises.isEmpty { parts.append(unit.exercises.count == 1 ? "1 exercise" : "\(unit.exercises.count) exercises") }
-        if parts.isEmpty, !unit.details.isEmpty { parts.append(unit.details) }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    private var isEmpty: Bool {
+        unit.seriesNames.isEmpty && unit.sets.isEmpty && unit.exercises.isEmpty
+            && unit.groupNotes.isEmpty && unit.details.isEmpty && (unit.startTimes ?? []).isEmpty
+    }
+
+    private var startTimes: String? {
+        let times = unit.startTimes ?? []
+        guard !times.isEmpty else { return nil }
+        return times.map { time in
+            let clock = time.date(on: .now).formatted(date: .omitted, time: .shortened)
+            return time.groupID.map { "\(groupName($0)) \(clock)" } ?? clock
+        }
+        .joined(separator: " · ")
+    }
+
+    private func groupName(_ id: String) -> String {
+        groups.first { $0.groupID == id }?.name ?? TrainingGroup.name(for: id)
+    }
+
+    private func groupSuffix(_ id: String?) -> String {
+        id.map { " · \(groupName($0))" } ?? ""
+    }
+
+    private func restSuffix(_ set: PlannedSet) -> String {
+        guard set.restSeconds > 0 else { return "" }
+        return " · rest \(TimeFormatting.rest(set.restSeconds))"
     }
 }
 
@@ -299,6 +378,36 @@ struct UnitEditor: View {
                 TextField("Title", text: $unit.title)
                 TextField("Details (optional)", text: $unit.details, axis: .vertical)
                     .lineLimit(1...6)
+            }
+
+            if unit.kind == .warmUp || !(unit.startTimes ?? []).isEmpty {
+                Section {
+                    ForEach(startTimes.indices, id: \.self) { index in
+                        HStack {
+                            Picker("Who", selection: startTimesBinding[index].groupID) {
+                                Text("Everyone").tag(String?.none)
+                                Text("Men").tag(String?.some(TrainingGroup.men.id))
+                                Text("Women").tag(String?.some(TrainingGroup.women.id))
+                                ForEach(groups) { group in
+                                    Text(group.name).tag(String?.some(group.groupID))
+                                }
+                            }
+                            .labelsHidden()
+                            Spacer()
+                            DatePicker("Time", selection: timeBinding(index), displayedComponents: .hourAndMinute)
+                                .labelsHidden()
+                        }
+                    }
+                    .onDelete { startTimes.remove(atOffsets: $0) }
+
+                    Button("Add Start Time", systemImage: "clock.badge") {
+                        startTimes.append(GroupStartTime(groupID: nil, hour: 15, minute: 0))
+                    }
+                } header: {
+                    Text("Start Times")
+                } footer: {
+                    Text("One time for everyone, or a time for each group, like men 1:00 PM and women 1:30 PM.")
+                }
             }
 
             Section {
@@ -403,6 +512,26 @@ struct UnitEditor: View {
                     PlannedSetEditor(plannedSet: unit.sets[index], isNew: false) { unit.sets[index] = $0 }
                 }
             }
+        }
+    }
+
+    /// The unit's start times, treating "none saved yet" as an empty list.
+    private var startTimes: [GroupStartTime] {
+        get { unit.startTimes ?? [] }
+        nonmutating set { unit.startTimes = newValue }
+    }
+
+    private var startTimesBinding: Binding<[GroupStartTime]> {
+        Binding { unit.startTimes ?? [] } set: { unit.startTimes = $0 }
+    }
+
+    private func timeBinding(_ index: Int) -> Binding<Date> {
+        Binding {
+            startTimes[index].date(on: .now)
+        } set: { date in
+            let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+            startTimes[index].hour = parts.hour ?? 15
+            startTimes[index].minute = parts.minute ?? 0
         }
     }
 
@@ -650,3 +779,4 @@ struct ScheduleSheet: View {
     WorkoutPlanEditor(template: nil)
         .modelContainer(SampleData.previewContainer)
 }
+

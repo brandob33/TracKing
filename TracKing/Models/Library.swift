@@ -85,6 +85,9 @@ struct PlannedUnit: Codable, Hashable, Identifiable {
     var groupNotes: [GroupNote] = []
     var exercises: [UnitExercise] = []
     var sets: [PlannedSet] = []
+    /// Start times aimed at groups, e.g. men 1:00 PM and women 1:30 PM for the warm-up.
+    /// Optional so plans saved before this existed still load.
+    var startTimes: [GroupStartTime]?
 
     func makeUnit(order: Int, startTimes: [GroupStartTime]) -> WorkoutUnit {
         WorkoutUnit(
@@ -125,7 +128,8 @@ struct PlannedDay: Codable, Hashable {
             location: location
         )
         workout.units = units.enumerated().map { index, unit in
-            unit.makeUnit(order: index, startTimes: index == 0 ? (startTime.map { [$0] } ?? []) : [])
+            let general = index == 0 ? (startTime.map { [$0] } ?? []) : []
+            return unit.makeUnit(order: index, startTimes: (unit.startTimes ?? []) + general)
         }
         return workout
     }
