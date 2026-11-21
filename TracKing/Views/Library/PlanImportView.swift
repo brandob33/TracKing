@@ -206,6 +206,7 @@ struct PlanImportView: View {
             }
             return WeekImport(
                 name: sheet.name.isEmpty ? document.fileName : sheet.name,
+                startDate: sheet.startDate,
                 phase: sheet.phase,
                 focus: sheet.focus,
                 notes: sheet.notes,

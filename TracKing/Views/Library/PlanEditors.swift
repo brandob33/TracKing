@@ -6,6 +6,8 @@ import SwiftData
 /// A week read from a document, waiting for the coach to review it.
 struct WeekImport {
     var name: String
+    /// The Monday the document says it's for, if it does.
+    var startDate: Date? = nil
     var phase: String
     var focus: String
     var notes: String
@@ -27,9 +29,16 @@ struct WeekPlanEditor: View {
     @State private var notes: String
     @State private var days: [PlannedDay]
     @State private var isScheduling = false
+    /// After saving an import, the coach picks its week; the editor closes once that's done.
+    @State private var closesAfterScheduling = false
+    /// An imported week goes on the calendar when it's saved, starting on the week the sheet says.
+    private let importedMonday: Date?
+    private let isImport: Bool
 
     init(template: WeekTemplate?, imported: WeekImport? = nil) {
         self.template = template
+        self.importedMonday = imported?.startDate
+        self.isImport = imported != nil
         _name = State(initialValue: imported?.name ?? template?.name ?? "")
         _phase = State(initialValue: imported?.phase ?? template?.phase ?? "")
         _focus = State(initialValue: imported?.focus ?? template?.focus ?? "")
@@ -85,13 +94,21 @@ struct WeekPlanEditor: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         save()
-                        dismiss()
+                        if isImport {
+                            // Saved to the Library; now put it on the calendar so it shows on the Workout tab.
+                            closesAfterScheduling = true
+                            isScheduling = true
+                        } else {
+                            dismiss()
+                        }
                     }
                     .disabled(trimmedName.isEmpty)
                 }
             }
-            .sheet(isPresented: $isScheduling) {
-                ScheduleSheet(kind: .week, plannedDates: { monday in
+            .sheet(isPresented: $isScheduling, onDismiss: {
+                if closesAfterScheduling { dismiss() }
+            }) {
+                ScheduleSheet(kind: .week, initialDate: importedMonday, plannedDates: { monday in
                     PlanScheduler.plannedDates(for: days, weekOf: monday)
                 }) { monday in
                     PlanScheduler.schedule(days: days, phase: phase, focus: focus, notes: notes, weekOf: monday, in: modelContext)
@@ -130,9 +147,12 @@ struct WorkoutPlanEditor: View {
 
     @State private var day: PlannedDay
     @State private var isScheduling = false
+    @State private var closesAfterScheduling = false
+    private let isImport: Bool
 
     init(template: WorkoutTemplate?, imported: PlannedDay? = nil) {
         self.template = template
+        self.isImport = imported != nil
         _day = State(initialValue: imported ?? template?.day ?? PlannedDay())
     }
 
@@ -150,7 +170,13 @@ struct WorkoutPlanEditor: View {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Save") {
                             save()
-                            dismiss()
+                            if isImport {
+                                // Saved to the Library; now pick its date so it shows on the Workout tab.
+                                closesAfterScheduling = true
+                                isScheduling = true
+                            } else {
+                                dismiss()
+                            }
                         }
                         .disabled(trimmedTitle.isEmpty)
                     }
@@ -161,7 +187,9 @@ struct WorkoutPlanEditor: View {
                         .disabled(day.isEmpty)
                     }
                 }
-                .sheet(isPresented: $isScheduling) {
+                .sheet(isPresented: $isScheduling, onDismiss: {
+                    if closesAfterScheduling { dismiss() }
+                }) {
                     ScheduleSheet(kind: .day, plannedDates: { [$0] }) { date in
                         PlanScheduler.schedule(day, on: date, in: modelContext)
                     }
@@ -213,24 +241,7 @@ struct DayPlanEditor: View {
                 TextField("Location (optional)", text: $day.location)
             }
 
-            Section {
-                ForEach(indices(.warmUp), id: \.self) { index in
-                    NavigationLink {
-                        UnitEditor(unit: $day.units[index])
-                    } label: {
-                        UnitSummary(unit: day.units[index], groups: groups, showsTitle: false)
-                    }
-                }
-                if indices(.warmUp).isEmpty {
-                    Button("Add Warm-up", systemImage: "plus") {
-                        day.units.insert(PlannedUnit(kind: .warmUp, title: "Warm Up"), at: 0)
-                    }
-                }
-            } header: {
-                Text("Warm-up")
-            } footer: {
-                Text("Start times for each group, routines, and anything to bring.")
-            }
+            WarmUpSections(unit: warmUp, groups: groups)
 
             Section("Workout") {
                 ForEach(indices(.workout), id: \.self) { index in
@@ -275,12 +286,123 @@ struct DayPlanEditor: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    /// The day's warm-up. It's added the first time something is chosen or typed, so a day
+    /// without one doesn't save an empty warm-up.
+    private var warmUp: Binding<PlannedUnit> {
+        Binding {
+            indices(.warmUp).first.map { day.units[$0] } ?? PlannedUnit(kind: .warmUp, title: "Warm Up")
+        } set: { unit in
+            if let index = indices(.warmUp).first {
+                day.units[index] = unit
+            } else {
+                day.units.insert(unit, at: 0)
+            }
+        }
+    }
+
     private func remove(_ offsets: IndexSet, from part: Part) {
         let unitIndices = indices(part)
         let toRemove = offsets.map { unitIndices[$0] }.sorted(by: >)
         for index in toRemove {
             day.units.remove(at: index)
         }
+    }
+}
+
+/// The warm-up: when each group starts, which saved warm-ups they run, and a note. The
+/// warm-ups themselves are uploaded once to the Library, so here they're only picked, not edited.
+private struct WarmUpSections: View {
+    @Binding var unit: PlannedUnit
+    let groups: [EventGroup]
+
+    @Query(sort: \RoutineSeries.name) private var routines: [RoutineSeries]
+
+    /// Warm-ups first, then the other routines a coach might start practice with.
+    private var available: [RoutineSeries] {
+        let unused = routines.filter { !unit.seriesNames.contains($0.name) }
+        return unused.filter { $0.kind == .warmUp } + unused.filter { $0.kind != .warmUp }
+    }
+
+    var body: some View {
+        StartTimesSection(unit: $unit)
+
+        Section {
+            ForEach(unit.seriesNames, id: \.self) { name in
+                if let routine = routines.first(where: { $0.name == name }) {
+                    NavigationLink {
+                        RoutinePreview(routine: routine)
+                    } label: {
+                        Label(name, systemImage: routine.kind.systemImage)
+                    }
+                } else {
+                    Label {
+                        VStack(alignment: .leading) {
+                            Text(name)
+                            Text("Not in your Library yet")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle")
+                            .foregroundStyle(.orange)
+                    }
+                }
+            }
+            .onDelete { unit.seriesNames.remove(atOffsets: $0) }
+
+            if !available.isEmpty {
+                Menu {
+                    ForEach(available) { routine in
+                        Button(routine.name, systemImage: routine.kind.systemImage) {
+                            unit.seriesNames.append(routine.name)
+                        }
+                    }
+                } label: {
+                    Label(unit.seriesNames.isEmpty ? "Choose Warm-up" : "Add Another", systemImage: "plus")
+                }
+            } else if routines.isEmpty {
+                Text("Add your warm-ups in the Library to pick them here.")
+                    .foregroundStyle(.secondary)
+            }
+
+            ForEach(unit.groupNotes, id: \.self) { note in
+                Text((note.groupID.map { "\(groupName($0)): " } ?? "") + note.text)
+            }
+            .onDelete { unit.groupNotes.remove(atOffsets: $0) }
+
+            TextField("Note, e.g. bring bands", text: $unit.details, axis: .vertical)
+                .lineLimit(1...4)
+        } header: {
+            Text("Warm-up")
+        } footer: {
+            Text("Pick from the warm-ups saved in your Library. To change a warm-up's drills, edit it in the Library.")
+        }
+    }
+
+    private func groupName(_ id: String) -> String {
+        groups.first { $0.groupID == id }?.name ?? TrainingGroup.name(for: id)
+    }
+}
+
+/// A saved warm-up's drills, read-only.
+private struct RoutinePreview: View {
+    let routine: RoutineSeries
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(Array(routine.drills.enumerated()), id: \.offset) { _, drill in
+                    Text(drill)
+                }
+            }
+            if !routine.notes.isEmpty {
+                Section("Notes") {
+                    Text(routine.notes)
+                }
+            }
+        }
+        .navigationTitle(routine.name)
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -381,33 +503,7 @@ struct UnitEditor: View {
             }
 
             if unit.kind == .warmUp || !(unit.startTimes ?? []).isEmpty {
-                Section {
-                    ForEach(startTimes.indices, id: \.self) { index in
-                        HStack {
-                            Picker("Who", selection: startTimesBinding[index].groupID) {
-                                Text("Everyone").tag(String?.none)
-                                Text("Men").tag(String?.some(TrainingGroup.men.id))
-                                Text("Women").tag(String?.some(TrainingGroup.women.id))
-                                ForEach(groups) { group in
-                                    Text(group.name).tag(String?.some(group.groupID))
-                                }
-                            }
-                            .labelsHidden()
-                            Spacer()
-                            DatePicker("Time", selection: timeBinding(index), displayedComponents: .hourAndMinute)
-                                .labelsHidden()
-                        }
-                    }
-                    .onDelete { startTimes.remove(atOffsets: $0) }
-
-                    Button("Add Start Time", systemImage: "clock.badge") {
-                        startTimes.append(GroupStartTime(groupID: nil, hour: 15, minute: 0))
-                    }
-                } header: {
-                    Text("Start Times")
-                } footer: {
-                    Text("One time for everyone, or a time for each group, like men 1:00 PM and women 1:30 PM.")
-                }
+                StartTimesSection(unit: $unit)
             }
 
             Section {
@@ -515,26 +611,6 @@ struct UnitEditor: View {
         }
     }
 
-    /// The unit's start times, treating "none saved yet" as an empty list.
-    private var startTimes: [GroupStartTime] {
-        get { unit.startTimes ?? [] }
-        nonmutating set { unit.startTimes = newValue }
-    }
-
-    private var startTimesBinding: Binding<[GroupStartTime]> {
-        Binding { unit.startTimes ?? [] } set: { unit.startTimes = $0 }
-    }
-
-    private func timeBinding(_ index: Int) -> Binding<Date> {
-        Binding {
-            startTimes[index].date(on: .now)
-        } set: { date in
-            let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
-            startTimes[index].hour = parts.hour ?? 15
-            startTimes[index].minute = parts.minute ?? 0
-        }
-    }
-
     private func groupName(_ id: String?) -> String {
         guard let id else { return "Everyone" }
         return groups.first { $0.groupID == id }?.name ?? TrainingGroup.name(for: id)
@@ -549,6 +625,57 @@ struct UnitEditor: View {
             case .new: "new"
             case .existing(let id): id.uuidString
             }
+        }
+    }
+}
+
+/// Start times for a unit: one for everyone, or one per group (e.g. men 1:00 PM, women 1:30 PM).
+struct StartTimesSection: View {
+    @Binding var unit: PlannedUnit
+
+    @Query(sort: \EventGroup.order) private var groups: [EventGroup]
+
+    private var startTimes: Binding<[GroupStartTime]> {
+        Binding { unit.startTimes ?? [] } set: { unit.startTimes = $0 }
+    }
+
+    var body: some View {
+        Section {
+            ForEach(startTimes.wrappedValue.indices, id: \.self) { index in
+                HStack {
+                    Picker("Who", selection: startTimes[index].groupID) {
+                        Text("Everyone").tag(String?.none)
+                        Text("Men").tag(String?.some(TrainingGroup.men.id))
+                        Text("Women").tag(String?.some(TrainingGroup.women.id))
+                        ForEach(groups) { group in
+                            Text(group.name).tag(String?.some(group.groupID))
+                        }
+                    }
+                    .labelsHidden()
+                    Spacer()
+                    DatePicker("Time", selection: timeBinding(index), displayedComponents: .hourAndMinute)
+                        .labelsHidden()
+                }
+            }
+            .onDelete { startTimes.wrappedValue.remove(atOffsets: $0) }
+
+            Button("Add Start Time", systemImage: "clock.badge") {
+                startTimes.wrappedValue.append(GroupStartTime(groupID: nil, hour: 15, minute: 0))
+            }
+        } header: {
+            Text("Start Times")
+        } footer: {
+            Text("One time for everyone, or a time for each group, like men 1:00 PM and women 1:30 PM.")
+        }
+    }
+
+    private func timeBinding(_ index: Int) -> Binding<Date> {
+        Binding {
+            startTimes.wrappedValue[index].date(on: .now)
+        } set: { date in
+            let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+            startTimes.wrappedValue[index].hour = parts.hour ?? 15
+            startTimes.wrappedValue[index].minute = parts.minute ?? 0
         }
     }
 }
@@ -719,7 +846,14 @@ struct ScheduleSheet: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
-    @State private var date = Calendar.current.startOfDay(for: .now)
+    @State private var date: Date
+
+    init(kind: Kind, initialDate: Date? = nil, plannedDates: @escaping (Date) -> [Date], onSchedule: @escaping (Date) -> Void) {
+        self.kind = kind
+        self.plannedDates = plannedDates
+        self.onSchedule = onSchedule
+        _date = State(initialValue: Calendar.current.startOfDay(for: initialDate ?? .now))
+    }
 
     private var target: Date {
         kind == .week ? Calendar.current.monday(onOrBefore: date) : Calendar.current.startOfDay(for: date)

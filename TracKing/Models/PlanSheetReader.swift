@@ -24,6 +24,8 @@ enum PlanSheetReader {
     /// The week as read from the sheet, before any of it is interpreted.
     struct SheetWeek {
         var days: [SheetDay]
+        /// The Monday the sheet is for, from "Week of 11/16", if it says.
+        var startDate: Date?
         var name: String
         var phase: String
         var focus: String
@@ -70,6 +72,9 @@ enum PlanSheetReader {
         let header = page.string ?? ""
         return SheetWeek(
             days: days,
+            startDate: header.firstMatch(of: /Week of\s+(\d{1,2})\/(\d{1,2})/).flatMap { match in
+                Int(match.1).flatMap { month in Int(match.2).flatMap { day in mondayNear(month: month, day: day) } }
+            },
             name: header.firstMatch(of: /Week of\s+(\d{1,2}\/\d{1,2})/).map { "Week of \($0.1)" } ?? "",
             phase: header.firstMatch(of: /(?i)(general prep|specific prep|pre-?comp\w*|competition phase|transition)/).map { String($0.1).capitalized } ?? "",
             focus: header.localizedCaseInsensitiveContains("deload") ? "Deload" : "",
@@ -78,6 +83,16 @@ enum PlanSheetReader {
                 header.firstMatch(of: /Themes\s*=\s*([^\n]+)/).map { "Themes: \(String($0.1).trimmingCharacters(in: .whitespaces))" },
             ].compactMap(\.self).joined(separator: "\n")
         )
+    }
+
+    /// The sheet gives a month and day but no year; pick the year that puts it closest to today.
+    private static func mondayNear(month: Int, day: Int, calendar: Calendar = .current) -> Date? {
+        let thisYear = calendar.component(.year, from: .now)
+        let candidates = [thisYear - 1, thisYear, thisYear + 1].compactMap {
+            calendar.date(from: DateComponents(year: $0, month: month, day: day))
+        }
+        guard let closest = candidates.min(by: { abs($0.timeIntervalSinceNow) < abs($1.timeIntervalSinceNow) }) else { return nil }
+        return calendar.monday(onOrBefore: closest)
     }
 
     /// Splits a column's lines into numbered units: "2. Speed" starts unit 2, and the lines
