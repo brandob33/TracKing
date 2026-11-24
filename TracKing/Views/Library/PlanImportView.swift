@@ -2,9 +2,9 @@ import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
 
-/// Imports a coach's PDF into the Library: pick what's in it, choose the file, and Apple
-/// Intelligence fills in the plan. The result opens in the normal editor so the coach can fix
-/// anything before saving.
+/// Imports a coach's PDF into the Library: pick what's in it, choose the file, and Gemini fills
+/// in the plan (or Apple Intelligence on this iPhone, if Gemini can't be reached). The result
+/// opens in the normal editor so the coach can fix anything before saving.
 struct PlanImportView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -82,13 +82,6 @@ struct PlanImportView: View {
                     }
                 }
 
-                if let reason = PlanImporter.unavailableReason {
-                    Section {
-                        Label(reason, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                    }
-                }
-
                 if !dayProgress.isEmpty {
                     Section("Reading") {
                         ForEach(dayProgress) { day in
@@ -125,9 +118,9 @@ struct PlanImportView: View {
                             Spacer()
                         }
                     }
-                    .disabled(document == nil || isReading || PlanImporter.unavailableReason != nil)
+                    .disabled(document == nil || isReading)
                 } footer: {
-                    Text("Reading happens on this iPhone with Apple Intelligence. A week takes about a minute. You'll check everything before it's saved.")
+                    Text("The PDF is sent to Google's Gemini AI to read. It usually takes under a minute, and you'll check everything before it's saved.")
                 }
             }
             .navigationTitle("Import from PDF")
@@ -168,12 +161,23 @@ struct PlanImportView: View {
         guard let document else { return }
         isReading = true
         message = nil
+        dayProgress = []
         defer { isReading = false }
 
+        // Gemini first: it handles any coach's layout.
+        if let read = await readWithGemini(document) {
+            result = read
+            return
+        }
+
+        // Gemini couldn't be reached, so read on this iPhone.
         do {
             switch kind {
             case .week:
-                result = .week(await readWeek(document))
+                if document.sheet == nil, let reason = PlanImporter.unavailableReason {
+                    throw PlanImporter.ImportError.modelUnavailable(reason)
+                }
+                result = .week(await readWeekOnDevice(document))
             case .day:
                 let day = try await PlanImporter.singleDay(in: document)
                 result = .day(day.plannedDay(groups: groups))
@@ -182,13 +186,44 @@ struct PlanImportView: View {
                 result = .routines(found.routines.filter { !$0.name.isEmpty })
             }
         } catch {
-            message = error.localizedDescription
+            message = "Couldn't reach Gemini to read it online. On this iPhone: \(error.localizedDescription)"
         }
     }
 
-    /// Reads the week. A sheet with a column per day is read by position, and only each day's
-    /// workout lines go to Apple Intelligence. Other layouts are read one day at a time by the model.
-    private func readWeek(_ document: PlanImporter.Document) async -> WeekImport {
+    /// Reads the document with Gemini. Returns `nil` if it couldn't, so the caller can fall back.
+    private func readWithGemini(_ document: PlanImporter.Document) async -> ImportResult? {
+        let routineNames = routines.map(\.name).sorted()
+        do {
+            switch kind {
+            case .week:
+                let week = try await PlanImporter.geminiWeek(in: document, groups: groups, routineNames: routineNames)
+                let days = week.plannedDays(groups: groups)
+                dayProgress = zip(Calendar.weekdayNames, days).map { weekday, day in
+                    DayProgress(weekday: weekday, status: .done(day.isEmpty ? "Rest" : day.title))
+                }
+                return .week(WeekImport(
+                    name: week.weekOf.isEmpty ? document.fileName : "Week of \(week.weekOf)",
+                    startDate: week.startDate,
+                    phase: week.phase,
+                    focus: week.focus,
+                    notes: week.notes,
+                    days: days
+                ))
+            case .day:
+                let day = try await PlanImporter.geminiDay(in: document, groups: groups, routineNames: routineNames)
+                return .day(day.plannedDay(groups: groups))
+            case .routines:
+                let found = try await PlanImporter.geminiRoutines(in: document)
+                return .routines(found.routines.filter { !$0.name.isEmpty })
+            }
+        } catch {
+            return nil
+        }
+    }
+
+    /// Reads the week on this iPhone. A sheet with a column per day is read by position, and only
+    /// each day's workout lines go to Apple Intelligence. Other layouts are read one day at a time.
+    private func readWeekOnDevice(_ document: PlanImporter.Document) async -> WeekImport {
         dayProgress = Calendar.weekdayNames.map { DayProgress(weekday: $0, status: .waiting) }
         if let sheet = document.sheet {
             var days = Array(repeating: PlannedDay(), count: 7)

@@ -86,7 +86,7 @@ enum PlanSheetReader {
     }
 
     /// The sheet gives a month and day but no year; pick the year that puts it closest to today.
-    private static func mondayNear(month: Int, day: Int, calendar: Calendar = .current) -> Date? {
+    static func mondayNear(month: Int, day: Int, calendar: Calendar = .current) -> Date? {
         let thisYear = calendar.component(.year, from: .now)
         let candidates = [thisYear - 1, thisYear, thisYear + 1].compactMap {
             calendar.date(from: DateComponents(year: $0, month: month, day: day))

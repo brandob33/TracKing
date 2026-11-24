@@ -1,21 +1,54 @@
 import Foundation
 import FoundationModels
+import FirebaseCore
+import FirebaseAILogic
 import PDFKit
 import UIKit
 
 // MARK: - What the model fills in
 
-// These mirror the Library's plan types, kept small and simple (no optionals) so they fit the
+// These mirror the Library's plan types, kept simple (no optionals) so they also fit the
 // on-device model's 4K-token window alongside the document. Zero or empty means "not listed".
+
+@Generable(description: "A week of a track and field practice plan")
+struct ImportedWeek {
+    @Guide(description: "The week's date as written, as month/day, e.g. 11/16 from Week of 11/16. Empty if not listed.")
+    var weekOf: String
+    @Guide(description: "Training phase, e.g. General Prep or Competition. Empty if not listed.")
+    var phase: String
+    @Guide(description: "The week's focus, e.g. Deload or Speed. Empty if not listed.")
+    var focus: String
+    @Guide(description: "Notes for the whole week, e.g. Meso 5 Micro 4, themes, or reminders")
+    var notes: String
+    @Guide(description: "Every day in the plan, Monday through Sunday")
+    var days: [ImportedWeekDay]
+}
+
+@Generable
+struct ImportedWeekDay {
+    @Guide(description: "Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, or Sunday")
+    var weekday: String
+    var day: ImportedDay
+}
 
 @Generable(description: "One day of a track and field practice plan")
 struct ImportedDay {
     @Guide(description: "Short title for the day, e.g. Speed Endurance. Empty if it's a rest day.")
     var title: String
-    @Guide(description: "Practice start time if listed, e.g. 1:30 PM. Empty if not listed.")
-    var startTime: String
-    @Guide(description: "The numbered units in order, e.g. warm up, workout, cool down, lift, recovery.")
+    @Guide(description: "Practice start times, one per group if the coach lists several")
+    var startTimes: [ImportedStartTime]
+    @Guide(description: "The units in order: warm-up first, then the workout, then cool down.")
     var units: [ImportedUnit]
+    @Guide(description: "Everything else for the day in the coach's words: lifting, recovery, ice bath, rest, reminders")
+    var notes: String
+}
+
+@Generable
+struct ImportedStartTime {
+    @Guide(description: "Men, Women, a group, or empty for everyone")
+    var who: String
+    @Guide(description: "e.g. 1:30 PM")
+    var time: String
 }
 
 @Generable
@@ -109,18 +142,24 @@ struct ImportedRoutine {
 
 // MARK: - Importer
 
-/// Reads a coach's PDF (usually an Excel sheet saved as PDF) and fills in Library plans with
-/// Apple's on-device model. The page is sent as an image along with its text, since grid
-/// layouts come out jumbled as plain text. Nothing is saved: results open in the editor for review.
+/// Reads a coach's PDF (usually an Excel sheet saved as PDF) and fills in Library plans. Gemini
+/// reads it first, since coaches' layouts vary too much for fixed rules; Apple's on-device model
+/// and the column reader are the fallback when Gemini can't be reached. Pages are sent as pictures
+/// along with the text, since grid layouts come out jumbled as plain text. Nothing is saved:
+/// results open in the editor for review.
 enum PlanImporter {
     enum ImportError: LocalizedError {
         case unreadable
         case modelUnavailable(String)
+        case geminiUnavailable
+        case geminiFailed
 
         var errorDescription: String? {
             switch self {
             case .unreadable: "This PDF couldn't be read. Try exporting it again."
             case .modelUnavailable(let reason): reason
+            case .geminiUnavailable: "Online reading isn't set up."
+            case .geminiFailed: "Couldn't read it online. Check your connection and try again."
             }
         }
     }
@@ -156,7 +195,7 @@ enum PlanImporter {
         guard let pdf = PDFDocument(url: url) else { throw ImportError.unreadable }
 
         var pages: [CGImage] = []
-        for index in 0..<min(pdf.pageCount, 3) {
+        for index in 0..<min(pdf.pageCount, 5) {
             guard let page = pdf.page(at: index) else { continue }
             let bounds = page.bounds(for: .mediaBox)
             // Big enough to read small spreadsheet text; the framework scales it for the model.
@@ -194,6 +233,101 @@ enum PlanImporter {
         Only add goals when the coach wrote goal times. \
         "Hip Thrust Complex = 1 Set + 10 Reps" is an exercise, not a running item.
         """
+
+    // MARK: Gemini
+
+    /// The Gemini model that reads documents, through Firebase AI Logic. One name to change
+    /// when Google ships a newer model.
+    static let geminiModelName = "gemini-4-hydrogen"
+
+    private static let geminiInstructions = """
+        You read track and field practice plans that coaches write. They're usually Excel or Google \
+        Sheets saved as PDF, but any layout is possible: a column per day, a row per day, a list, or paragraphs.
+        Copy what the coach wrote; never invent workouts, times, or rests. If something doesn't fit a \
+        field, put it in the unit's details or the day's notes instead of dropping it.
+        Shorthand coaches use: "2x3x50" is 2 sets of 3 reps of 50 meters. "3 x 20M = BLOCKS" is 3 reps \
+        of 20 meters labeled Blocks. "1x40/60/75M" is three items: 40, 60, and 75 meters. "2 x Accels" \
+        is 2 reps with no distance. "(13.5) 16.0" is a pace per 100m of 13.5 and a goal of 16.0 seconds. \
+        M is men and W is women. "R: 4" is 4 minutes rest between reps. "R: 8/2/5" is 8 minutes after \
+        the first item, then 2 between reps and 5 between sets. "SS:" or "LS:" at the start of a line \
+        means those items are only for that group. "Hip Thrust Complex = 1 Set + 10 Reps" is an exercise.
+        Each day: a warm-up unit with the start times and named warm-up routines, then the workout units, \
+        then a cool-down unit. Lifting, recovery, ice baths, and reminders go in the day's notes.
+        """
+
+    /// What Gemini should know about this team, so names come back the way the app spells them.
+    private static func teamContext(groups: [EventGroup], routineNames: [String]) -> String {
+        var lines: [String] = []
+        if !groups.isEmpty {
+            lines.append("The team's groups: \(groups.map(\.name).joined(separator: ", ")).")
+        }
+        if !routineNames.isEmpty {
+            lines.append("""
+                Routines saved in the coach's Library: \(routineNames.joined(separator: ", ")). When the plan \
+                refers to one, even in shorthand like CD Series C, use the exact name from this list.
+                """)
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// Asks Gemini with every page as a picture plus the PDF's text. No 4K limit here, so a
+    /// whole week fits in one request.
+    private static func respondWithGemini<Content: Generable>(
+        generating type: Content.Type,
+        document: Document,
+        context: String,
+        task: String
+    ) async throws -> Content {
+        guard FirebaseApp.app() != nil else { throw ImportError.geminiUnavailable }
+        let gemini = FirebaseAI.firebaseAI(backend: .googleAI()).geminiLanguageModel(name: geminiModelName)
+        let session = LanguageModelSession(model: gemini, instructions: geminiInstructions)
+        do {
+            return try await session.respond(generating: type) {
+                task
+                context
+                "Document text (columns can come out jumbled; trust the page pictures for layout):"
+                String(document.text.prefix(30_000))
+                for page in document.pages {
+                    Attachment(page)
+                }
+            }.content
+        } catch {
+            print("Gemini import failed: \(error)")
+            throw ImportError.geminiFailed
+        }
+    }
+
+    /// Reads a whole week with Gemini.
+    static func geminiWeek(in document: Document, groups: [EventGroup], routineNames: [String]) async throws -> ImportedWeek {
+        try await respondWithGemini(
+            generating: ImportedWeek.self,
+            document: document,
+            context: teamContext(groups: groups, routineNames: routineNames),
+            task: "This document is a weekly practice plan. Fill in the week and every day in it. Rest days get an empty title and no units."
+        )
+    }
+
+    /// Reads a document holding one practice with Gemini.
+    static func geminiDay(in document: Document, groups: [EventGroup], routineNames: [String]) async throws -> ImportedDay {
+        try await respondWithGemini(
+            generating: ImportedDay.self,
+            document: document,
+            context: teamContext(groups: groups, routineNames: routineNames),
+            task: "This document holds one practice. Fill in that day."
+        )
+    }
+
+    /// Reads every named routine and its drills with Gemini.
+    static func geminiRoutines(in document: Document) async throws -> ImportedRoutines {
+        try await respondWithGemini(
+            generating: ImportedRoutines.self,
+            document: document,
+            context: "",
+            task: "List every named warm-up, cool-down, or drill routine in this document, with its drills in order."
+        )
+    }
+
+    // MARK: On this iPhone
 
     /// Splits one day's workout lines (already pulled from the right column) into items.
     /// Returns `nil` if Apple Intelligence isn't available, so the lines are kept as notes instead.
@@ -276,13 +410,48 @@ enum PlanImporter {
 
 // MARK: - Into Library plans
 
+extension ImportedWeek {
+    /// The seven days in the Library's order, Monday first. Days the plan skips are rest days.
+    func plannedDays(groups: [EventGroup]) -> [PlannedDay] {
+        Calendar.weekdayNames.map { weekday in
+            let match = days.first { $0.weekday.lowercased().hasPrefix(weekday.lowercased().prefix(3)) }
+            return match?.day.plannedDay(groups: groups) ?? PlannedDay()
+        }
+    }
+
+    /// The Monday of "11/16", picking the year closest to today.
+    var startDate: Date? {
+        let parts = weekOf.split(separator: "/").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+        guard parts.count >= 2 else { return nil }
+        return PlanSheetReader.mondayNear(month: parts[0], day: parts[1])
+    }
+}
+
 extension ImportedDay {
     /// Turns what the model read into a Library day, matching group names to the team's groups.
+    /// Start times go on the warm-up, the way the day editor shows them.
     func plannedDay(groups: [EventGroup]) -> PlannedDay {
-        PlannedDay(
+        var units = units.map { $0.plannedUnit(groups: groups) }
+        let times = startTimes.compactMap { start -> GroupStartTime? in
+            guard var time = GroupStartTime(parsing: start.time) else { return nil }
+            switch start.who.lowercased().trimmingCharacters(in: .whitespaces) {
+            case "men", "m", "boys": time.groupID = TrainingGroup.men.id
+            case "women", "w", "girls": time.groupID = TrainingGroup.women.id
+            default: time.groupID = GroupMatcher.groupID(for: start.who, in: groups)
+            }
+            return time
+        }
+        if !times.isEmpty {
+            if let warmUp = units.firstIndex(where: { $0.kind == .warmUp }) {
+                units[warmUp].startTimes = (units[warmUp].startTimes ?? []) + times
+            } else {
+                units.insert(PlannedUnit(kind: .warmUp, title: "Warm Up", startTimes: times), at: 0)
+            }
+        }
+        return PlannedDay(
             title: title.trimmingCharacters(in: .whitespacesAndNewlines),
-            startTime: GroupStartTime(parsing: startTime),
-            units: units.map { $0.plannedUnit(groups: groups) }
+            notes: notes.trimmingCharacters(in: .whitespacesAndNewlines),
+            units: units
         )
     }
 }
