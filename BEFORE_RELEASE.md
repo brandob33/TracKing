@@ -10,7 +10,7 @@ Import from PDF sends the coach's PDF (page images and text) to Google's Gemini 
 - [ ] **Privacy policy.** Say that imported documents are sent to Google (Gemini via Firebase) to be read, what's in them, and that they aren't kept by TracKing.
 - [ ] **App Store privacy details ("nutrition label").** Under data collected, include what an imported PDF can contain (name, email, phone, other user content), marked as used for App Functionality.
 - [ ] **Switch Gemini to a paid backend.** The app uses the Gemini Developer API (`.googleAI()` in `PlanImporter.respondWithGemini`) because it works on Firebase's free plan. On the free tier, Google's terms allow using prompts and responses to improve its products. Before launch, move to the Blaze plan and either the paid Developer API tier or the Vertex AI / Agent Platform backend (`.agentPlatform()`), which doesn't use the data for training. Confirm in Google's current terms: https://ai.google.dev/gemini-api/terms
-- [ ] **Turn on App Check** for Firebase AI Logic in the Firebase console, so only the real app can spend the Gemini budget. Then set a budget alert in Google Cloud.
+- [ ] **App Check for release builds.** Debug builds use App Check's debug provider (a token registered in the Firebase console). Release builds use App Attest (`MyApp.init`), which needs: the App Attest capability in Xcode (Signing & Capabilities, environment `production`), and App Attest registered for the iOS app in Firebase console > App Check > Apps (needs the Apple Team ID). Without it, Gemini import fails in TestFlight/App Store builds. Then set a budget alert in Google Cloud.
 
 ## Demo data
 

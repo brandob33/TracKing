@@ -1,10 +1,21 @@
 import SwiftUI
 import SwiftData
 import FirebaseCore
+import FirebaseAppCheck
 import GoogleSignIn
 
 @main struct MyApp: App {
     init() {
+        // App Check proves requests come from the real app, so no one else can spend the
+        // Gemini budget. It has to be set before Firebase starts.
+        #if DEBUG
+        // Debug builds print a token to the Xcode console; add it in the Firebase console under
+        // App Check > Apps > Manage debug tokens.
+        AppCheck.setAppCheckProviderFactory(AppCheckDebugProviderFactory())
+        #else
+        AppCheck.setAppCheckProviderFactory(AppAttestProviderFactory())
+        #endif
+
         // Reads GoogleService-Info.plist. Firestore keeps an offline copy by default, so
         // times logged at a track with no signal sync once the phone is back online.
         FirebaseApp.configure()

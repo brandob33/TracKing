@@ -279,7 +279,7 @@ enum PlanImporter {
         task: String
     ) async throws -> Content {
         guard FirebaseApp.app() != nil else { throw ImportError.geminiUnavailable }
-        let gemini = FirebaseAI.firebaseAI(backend: .googleAI()).geminiLanguageModel(name: geminiModelName)
+        let gemini = FirebaseAI.firebaseAI(backend: .googleAI(), useLimitedUseAppCheckTokens: true).geminiLanguageModel(name: geminiModelName)
         let session = LanguageModelSession(model: gemini, instructions: geminiInstructions)
         do {
             return try await session.respond(generating: type) {
