@@ -92,8 +92,14 @@ service cloud.firestore {
       match /results/{result} {
         allow read: if isCoach(team)
           || (isMember(team) && resource.data.athleteID == request.auth.uid);
-        allow create, update: if isCoach(team)
+        allow create: if isCoach(team)
           || (isMember(team) && request.resource.data.athleteID == request.auth.uid
+              && request.resource.data.loggedByCoach == false);
+        // Athletes can only change times they logged themselves, never the coach's.
+        allow update: if isCoach(team)
+          || (isMember(team) && resource.data.athleteID == request.auth.uid
+              && resource.data.loggedByCoach == false
+              && request.resource.data.athleteID == request.auth.uid
               && request.resource.data.loggedByCoach == false);
         allow delete: if isCoach(team)
           || (isMember(team) && resource.data.athleteID == request.auth.uid
