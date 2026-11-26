@@ -112,6 +112,14 @@ describe('logged times', () => {
     await assertFails(setDoc(doc(db, `teams/${TEAM}/results/new3`), { athleteID: 'ath2', loggedByCoach: false, seconds: 15 }));
   });
 
+  it("doesn't let an athlete change a time the coach logged, or take over a teammate's", async () => {
+    const db = as('ath1');
+    await assertFails(setDoc(doc(db, `teams/${TEAM}/results/coachLogged`), { athleteID: 'ath1', loggedByCoach: false, seconds: 14.2 }));
+    await assertSucceeds(setDoc(doc(db, `teams/${TEAM}/results/selfLogged`), { athleteID: 'ath1', loggedByCoach: false, seconds: 15.9 }));
+    await assertSucceeds(setDoc(doc(as('coach'), `teams/${TEAM}/results/teammate`), { athleteID: 'ath9', loggedByCoach: false, seconds: 15 }));
+    await assertFails(setDoc(doc(db, `teams/${TEAM}/results/teammate`), { athleteID: 'ath1', loggedByCoach: false, seconds: 12 }));
+  });
+
   it("doesn't let an athlete delete a time the coach logged", async () => {
     await assertFails(deleteDoc(doc(as('ath1'), `teams/${TEAM}/results/coachLogged`)));
     await assertSucceeds(deleteDoc(doc(as('ath1'), `teams/${TEAM}/results/selfLogged`)));

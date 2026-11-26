@@ -370,6 +370,8 @@ final class WorkoutSet {
     /// Saves a typed time for one athlete's rep. Valid times are saved as they're typed;
     /// clearing the text removes the logged time; anything else (e.g. "1:") is ignored.
     func logTime(_ text: String, rep repNumber: Int, athleteID: String, byCoach: Bool, in context: ModelContext) {
+        // Only the coach can change or clear a time the coach entered.
+        if !byCoach, result(forRep: repNumber, athleteID: athleteID)?.loggedByCoach == true { return }
         if let seconds = TimeFormatting.parse(text) {
             logSeconds(seconds, rep: repNumber, athleteID: athleteID, byCoach: byCoach)
         } else if text.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -380,10 +382,13 @@ final class WorkoutSet {
     /// Saves or replaces one athlete's time for a rep, kept to the hundredth.
     ///
     /// When the phone is on a team, `TeamSync` sends the time to Firestore once it's saved, so a
-    /// coach-logged time shows up in that athlete's account too.
+    /// coach-logged time shows up in that athlete's account too. A time the coach entered can
+    /// only be changed by the coach.
     func logSeconds(_ seconds: Double, rep repNumber: Int, athleteID: String, byCoach: Bool) {
         let rounded = (seconds * 100).rounded() / 100
         if let existing = result(forRep: repNumber, athleteID: athleteID) {
+            // An athlete's own timing never replaces a time the coach entered.
+            if existing.loggedByCoach && !byCoach { return }
             existing.seconds = rounded
             existing.loggedAt = .now
             existing.loggedByCoach = byCoach

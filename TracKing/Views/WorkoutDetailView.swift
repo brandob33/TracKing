@@ -326,6 +326,13 @@ private struct RepTimeRow: View {
         workoutSet.restSeconds(afterRep: repNumber)
     }
 
+    /// The time the coach entered for this rep, if any. Athletes can't change it.
+    private var coachTime: Double? {
+        guard let result = workoutSet.result(forRep: repNumber, athleteID: profile.athleteID),
+              result.loggedByCoach else { return nil }
+        return result.seconds
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
@@ -339,19 +346,35 @@ private struct RepTimeRow: View {
                 }
             }
             Spacer()
-            TextField(
-                "\(workoutSet.repName) rep \(repNumber) time",
-                text: $text,
-                // With no goal from the coach, logging a time is optional.
-                prompt: Text(target?.goalText ?? "Optional")
-            )
-            .keyboardType(.numbersAndPunctuation)
-            .multilineTextAlignment(.center)
-            .monospacedDigit()
-            .focused(focus, equals: key)
-            .frame(width: 88)
-            .padding(.vertical, 6)
-            .background(.fill.tertiary, in: .rect(cornerRadius: 8))
+            if let coachTime {
+                // The coach's time is the official one, so the athlete sees it but can't edit it.
+                VStack(spacing: 0) {
+                    Text(TimeFormatting.entry(coachTime))
+                        .font(.body.weight(.semibold))
+                        .monospacedDigit()
+                    Text("Coach")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(width: 88)
+                .padding(.vertical, 6)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(workoutSet.repName) rep \(repNumber), \(TimeFormatting.entry(coachTime)), logged by your coach")
+            } else {
+                TextField(
+                    "\(workoutSet.repName) rep \(repNumber) time",
+                    text: $text,
+                    // With no goal from the coach, logging a time is optional.
+                    prompt: Text(target?.goalText ?? "Optional")
+                )
+                .keyboardType(.numbersAndPunctuation)
+                .multilineTextAlignment(.center)
+                .monospacedDigit()
+                .focused(focus, equals: key)
+                .frame(width: 88)
+                .padding(.vertical, 6)
+                .background(.fill.tertiary, in: .rect(cornerRadius: 8))
+            }
 
             if restSeconds > 0 {
                 RestTimerButton(key: key, seconds: restSeconds, restTimer: $restTimer)

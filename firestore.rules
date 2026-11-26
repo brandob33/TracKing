@@ -8,7 +8,8 @@ rules_version = '2';
 // - A coach creates a team, and is its first member with role "coach".
 // - An athlete joins by writing their own member document with the team's join code.
 // - Members can read their team. Only coaches change the team, its members' groups, and the plan.
-// - Logged times (results): coaches write anyone's; athletes write only their own.
+// - Logged times (results): coaches write anyone's; athletes write only their own, and can't
+//   change or delete a time the coach entered.
 // - Deleting an account: anyone can delete their own users/{uid}. The coach who made a team
 //   can delete it (the app clears its subcollections first).
 service cloud.firestore {
@@ -93,8 +94,14 @@ service cloud.firestore {
       match /results/{result} {
         allow read: if isCoach(team)
           || (isMember(team) && resource.data.athleteID == request.auth.uid);
-        allow create, update: if isCoach(team)
+        allow create: if isCoach(team)
           || (isMember(team) && request.resource.data.athleteID == request.auth.uid
+              && request.resource.data.loggedByCoach == false);
+        // An athlete can change only a time they logged themselves, never one the coach entered.
+        allow update: if isCoach(team)
+          || (isMember(team) && resource.data.athleteID == request.auth.uid
+              && resource.data.loggedByCoach == false
+              && request.resource.data.athleteID == request.auth.uid
               && request.resource.data.loggedByCoach == false);
         allow delete: if isCoach(team)
           || (isMember(team) && resource.data.athleteID == request.auth.uid
