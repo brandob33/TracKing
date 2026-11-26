@@ -7,7 +7,8 @@ rules_version = '2';
 // - Everyone signed in manages only their own users/{uid} document.
 // - A coach creates a team, and is its first member with role "coach".
 // - An athlete joins by writing their own member document with the team's join code.
-// - Members can read their team. Only coaches change the team, its members' groups, and the plan.
+// - Members can read their team. Only coaches change the team, its members' groups, the plan,
+//   and the Library's saved workouts and weeks.
 // - Logged times (results): coaches write anyone's; athletes write only their own.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -95,6 +96,11 @@ service cloud.firestore {
         allow delete: if isCoach(team)
           || (isMember(team) && resource.data.athleteID == request.auth.uid
               && resource.data.loggedByCoach == false);
+      }
+
+      // Saved workouts and weeks in the coach's Library. Athletes see only what's scheduled.
+      match /templates/{template} {
+        allow read, write: if isCoach(team);
       }
 
       // The plan: weeks, workouts, event groups, and the series library.

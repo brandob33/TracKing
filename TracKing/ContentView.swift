@@ -70,6 +70,7 @@ struct ContentView: View {
         .environment(board)
         .environment(\.eventGroupNames, Dictionary(eventGroups.map { ($0.groupID, $0.name) }, uniquingKeysWith: { first, _ in first }))
         .onChange(of: auth.account) { linkDeviceAthlete() }
+        .onChange(of: syncKey, initial: true) { startOrStopSync() }
         .task {
             auth.start()
             SampleData.seedIfNeeded(modelContext)
@@ -100,6 +101,21 @@ struct ContentView: View {
         if deviceAthlete.name != account.name {
             deviceAthlete.name = account.name
         }
+    }
+
+    /// What team sync depends on: who's signed in, their team, and their account type.
+    private var syncKey: String {
+        [auth.uid, auth.account?.teamID, auth.account?.role.rawValue].map { $0 ?? "" }.joined(separator: "|")
+    }
+
+    /// Syncs with the team once someone signed in is on one; stops when they sign out.
+    private func startOrStopSync() {
+        guard let uid = auth.uid, let account = auth.account, let teamID = account.teamID else {
+            TeamSync.shared.stop()
+            return
+        }
+        linkDeviceAthlete()
+        TeamSync.shared.start(teamID: teamID, uid: uid, role: account.role, context: modelContext)
     }
 
     private var coachTabs: some View {

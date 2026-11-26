@@ -6,6 +6,8 @@ import SwiftData
 /// One week (microcycle) of the coach's plan, with the info from the top of the plan sheet.
 @Model
 final class TrainingWeek {
+    /// The week's ID in the team's Firestore plan.
+    var syncID: String = UUID().uuidString
     /// The Monday the week starts on.
     var startDate: Date
     var teamName: String
@@ -62,6 +64,8 @@ final class TrainingWeek {
 /// One day's session: an ordered list of units, like the columns of the plan sheet.
 @Model
 final class Workout {
+    /// The session's ID in the team's Firestore plan.
+    var syncID: String = UUID().uuidString
     var date: Date
     var sessionNumber: Int
     var title: String
@@ -179,6 +183,8 @@ struct UnitExercise: Codable, Hashable {
 /// One numbered unit of a session, e.g. "1. Warm Up" or "2. Speed Endurance".
 @Model
 final class WorkoutUnit {
+    /// Keeps the unit matched up when its session syncs.
+    var syncID: String = UUID().uuidString
     var order: Int
     var kind: UnitKind
     var title: String
@@ -261,6 +267,8 @@ enum GoalComparison: Equatable {
 /// A block of reps, e.g. "SS: 2 × 120m @ 85% on grass, 6:00 rest", or "3 × 2 × 50m".
 @Model
 final class WorkoutSet {
+    /// Logged times point at the set by this ID in Firestore.
+    var syncID: String = UUID().uuidString
     var order: Int
     /// Short label from the coach, e.g. "SS", "LS", or "Accelerations".
     var label: String

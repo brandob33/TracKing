@@ -140,6 +140,8 @@ struct PlannedDay: Codable, Hashable {
 /// A saved single-day workout in the Library.
 @Model
 final class WorkoutTemplate {
+    /// The template's ID in the team's Firestore Library.
+    var syncID: String = UUID().uuidString
     var name: String
     var createdAt: Date
     /// The day, stored as JSON so the whole plan is one value.
@@ -160,6 +162,8 @@ final class WorkoutTemplate {
 /// A saved week in the Library: Monday through Sunday, with any days left empty.
 @Model
 final class WeekTemplate {
+    /// The template's ID in the team's Firestore Library.
+    var syncID: String = UUID().uuidString
     var name: String
     var createdAt: Date
     var phase: String
