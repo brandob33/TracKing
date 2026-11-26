@@ -14,7 +14,7 @@ Import from PDF sends the coach's PDF (page images and text) to Google's Gemini 
 
 ## Account, data, and rules
 
-- [ ] **Deploy the Firestore rules** (`firebase deploy --only firestore:rules`). Delete Account and the Library's saved workouts and weeks (`templates`) need the new rules.
+- [x] **Firestore rules deployed** (2026-11-26). Redeploy after any change to `firestore.rules`: `firebase deploy --only firestore:rules`.
 - [x] **Rules tests** pass (19/19). Rerun after rule changes: `cd firestore-tests && PATH=/opt/homebrew/opt/openjdk/bin:$PATH npm test`.
 - [ ] **Test team sync on two phones** (demo mode off): a session the coach adds shows up for the athlete; times the coach logs show in the athlete's History; times the athlete logs show in the coach's Results; it all catches up after airplane mode. Known limit: one coach phone per team; if two phones edit the same session, the last save wins.
 - [ ] **Test Delete Account** with throwaway Apple, Google, and email accounts, as both a coach and an athlete.

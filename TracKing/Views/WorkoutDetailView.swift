@@ -339,19 +339,34 @@ private struct RepTimeRow: View {
                 }
             }
             Spacer()
-            TextField(
-                "\(workoutSet.repName) rep \(repNumber) time",
-                text: $text,
-                // With no goal from the coach, logging a time is optional.
-                prompt: Text(target?.goalText ?? "Optional")
-            )
-            .keyboardType(.numbersAndPunctuation)
-            .multilineTextAlignment(.center)
-            .monospacedDigit()
-            .focused(focus, equals: key)
-            .frame(width: 88)
-            .padding(.vertical, 6)
-            .background(.fill.tertiary, in: .rect(cornerRadius: 8))
+            if let coachResult = workoutSet.coachResult(forRep: repNumber, athleteID: profile.athleteID) {
+                // Timed by the coach: shown, but not editable.
+                VStack(spacing: 1) {
+                    Text(TimeFormatting.entry(coachResult.seconds))
+                        .monospacedDigit()
+                    Text("Coach")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(width: 88)
+                .padding(.vertical, 4)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(TimeFormatting.entry(coachResult.seconds)) seconds, timed by your coach")
+            } else {
+                TextField(
+                    "\(workoutSet.repName) rep \(repNumber) time",
+                    text: $text,
+                    // With no goal from the coach, logging a time is optional.
+                    prompt: Text(target?.goalText ?? "Optional")
+                )
+                .keyboardType(.numbersAndPunctuation)
+                .multilineTextAlignment(.center)
+                .monospacedDigit()
+                .focused(focus, equals: key)
+                .frame(width: 88)
+                .padding(.vertical, 6)
+                .background(.fill.tertiary, in: .rect(cornerRadius: 8))
+            }
 
             if restSeconds > 0 {
                 RestTimerButton(key: key, seconds: restSeconds, restTimer: $restTimer)

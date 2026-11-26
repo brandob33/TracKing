@@ -374,8 +374,13 @@ final class WorkoutSet {
         if let seconds = TimeFormatting.parse(text) {
             logSeconds(seconds, rep: repNumber, athleteID: athleteID, byCoach: byCoach)
         } else if text.trimmingCharacters(in: .whitespaces).isEmpty {
-            clearResult(rep: repNumber, athleteID: athleteID, in: context)
+            clearResult(rep: repNumber, athleteID: athleteID, byCoach: byCoach, in: context)
         }
+    }
+
+    /// The time the coach logged for one athlete's rep. Athletes can see it but not change it.
+    func coachResult(forRep repNumber: Int, athleteID: String) -> RepResult? {
+        result(forRep: repNumber, athleteID: athleteID).flatMap { $0.loggedByCoach ? $0 : nil }
     }
 
     /// Saves or replaces one athlete's time for a rep, kept to the hundredth.
@@ -386,6 +391,8 @@ final class WorkoutSet {
     func logSeconds(_ seconds: Double, rep repNumber: Int, athleteID: String, byCoach: Bool) {
         let rounded = (seconds * 100).rounded() / 100
         if let existing = result(forRep: repNumber, athleteID: athleteID) {
+            // The coach's time stands; an athlete's own entry never replaces it.
+            guard byCoach || !existing.loggedByCoach else { return }
             existing.seconds = rounded
             existing.loggedAt = .now
             existing.loggedByCoach = byCoach
@@ -394,9 +401,9 @@ final class WorkoutSet {
         }
     }
 
-    /// Removes one athlete's time for a rep, if there is one.
-    func clearResult(rep repNumber: Int, athleteID: String, in context: ModelContext) {
-        if let existing = result(forRep: repNumber, athleteID: athleteID) {
+    /// Removes one athlete's time for a rep, if there is one. Only the coach removes the coach's times.
+    func clearResult(rep repNumber: Int, athleteID: String, byCoach: Bool, in context: ModelContext) {
+        if let existing = result(forRep: repNumber, athleteID: athleteID), byCoach || !existing.loggedByCoach {
             context.delete(existing)
         }
     }
