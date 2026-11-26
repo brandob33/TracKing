@@ -41,7 +41,8 @@ service cloud.firestore {
       // The account type is picked once and can't be changed afterward.
       allow update: if signedIn() && request.auth.uid == uid
         && request.resource.data.role == resource.data.role;
-      allow delete: if false;
+      // Deleting the account in the app removes this document.
+      allow delete: if signedIn() && request.auth.uid == uid;
     }
 
     // joinCodes/{code}: points a team code at its team. Anyone signed in can look up one
@@ -60,7 +61,8 @@ service cloud.firestore {
       allow read: if isMember(team);
       allow create: if signedIn() && request.resource.data.createdBy == request.auth.uid;
       allow update: if isCoach(team);
-      allow delete: if false;
+      // The coach who made the team deletes it when they delete their account.
+      allow delete: if signedIn() && resource.data.createdBy == request.auth.uid;
 
       match /members/{uid} {
         allow read: if isMember(team);

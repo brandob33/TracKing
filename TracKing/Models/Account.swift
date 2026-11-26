@@ -5,6 +5,7 @@ import FirebaseCore
 import FirebaseAuth
 import FirebaseFirestore
 import GoogleSignIn
+import AuthenticationServices
 import UIKit
 
 // MARK: - Firestore documents
@@ -99,6 +100,60 @@ extension AuthModel {
             return "This account has been turned off."
         default:
             return error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Sign in with Apple, again
+
+/// Asks for Sign in with Apple outside the sign-in screen, to confirm it's really the account
+/// holder before deleting the account.
+@MainActor
+final class AppleReauthentication: NSObject, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
+    private var continuation: CheckedContinuation<ASAuthorizationAppleIDCredential, any Error>?
+    /// Keeps the request alive until Apple answers.
+    private static var current: AppleReauthentication?
+
+    static func request(hashedNonce: String) async throws -> ASAuthorizationAppleIDCredential {
+        let handler = AppleReauthentication()
+        current = handler
+        defer { current = nil }
+        return try await withCheckedThrowingContinuation { continuation in
+            handler.continuation = continuation
+            let request = ASAuthorizationAppleIDProvider().createRequest()
+            request.nonce = hashedNonce
+            let controller = ASAuthorizationController(authorizationRequests: [request])
+            controller.delegate = handler
+            controller.presentationContextProvider = handler
+            controller.performRequests()
+        }
+    }
+
+    nonisolated func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) {
+        let credential = authorization.credential as? ASAuthorizationAppleIDCredential
+        MainActor.assumeIsolated {
+            if let credential {
+                continuation?.resume(returning: credential)
+            } else {
+                continuation?.resume(throwing: AccountError.appleSignInFailed)
+            }
+            continuation = nil
+        }
+    }
+
+    nonisolated func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: any Error) {
+        MainActor.assumeIsolated {
+            continuation?.resume(throwing: error)
+            continuation = nil
+        }
+    }
+
+    nonisolated func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
+        MainActor.assumeIsolated {
+            UIApplication.shared.connectedScenes
+                .compactMap { $0 as? UIWindowScene }
+                .flatMap(\.windows)
+                .first { $0.isKeyWindow } ?? ASPresentationAnchor()
         }
     }
 }
@@ -228,6 +283,11 @@ final class AuthModel {
 
     /// Shows Google's sign-in sheet, then signs in to Firebase with the Google account.
     func signInWithGoogle() async throws {
+        try await Auth.auth().signIn(with: googleCredential())
+    }
+
+    /// Shows Google's sign-in sheet and returns the Firebase credential for the account picked.
+    private func googleCredential() async throws -> AuthCredential {
         guard let clientID = FirebaseApp.app()?.options.clientID, let presenter = Self.topViewController() else {
             throw AccountError.googleSignInFailed
         }
@@ -239,8 +299,7 @@ final class AuthModel {
         if let name = result.user.profile?.name {
             suggestedName = name
         }
-        let credential = GoogleAuthProvider.credential(withIDToken: idToken, accessToken: result.user.accessToken.tokenString)
-        try await Auth.auth().signIn(with: credential)
+        return GoogleAuthProvider.credential(withIDToken: idToken, accessToken: result.user.accessToken.tokenString)
     }
 
     /// The screen Google's sign-in sheet is shown over.
@@ -321,6 +380,110 @@ final class AuthModel {
         }
         try await batch.commit()
         account?.name = name
+    }
+
+    // MARK: Deleting the account
+
+    /// How this account signs in, which decides how it confirms before being deleted.
+    var signInMethod: SignInMethod {
+        let providers = Auth.auth().currentUser?.providerData.map(\.providerID) ?? []
+        if providers.contains("apple.com") { return .apple }
+        if providers.contains("google.com") { return .google }
+        return .email
+    }
+
+    /// Whether deleting this account also deletes the team: true for the coach who made it.
+    var deletesTeam: Bool {
+        guard let uid, account?.role == .coach, let team else { return false }
+        return team.createdBy == uid
+    }
+
+    /// Deletes the account and everything that belongs only to it, as App Review requires.
+    ///
+    /// Signing in again comes first (Firebase only deletes a recently signed-in user), so if
+    /// that's cancelled nothing has been deleted yet. Then:
+    /// - A coach who made the team deletes the whole team: plan, Library, times, members, and code.
+    /// - An athlete deletes their own logged times and their place on the team. Times their
+    ///   coach logged stay with the team, without a name.
+    /// - The account document, the Sign in with Apple token, and the sign-in itself go last.
+    ///
+    /// - Parameter password: Needed for email accounts.
+    func deleteAccount(password: String = "") async throws {
+        guard let user = Auth.auth().currentUser, let uid else { throw AccountError.notSignedIn }
+
+        var appleAuthorizationCode: String?
+        switch signInMethod {
+        case .email:
+            guard let email = user.email else { throw AccountError.notSignedIn }
+            try await user.reauthenticate(with: EmailAuthProvider.credential(withEmail: email, password: password))
+        case .google:
+            try await user.reauthenticate(with: googleCredential())
+        case .apple:
+            let nonce = prepareAppleNonce()
+            let credential = try await AppleReauthentication.request(hashedNonce: nonce)
+            guard let tokenData = credential.identityToken, let token = String(data: tokenData, encoding: .utf8), let rawNonce = appleNonce else {
+                throw AccountError.appleSignInFailed
+            }
+            try await user.reauthenticate(with: OAuthProvider.appleCredential(withIDToken: token, rawNonce: rawNonce, fullName: nil))
+            appleNonce = nil
+            appleAuthorizationCode = credential.authorizationCode.flatMap { String(data: $0, encoding: .utf8) }
+        }
+
+        TeamSync.shared.stop()
+        if let teamID = account?.teamID {
+            if deletesTeam {
+                try await deleteTeam(teamID)
+            } else {
+                try await leaveTeam(teamID, uid: uid)
+            }
+        }
+        try await db.collection("users").document(uid).delete()
+
+        // Apple asks apps to revoke the token so the app no longer shows under the person's
+        // Apple ID settings.
+        if let appleAuthorizationCode {
+            try? await Auth.auth().revokeToken(withAuthorizationCode: appleAuthorizationCode)
+        }
+        try await user.delete()
+        GIDSignIn.sharedInstance.signOut()
+    }
+
+    /// Deletes a team and everything under it. Only its creator can, per the security rules.
+    private func deleteTeam(_ teamID: String) async throws {
+        let teamRef = db.collection("teams").document(teamID)
+        // Members last, since the rules check the coach's member document for every other delete.
+        for collection in ["results", "workouts", "weeks", "eventGroups", "series", "templates"] {
+            try await deleteAll(try await teamRef.collection(collection).getDocuments().documents.map(\.reference))
+        }
+        if let code = team?.joinCode {
+            try await db.collection("joinCodes").document(code).delete()
+        }
+        let members = try await teamRef.collection("members").getDocuments().documents.map(\.reference)
+        try await deleteAll(members.filter { $0.documentID != uid })
+        try await teamRef.delete()
+        if let uid {
+            try await teamRef.collection("members").document(uid).delete()
+        }
+    }
+
+    /// Removes an athlete's own times and their place on the team.
+    private func leaveTeam(_ teamID: String, uid: String) async throws {
+        let teamRef = db.collection("teams").document(teamID)
+        let ownTimes = try await teamRef.collection("results")
+            .whereField("athleteID", isEqualTo: uid)
+            .whereField("loggedByCoach", isEqualTo: false)
+            .getDocuments()
+        try await deleteAll(ownTimes.documents.map(\.reference))
+        try await teamRef.collection("members").document(uid).delete()
+    }
+
+    /// Deletes documents in batches, within Firestore's 500-writes-per-batch limit.
+    private func deleteAll(_ references: [DocumentReference]) async throws {
+        for start in stride(from: 0, to: references.count, by: 400) {
+            let batch = db.batch()
+            references[start..<min(start + 400, references.count)].forEach { batch.deleteDocument($0) }
+            try await batch.commit()
+        }
     }
 
     /// Done with setup: show the tabs.
