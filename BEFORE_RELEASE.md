@@ -12,6 +12,15 @@ Import from PDF sends the coach's PDF (page images and text) to Google's Gemini 
 - [ ] **Switch Gemini to a paid backend.** The app uses the Gemini Developer API (`.googleAI()` in `PlanImporter.respondWithGemini`) because it works on Firebase's free plan. On the free tier, Google's terms allow using prompts and responses to improve its products. Before launch, move to the Blaze plan and either the paid Developer API tier or the Vertex AI / Agent Platform backend (`.agentPlatform()`), which doesn't use the data for training. Confirm in Google's current terms: https://ai.google.dev/gemini-api/terms
 - [ ] **App Check for release builds.** Debug builds use App Check's debug provider (a token registered in the Firebase console). Release builds use App Attest (`MyApp.init`), which needs: the App Attest capability in Xcode (Signing & Capabilities, environment `production`), and App Attest registered for the iOS app in Firebase console > App Check > Apps (needs the Apple Team ID). Without it, Gemini import fails in TestFlight/App Store builds. Then set a budget alert in Google Cloud.
 
+## Account, data, and rules
+
+- [ ] **Deploy the Firestore rules** (`firebase deploy --only firestore:rules`). Delete Account and the Library's saved workouts and weeks (`templates`) need the new rules.
+- [ ] **Run the rules tests** once Java is installed (`brew install openjdk`): `cd firestore-tests && npm install && npm test`.
+- [ ] **Test team sync on two phones** (demo mode off): a session the coach adds shows up for the athlete; times the coach logs show in the athlete's History; times the athlete logs show in the coach's Results; it all catches up after airplane mode. Known limit: one coach phone per team; if two phones edit the same session, the last save wins.
+- [ ] **Test Delete Account** with throwaway Apple, Google, and email accounts, as both a coach and an athlete.
+- [ ] **Privacy policy:** fill in `docs/PRIVACY_POLICY.md`, host it, and add the URL in App Store Connect. App Privacy answers should match `TracKing/PrivacyInfo.xcprivacy`: name, email, user ID, fitness (workout times), other user content (imported PDFs); all linked to the account, used for app functionality, no tracking.
+- [ ] **Age:** if athletes under 13 will use TracKing (e.g. middle school), COPPA requires parental consent. Otherwise, set the App Store age rating and say 13+ in the policy.
+
 ## Demo data
 
 - [x] Demo data only loads in debug builds run with `-DemoData YES` (on in the shared TracKing scheme). TestFlight and App Store builds never load it, and team sync is paused while it's on.
