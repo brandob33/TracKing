@@ -70,6 +70,7 @@ struct CoachView: View {
                     Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
                         auth.signOut()
                     }
+                    DeleteAccountButton()
                 } header: {
                     Text("Account")
                 } footer: {

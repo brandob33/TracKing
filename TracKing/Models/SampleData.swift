@@ -5,7 +5,12 @@ import SwiftData
 enum SampleData {
     static let modelTypes: [any PersistentModel.Type] = [TrainingWeek.self, Workout.self, RoutineSeries.self, Athlete.self, EventGroup.self]
 
-    /// Inserts sample weeks, the series library, and the starting event groups the first time the app launches.
+    /// Sets up a new install. Real installs start with only the default event groups; the
+    /// roster and plan come from the team in Firestore once the coach or athlete is on one.
+    ///
+    /// For trying the app without an account, debug builds can load the sample team by running
+    /// with the launch argument `-SampleData YES` (Edit Scheme > Run > Arguments). Leave it off
+    /// on a phone signed in as a coach, or the sample plan gets uploaded to that team.
     @MainActor
     static func seedIfNeeded(_ context: ModelContext) {
         // Checked separately so installs from before event groups existed still get them.
@@ -14,7 +19,9 @@ enum SampleData {
             EventGroup.defaults().forEach { context.insert($0) }
         }
 
-        // Checked separately so installs from before the roster existed still get one.
+        #if DEBUG
+        guard UserDefaults.standard.bool(forKey: "SampleData") else { return }
+
         let rosterCount = (try? context.fetchCount(FetchDescriptor<Athlete>(predicate: #Predicate { !$0.isDeviceUser }))) ?? 0
         if rosterCount == 0 {
             roster().forEach { context.insert($0) }
@@ -24,6 +31,7 @@ enum SampleData {
         guard existingCount == 0 else { return }
         seriesLibrary().forEach { context.insert($0) }
         makeWeeks().forEach { context.insert($0) }
+        #endif
     }
 
     /// An in-memory container populated with sample data for previews.

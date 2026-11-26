@@ -4,6 +4,7 @@ import SwiftData
 /// The coach's Workout tab: the day's session as a Track Board for timing every group at once,
 /// or as the full plan with warm-ups, drills, and notes.
 struct CoachWorkoutView: View {
+    @Environment(\.modelContext) private var modelContext
     @Query(sort: \Workout.date) private var workouts: [Workout]
     @Query(sort: \EventGroup.order) private var groups: [EventGroup]
     @Query(sort: \Athlete.name) private var athletes: [Athlete]
@@ -61,11 +62,14 @@ struct CoachWorkoutView: View {
                         planView(sessions: sessions)
                     }
                 } else {
-                    ContentUnavailableView(
-                        "No Session",
-                        systemImage: "calendar.badge.minus",
-                        description: Text("Nothing is scheduled for this day.")
-                    )
+                    ContentUnavailableView {
+                        Label("No Session", systemImage: "calendar.badge.minus")
+                    } description: {
+                        Text("Nothing is scheduled for this day. Add a session, then use Plan to write each group's sets.")
+                    } actions: {
+                        Button("Add Session", systemImage: "plus", action: addSession)
+                            .buttonStyle(.borderedProminent)
+                    }
                     .frame(maxHeight: .infinity)
                 }
             }
@@ -101,6 +105,24 @@ struct CoachWorkoutView: View {
         .onAppear { board.workoutTitle = workout?.title ?? "" }
         .onChange(of: date) { board.workoutTitle = workout?.title ?? "" }
         .onChange(of: volumeButtons) { board.volumeButtonSettingChanged() }
+    }
+
+    /// Starts an empty session on the day on screen, with a running unit for sets to go in, and
+    /// opens the plan so the coach can write each group's sets.
+    private func addSession() {
+        let week = (try? modelContext.fetch(FetchDescriptor<TrainingWeek>()))?.first { $0.contains(date, calendar: calendar) }
+        let sessionNumber = (week?.workouts.map(\.sessionNumber).max() ?? 0) + 1
+        let workout = Workout(
+            date: date,
+            sessionNumber: sessionNumber,
+            title: "Practice",
+            units: [WorkoutUnit(order: 0, kind: .running, title: "Running")]
+        )
+        workout.week = week
+        modelContext.insert(workout)
+        try? modelContext.save()
+        mode = .plan
+        board.workoutTitle = workout.title
     }
 
     /// Opens the plan editor for the group on screen. Combined groups each have their own

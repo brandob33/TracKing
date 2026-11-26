@@ -6,6 +6,8 @@ import SwiftData
 /// One week (microcycle) of the coach's plan, with the info from the top of the plan sheet.
 @Model
 final class TrainingWeek {
+    /// Stable ID for this week's Firestore document (`teams/{team}/weeks/{syncID}`).
+    var syncID: String = UUID().uuidString
     /// The Monday the week starts on.
     var startDate: Date
     var teamName: String
@@ -61,6 +63,8 @@ final class TrainingWeek {
 /// One day's session: an ordered list of units, like the columns of the plan sheet.
 @Model
 final class Workout {
+    /// Stable ID for this session's Firestore document (`teams/{team}/workouts/{syncID}`).
+    var syncID: String = UUID().uuidString
     var date: Date
     var sessionNumber: Int
     var title: String
@@ -178,6 +182,8 @@ struct UnitExercise: Codable, Hashable {
 /// One numbered unit of a session, e.g. "1. Warm Up" or "2. Speed Endurance".
 @Model
 final class WorkoutUnit {
+    /// Stable ID inside the session's Firestore document.
+    var syncID: String = UUID().uuidString
     var order: Int
     var kind: UnitKind
     var title: String
@@ -260,6 +266,8 @@ enum GoalComparison: Equatable {
 /// A block of reps, e.g. "SS: 2 × 120m @ 85% on grass, 6:00 rest", or "3 × 2 × 50m".
 @Model
 final class WorkoutSet {
+    /// Stable ID that logged times in Firestore point at.
+    var syncID: String = UUID().uuidString
     var order: Int
     /// Short label from the coach, e.g. "SS", "LS", or "Accelerations".
     var label: String
@@ -371,9 +379,8 @@ final class WorkoutSet {
 
     /// Saves or replaces one athlete's time for a rep, kept to the hundredth.
     ///
-    /// - Note: Once athletes have their own accounts, a coach-logged time saved here should
-    ///   also show up in that athlete's account automatically (in Firestore, the result is
-    ///   stored once under the team and read by both the coach and the athlete).
+    /// When the phone is on a team, `TeamSync` sends the time to Firestore once it's saved, so a
+    /// coach-logged time shows up in that athlete's account too.
     func logSeconds(_ seconds: Double, rep repNumber: Int, athleteID: String, byCoach: Bool) {
         let rounded = (seconds * 100).rounded() / 100
         if let existing = result(forRep: repNumber, athleteID: athleteID) {

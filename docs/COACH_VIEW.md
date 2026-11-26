@@ -5,7 +5,7 @@ Goal: make it easy for one coach to time reps for several groups running at once
 
 Mockups and the original proposal: https://claude.ai/artifact/MK8ZjWM2gnLmEMk3D8Lh2a
 
-Out of scope for now: Firestore sync, importing workouts, editing workouts.
+Out of scope for now: importing workouts. (Firestore sync was added later; see `LAUNCH_CHECKLIST.md`.)
 
 ---
 

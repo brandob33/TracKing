@@ -16,3 +16,8 @@ build/
 .firebase/
 firebase-debug.log
 firestore-debug.log
+
+# Firestore rules tests
+firestore-tests/node_modules/
+firestore-debug.log
+ui-debug.log

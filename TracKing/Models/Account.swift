@@ -43,6 +43,7 @@ enum AccountError: LocalizedError {
     case notSignedIn
     case appleSignInFailed
     case googleSignInFailed
+    case needsRecentSignIn
 
     var errorDescription: String? {
         switch self {
@@ -50,6 +51,7 @@ enum AccountError: LocalizedError {
         case .notSignedIn: "You're signed out. Sign in and try again."
         case .appleSignInFailed: "Sign in with Apple didn't finish. Try again."
         case .googleSignInFailed: "Google sign-in didn't finish. Try again."
+        case .needsRecentSignIn: "For your security, sign out, sign back in, and then delete your account."
         }
     }
 }
@@ -179,6 +181,12 @@ final class AuthModel {
 
     /// Shows Google's sign-in sheet, then signs in to Firebase with the Google account.
     func signInWithGoogle() async throws {
+        let credential = try await googleCredential()
+        try await Auth.auth().signIn(with: credential)
+    }
+
+    /// Shows Google's sign-in sheet and returns a Firebase credential for the chosen account.
+    private func googleCredential() async throws -> AuthCredential {
         guard let clientID = FirebaseApp.app()?.options.clientID, let presenter = Self.topViewController() else {
             throw AccountError.googleSignInFailed
         }
@@ -190,12 +198,11 @@ final class AuthModel {
         if let name = result.user.profile?.name {
             suggestedName = name
         }
-        let credential = GoogleAuthProvider.credential(withIDToken: idToken, accessToken: result.user.accessToken.tokenString)
-        try await Auth.auth().signIn(with: credential)
+        return GoogleAuthProvider.credential(withIDToken: idToken, accessToken: result.user.accessToken.tokenString)
     }
 
     /// The screen Google's sign-in sheet is shown over.
-    private static func topViewController() -> UIViewController? {
+    static func topViewController() -> UIViewController? {
         let window = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows)
@@ -266,6 +273,86 @@ final class AuthModel {
     func finishSetup() {
         if account != nil {
             state = .ready
+        }
+    }
+
+    // MARK: Deleting the account
+
+    /// Whether deleting this account also deletes the team, because they're the coach who made it.
+    var deletesTeam: Bool {
+        account?.role == .coach && team != nil && team?.createdBy == uid
+    }
+
+    /// Deletes the account and the data it owns, for App Store guideline 5.1.1(v).
+    ///
+    /// - A coach who made a team deletes the whole team: its plan, every logged time, the
+    ///   members, and the join code. Their athletes keep their accounts and can join another team.
+    /// - An athlete deletes the times they logged themselves and leaves the team. Times the coach
+    ///   logged for them stay with the team, but no longer point at a name.
+    ///
+    /// Firebase only deletes an account that signed in recently, so Apple and Google accounts
+    /// sign in once more first. That also gives the code Apple needs to revoke Sign in with Apple.
+    func deleteAccount() async throws {
+        guard let user = Auth.auth().currentUser, let uid else { throw AccountError.notSignedIn }
+        let providers = Set(user.providerData.map(\.providerID))
+
+        // 1. A fresh sign-in, before anything is deleted, so nothing is left half done.
+        if providers.contains("apple.com") {
+            let apple = try await AppleReauthentication.run()
+            let credential = OAuthProvider.appleCredential(withIDToken: apple.idToken, rawNonce: apple.nonce, fullName: nil)
+            _ = try await user.reauthenticate(with: credential)
+            try await Auth.auth().revokeToken(withAuthorizationCode: apple.authorizationCode)
+        } else if providers.contains("google.com") {
+            _ = try await user.reauthenticate(with: try await googleCredential())
+        } else if let lastSignIn = user.metadata.lastSignInDate, lastSignIn < .now.addingTimeInterval(-4 * 60) {
+            // Email accounts would need their password again; asking them to sign in is simpler.
+            throw AccountError.needsRecentSignIn
+        }
+
+        // 2. Their data in Firestore.
+        try await deleteFirestoreData(uid: uid)
+
+        // 3. The account itself. Signing out of Firebase happens with it.
+        do {
+            try await user.delete()
+        } catch let error as NSError where error.code == AuthErrorCode.requiresRecentLogin.rawValue {
+            throw AccountError.needsRecentSignIn
+        }
+        GIDSignIn.sharedInstance.signOut()
+    }
+
+    private func deleteFirestoreData(uid: String) async throws {
+        if let teamID = account?.teamID {
+            let teamRef = db.collection("teams").document(teamID)
+            if deletesTeam, let team {
+                for collection in ["results", "workouts", "weeks", "eventGroups", "series"] {
+                    try await deleteAll(teamRef.collection(collection))
+                }
+                // Other members first: the coach's own member document is what lets them delete.
+                for member in try await teamRef.collection("members").getDocuments().documents where member.documentID != uid {
+                    try await member.reference.delete()
+                }
+                try await db.collection("joinCodes").document(team.joinCode).delete()
+                try await teamRef.delete()
+                try await teamRef.collection("members").document(uid).delete()
+            } else {
+                try await deleteAll(teamRef.collection("results")
+                    .whereField("athleteID", isEqualTo: uid)
+                    .whereField("loggedByCoach", isEqualTo: false))
+                try await teamRef.collection("members").document(uid).delete()
+            }
+        }
+        try await db.collection("users").document(uid).delete()
+    }
+
+    /// Deletes every document a query finds, a few hundred at a time.
+    private func deleteAll(_ query: Query) async throws {
+        while true {
+            let snapshot = try await query.limit(to: 400).getDocuments()
+            guard !snapshot.isEmpty else { return }
+            let batch = db.batch()
+            snapshot.documents.forEach { batch.deleteDocument($0.reference) }
+            try await batch.commit()
         }
     }
 
