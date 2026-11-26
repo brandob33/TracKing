@@ -9,6 +9,7 @@ struct CoachWorkoutView: View {
     @Query(sort: \Athlete.name) private var athletes: [Athlete]
     @Environment(TrackBoardModel.self) private var board
     @Environment(\.eventGroupNames) private var eventGroupNames
+    @Environment(\.modelContext) private var modelContext
 
     @State private var date: Date
     @State private var mode = Mode.timing
@@ -29,6 +30,13 @@ struct CoachWorkoutView: View {
 
     private var workout: Workout? {
         workouts.first { calendar.isDate($0.date, inSameDayAs: date) }
+    }
+
+    /// An empty session on the selected day, opened in Plan to fill in.
+    private func addSession() {
+        let day = PlannedDay(title: "Workout", units: [PlannedUnit(kind: .running, title: "Workout")])
+        PlanScheduler.schedule(day, on: date, in: modelContext)
+        mode = .plan
     }
 
     private var workoutDays: Set<Date> {
@@ -59,11 +67,16 @@ struct CoachWorkoutView: View {
                         planView(sessions: sessions)
                     }
                 } else {
-                    ContentUnavailableView(
-                        "No Session",
-                        systemImage: "calendar.badge.minus",
-                        description: Text("Nothing is scheduled for this day.")
-                    )
+                    ContentUnavailableView {
+                        Label("No Session", systemImage: "calendar.badge.minus")
+                    } description: {
+                        Text("Add a session to plan this day, or add a week or workout from the Library to the calendar.")
+                    } actions: {
+                        Button("Add Session", systemImage: "plus") {
+                            addSession()
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
                     .frame(maxHeight: .infinity)
                 }
             }

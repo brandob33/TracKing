@@ -6,6 +6,7 @@ struct CoachView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \EventGroup.order) private var groups: [EventGroup]
     @Query(sort: \Athlete.name) private var athletes: [Athlete]
+    @Environment(AuthModel.self) private var auth
 
     @State private var isAddingGroup = false
     @State private var newGroupName = ""
@@ -35,8 +36,28 @@ struct CoachView: View {
                     Text("Each group gets its own sets, goal times, start times, and notes. Athletes only see their own group's plan.")
                 }
 
-                Section("Roster") {
-                    ForEach(athletes) { athlete in
+                Section {
+                    if roster.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("No athletes yet")
+                                .fontWeight(.semibold)
+                            Text(auth.team == nil
+                                 ? "Create your team in Profile to get a join code for your athletes."
+                                 : "Athletes join by downloading TracKing and entering your team code.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 4)
+                        if let team = auth.team {
+                            ShareLink(
+                                item: "Join \(team.name) on TracKing with the code \(team.joinCode).",
+                                subject: Text("Join \(team.name) on TracKing")
+                            ) {
+                                Label("Share Code \(team.joinCode)", systemImage: "square.and.arrow.up")
+                            }
+                        }
+                    }
+                    ForEach(roster) { athlete in
                         NavigationLink {
                             AthleteAssignmentView(athlete: athlete)
                         } label: {
@@ -46,6 +67,8 @@ struct CoachView: View {
                             )
                         }
                     }
+                } header: {
+                    Text("Roster")
                 }
             }
             .navigationTitle("Team")
@@ -89,6 +112,11 @@ struct CoachView: View {
 
     private var groupNames: [String: String] {
         Dictionary(groups.map { ($0.groupID, $0.name) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// The team's athletes, not counting the person using this phone.
+    private var roster: [Athlete] {
+        athletes.filter { !$0.isDeviceUser }
     }
 
     private func athleteCount(in group: EventGroup) -> Int {

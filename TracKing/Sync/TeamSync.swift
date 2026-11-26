@@ -162,7 +162,8 @@ final class TeamSync {
 
     /// Starts syncing this phone with a team. Calling it again with the same values does nothing.
     func start(teamID: String, uid: String, role: AppRole, context: ModelContext) {
-        guard FirebaseApp.app() != nil else { return }
+        // Demo mode's sample plan stays on this phone.
+        guard FirebaseApp.app() != nil, !SampleData.isDemo else { return }
         if self.teamID == teamID, self.uid == uid, self.context === context, isCoach == (role == .coach) {
             return
         }

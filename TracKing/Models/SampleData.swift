@@ -1,15 +1,24 @@
 import Foundation
 import SwiftData
 
-/// Placeholder data modeled on a real weekly plan, until coaches can create and send their own.
+/// Sample data modeled on a real weekly plan, for previews and demo mode.
 enum SampleData {
     static let modelTypes: [any PersistentModel.Type] = [TrainingWeek.self, Workout.self, RoutineSeries.self, Athlete.self, EventGroup.self, WorkoutTemplate.self, WeekTemplate.self]
 
-    /// Inserts the starting event groups, the test roster, and (for demos) the sample week and
-    /// warm-up library the first time the app launches.
-    ///
-    /// - Important: Remove the roster and sample plan before shipping. Real rosters come from
-    ///   athletes joining with the team code, and real plans from the Library.
+    /// Demo mode: the sample team, plan, and warm-ups, kept on this phone only. On in debug builds
+    /// run with the launch argument `-DemoData YES` (Edit Scheme > Run > Arguments); always off in
+    /// TestFlight and App Store builds. Team sync is paused in demo mode, so the sample plan never
+    /// reaches a real team.
+    static var isDemo: Bool {
+        #if DEBUG
+        UserDefaults.standard.bool(forKey: "DemoData")
+        #else
+        false
+        #endif
+    }
+
+    /// Sets up a new install. Real installs start with only the default event groups; the roster
+    /// and plan come from the team in Firestore. Demo mode adds the sample team.
     @MainActor
     static func seedIfNeeded(_ context: ModelContext) {
         // Checked separately so installs from before event groups existed still get them.
@@ -18,13 +27,11 @@ enum SampleData {
             EventGroup.defaults().forEach { context.insert($0) }
         }
 
-        // Checked separately so installs from before the roster existed still get one.
+        guard isDemo else { return }
         let rosterCount = (try? context.fetchCount(FetchDescriptor<Athlete>(predicate: #Predicate { !$0.isDeviceUser }))) ?? 0
         if rosterCount == 0 {
             roster().forEach { context.insert($0) }
         }
-
-        // Demo plan: the sample weeks around today, and the warm-up and cool-down series.
         let routineCount = (try? context.fetchCount(FetchDescriptor<RoutineSeries>())) ?? 0
         if routineCount == 0 {
             seriesLibrary().forEach { context.insert($0) }

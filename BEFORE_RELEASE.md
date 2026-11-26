@@ -14,7 +14,8 @@ Import from PDF sends the coach's PDF (page images and text) to Google's Gemini 
 
 ## Demo data
 
-- [ ] Remove the test roster, the sample week of workouts, and the series library from `SampleData.seedIfNeeded`. Real rosters come from athletes joining with the team code.
+- [x] Demo data only loads in debug builds run with `-DemoData YES` (on in the shared TracKing scheme). TestFlight and App Store builds never load it, and team sync is paused while it's on.
+- [ ] Before testing sync on real phones, untick `-DemoData YES` in Edit Scheme > Run > Arguments and delete the app once, so the sample plan is gone.
 
 ## Other
 
