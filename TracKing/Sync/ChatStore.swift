@@ -1,0 +1,280 @@
+import Foundation
+import FirebaseCore
+import FirebaseFirestore
+
+/// A team chat. The coach picks who's in it: the whole team, some groups, and/or hand-picked
+/// athletes. Announcement chats are read-only for athletes.
+struct Chat: Identifiable, Hashable {
+    var id: String
+    var name: String
+    var isAnnouncement: Bool
+    var isWholeTeam: Bool
+    /// Event or gender group IDs, e.g. "shortSprint" or "women".
+    var groupIDs: [String]
+    /// Athletes added by name, by account ID.
+    var memberIDs: [String]
+    var lastMessageText: String?
+    var lastSenderName: String?
+    var lastSenderID: String?
+    var lastMessageAt: Date?
+
+    /// What the security rules check: "team", "group:<id>", or "athlete:<uid>".
+    var audience: [String] {
+        (isWholeTeam ? ["team"] : []) + groupIDs.map { "group:\($0)" } + memberIDs.map { "athlete:\($0)" }
+    }
+
+    /// Whether someone on the team is in this chat. Coaches are in every chat.
+    func includes(_ member: ChatMember) -> Bool {
+        member.role == .coach
+            || isWholeTeam
+            || memberIDs.contains(member.id)
+            || groupIDs.contains(member.eventGroupID)
+            || groupIDs.contains(member.genderGroupID)
+    }
+
+    /// e.g. "Whole team", or "Short Sprints, Women, +2 athletes".
+    func audienceSummary(eventGroupNames: [String: String]) -> String {
+        if isWholeTeam { return "Whole team" }
+        var parts = groupIDs.map { TrainingGroup.name(for: $0, eventGroupNames: eventGroupNames) }
+        if !memberIDs.isEmpty {
+            parts.append(memberIDs.count == 1 ? "1 athlete" : "\(memberIDs.count) athletes")
+        }
+        return parts.isEmpty ? "Coaches only" : parts.formatted(.list(type: .and, width: .narrow))
+    }
+
+    var fields: [String: Any] {
+        [
+            "name": name,
+            "isAnnouncement": isAnnouncement,
+            "isWholeTeam": isWholeTeam,
+            "groupIDs": groupIDs,
+            "memberIDs": memberIDs,
+            "audience": audience,
+        ]
+    }
+
+    init(id: String = UUID().uuidString, name: String = "", isAnnouncement: Bool = false, isWholeTeam: Bool = true, groupIDs: [String] = [], memberIDs: [String] = []) {
+        self.id = id
+        self.name = name
+        self.isAnnouncement = isAnnouncement
+        self.isWholeTeam = isWholeTeam
+        self.groupIDs = groupIDs
+        self.memberIDs = memberIDs
+    }
+
+    init(id: String, data: [String: Any]) {
+        self.id = id
+        name = data["name"] as? String ?? ""
+        isAnnouncement = data["isAnnouncement"] as? Bool ?? false
+        isWholeTeam = data["isWholeTeam"] as? Bool ?? false
+        groupIDs = data["groupIDs"] as? [String] ?? []
+        memberIDs = data["memberIDs"] as? [String] ?? []
+        lastMessageText = data["lastMessageText"] as? String
+        lastSenderName = data["lastSenderName"] as? String
+        lastSenderID = data["lastSenderID"] as? String
+        lastMessageAt = (data["lastMessageAt"] as? Timestamp)?.dateValue()
+    }
+}
+
+/// Someone on the team, as chat sees them.
+struct ChatMember: Identifiable, Hashable {
+    var id: String
+    var name: String
+    var role: AppRole
+    var eventGroupID: String = ""
+    var genderGroupID: String = ""
+
+    var displayName: String { name.isEmpty ? "Unnamed" : name }
+}
+
+/// Keeps the team's chats and members up to date from Firestore. Messages are loaded per
+/// chat by `ChatThreadModel`, only while that chat is open.
+@MainActor
+@Observable
+final class ChatStore {
+    private(set) var chats: [Chat] = []
+    private(set) var members: [String: ChatMember] = [:]
+    private(set) var isActive = false
+    /// When this phone last opened each chat, for unread dots.
+    private var lastOpened: [String: Date] = UserDefaults.standard.dictionary(forKey: ChatStore.lastOpenedKey) as? [String: Date] ?? [:]
+
+    @ObservationIgnored private(set) var teamID: String?
+    @ObservationIgnored private(set) var uid: String?
+    @ObservationIgnored private(set) var role: AppRole = .athlete
+    @ObservationIgnored private var memberListener: ListenerRegistration?
+    @ObservationIgnored private var chatListener: ListenerRegistration?
+    /// The audience values this athlete matches, so the chat query is redone when they change.
+    @ObservationIgnored private var listeningTokens: [String] = []
+
+    private static let lastOpenedKey = "ChatLastOpened"
+    private var db: Firestore { Firestore.firestore() }
+
+    var isCoach: Bool { role == .coach }
+    var me: ChatMember? { uid.flatMap { members[$0] } }
+
+    /// Chats with the newest message first.
+    var sortedChats: [Chat] {
+        chats.sorted { ($0.lastMessageAt ?? .distantPast) > ($1.lastMessageAt ?? .distantPast) }
+    }
+
+    var unreadCount: Int { chats.filter(isUnread).count }
+
+    func isUnread(_ chat: Chat) -> Bool {
+        guard let last = chat.lastMessageAt, chat.lastSenderID != uid else { return false }
+        return last > (lastOpened[chat.id] ?? .distantPast)
+    }
+
+    func markOpened(_ chat: Chat) {
+        lastOpened[chat.id] = max(chat.lastMessageAt ?? .now, .now)
+        UserDefaults.standard.set(lastOpened, forKey: Self.lastOpenedKey)
+    }
+
+    func canPost(in chat: Chat) -> Bool {
+        isCoach || !chat.isAnnouncement
+    }
+
+    /// Everyone in a chat, coaches first, then by name.
+    func audience(of chat: Chat) -> [ChatMember] {
+        members.values
+            .filter(chat.includes)
+            .sorted { ($0.role == .coach ? 0 : 1, $0.name) < ($1.role == .coach ? 0 : 1, $1.name) }
+    }
+
+    var athletes: [ChatMember] {
+        members.values.filter { $0.role == .athlete }.sorted { $0.name < $1.name }
+    }
+
+    // MARK: Start and stop
+
+    func start(teamID: String, uid: String, role: AppRole) {
+        guard FirebaseApp.app() != nil, !SampleData.isDemo else { return }
+        guard self.teamID != teamID || self.uid != uid || self.role != role else { return }
+        stop()
+        self.teamID = teamID
+        self.uid = uid
+        self.role = role
+        isActive = true
+
+        memberListener = teamRef?.collection("members").addSnapshotListener { [weak self] snapshot, _ in
+            guard let snapshot else { return }
+            MainActor.assumeIsolated { self?.applyMembers(snapshot) }
+        }
+        if role == .coach {
+            listenToChats(query: teamRef?.collection("chats"))
+        }
+    }
+
+    func stop() {
+        memberListener?.remove()
+        chatListener?.remove()
+        memberListener = nil
+        chatListener = nil
+        listeningTokens = []
+        teamID = nil
+        uid = nil
+        chats = []
+        members = [:]
+        isActive = false
+    }
+
+    private var teamRef: DocumentReference? {
+        teamID.map { db.collection("teams").document($0) }
+    }
+
+    private func applyMembers(_ snapshot: QuerySnapshot) {
+        var members: [String: ChatMember] = [:]
+        for document in snapshot.documents {
+            let data = document.data()
+            members[document.documentID] = ChatMember(
+                id: document.documentID,
+                name: data["name"] as? String ?? "",
+                role: AppRole(rawValue: data["role"] as? String ?? "") ?? .athlete,
+                eventGroupID: data["eventGroupID"] as? String ?? "",
+                genderGroupID: data["genderGroupID"] as? String ?? ""
+            )
+        }
+        self.members = members
+
+        // Athletes can only list the chats they're in, so ask by their groups and name.
+        guard role == .athlete, let uid, let me = members[uid] else { return }
+        let tokens = ["team", "group:\(me.eventGroupID)", "group:\(me.genderGroupID)", "athlete:\(uid)"]
+        guard tokens != listeningTokens else { return }
+        listeningTokens = tokens
+        listenToChats(query: teamRef?.collection("chats").whereField("audience", arrayContainsAny: tokens))
+    }
+
+    private func listenToChats(query: Query?) {
+        chatListener?.remove()
+        chatListener = query?.addSnapshotListener { [weak self] snapshot, _ in
+            guard let snapshot else { return }
+            MainActor.assumeIsolated {
+                self?.chats = snapshot.documents.map { Chat(id: $0.documentID, data: $0.data()) }
+            }
+        }
+    }
+
+    // MARK: Coach edits
+
+    func save(_ chat: Chat) async throws {
+        guard isCoach, let uid, let ref = teamRef?.collection("chats").document(chat.id) else { return }
+        if chats.contains(where: { $0.id == chat.id }) {
+            try await ref.updateData(chat.fields)
+        } else {
+            var fields = chat.fields
+            fields["createdBy"] = uid
+            fields["createdAt"] = FieldValue.serverTimestamp()
+            try await ref.setData(fields)
+        }
+    }
+
+    /// Deletes a chat with its messages and read receipts.
+    func delete(_ chat: Chat) async throws {
+        guard isCoach, let ref = teamRef?.collection("chats").document(chat.id) else { return }
+        try await Self.deleteChat(ref)
+    }
+
+    /// Removes a chat document and everything under it, a batch at a time.
+    static func deleteChat(_ ref: DocumentReference) async throws {
+        for collection in ["messages", "reads"] {
+            let documents = try await ref.collection(collection).getDocuments().documents
+            for chunk in stride(from: 0, to: documents.count, by: 400) {
+                let batch = ref.firestore.batch()
+                documents[chunk..<min(chunk + 400, documents.count)].forEach { batch.deleteDocument($0.reference) }
+                try await batch.commit()
+            }
+        }
+        try await ref.delete()
+    }
+
+    func chatReference(id: String) -> DocumentReference? {
+        teamRef?.collection("chats").document(id)
+    }
+
+    // MARK: Previews
+
+    static func preview(role: AppRole = .coach) -> ChatStore {
+        let store = ChatStore()
+        store.uid = "coach"
+        store.role = role
+        store.isActive = true
+        store.members = [
+            "coach": ChatMember(id: "coach", name: "Coach Burns", role: .coach),
+            "ava": ChatMember(id: "ava", name: "Ava", role: .athlete, eventGroupID: "shortHurdles", genderGroupID: "women"),
+            "devon": ChatMember(id: "devon", name: "Devon", role: .athlete, eventGroupID: "longSprint", genderGroupID: "men"),
+            "jordan": ChatMember(id: "jordan", name: "Jordan", role: .athlete, eventGroupID: "shortSprint", genderGroupID: "women"),
+            "marcus": ChatMember(id: "marcus", name: "Marcus", role: .athlete, eventGroupID: "shortSprint", genderGroupID: "men"),
+        ]
+        var team = Chat(id: "team", name: "Team Announcements", isAnnouncement: true)
+        team.lastMessageText = "Bus leaves at 7:15 sharp tomorrow."
+        team.lastSenderName = "Coach Burns"
+        team.lastSenderID = "coach"
+        team.lastMessageAt = .now.addingTimeInterval(-3600)
+        var sprints = Chat(id: "sprints", name: "Sprinters", isWholeTeam: false, groupIDs: ["shortSprint", "longSprint"])
+        sprints.lastMessageText = "Who has the blocks?"
+        sprints.lastSenderName = "Marcus"
+        sprints.lastSenderID = "marcus"
+        sprints.lastMessageAt = .now.addingTimeInterval(-120)
+        store.chats = [team, sprints]
+        return store
+    }
+}

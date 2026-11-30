@@ -10,6 +10,7 @@ rules_version = '2';
 // - Members can read their team. Only coaches change the team, its members' groups, the plan,
 //   and the Library's saved workouts and weeks.
 // - Logged times (results): coaches write anyone's; athletes write only their own.
+// - Chats: coaches make them and pick who's in; members read, and post unless it's announcements.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -31,6 +32,25 @@ service cloud.firestore {
 
     function isCoach(team) {
       return isMember(team) && get(memberPath(team, request.auth.uid)).data.role == 'coach';
+    }
+
+    function chatData(team, chat) {
+      return get(/databases/$(database)/documents/teams/$(team)/chats/$(chat)).data;
+    }
+
+    // What puts someone in a chat: the whole team, their groups, or being picked by name.
+    function chatTokens(team) {
+      let me = get(memberPath(team, request.auth.uid)).data;
+      return ['team', 'group:' + me.eventGroupID, 'group:' + me.genderGroupID, 'athlete:' + request.auth.uid];
+    }
+
+    function canSeeChat(team, chat) {
+      return isCoach(team) || (isMember(team) && chat.audience.hasAny(chatTokens(team)));
+    }
+
+    // Announcement chats are coach-only; everyone in an open chat can post.
+    function canPostIn(team, chat) {
+      return isCoach(team) || (canSeeChat(team, chat) && chat.isAnnouncement == false);
     }
 
     // users/{uid}: name, account type, team.
@@ -104,6 +124,39 @@ service cloud.firestore {
         allow delete: if isCoach(team)
           || (isMember(team) && resource.data.athleteID == request.auth.uid
               && resource.data.loggedByCoach == false);
+      }
+
+      // Chats. The coach makes them for the whole team, some groups, and/or hand-picked
+      // athletes. `audience` lists who's in: "team", "group:<groupID>", or "athlete:<uid>".
+      match /chats/{chat} {
+        allow read: if canSeeChat(team, resource.data);
+        allow create, delete: if isCoach(team);
+        // Coaches edit anything. Anyone who can post updates the last-message preview.
+        allow update: if isCoach(team) || (
+          canPostIn(team, resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['lastMessageText', 'lastSenderName', 'lastSenderID', 'lastMessageAt'])
+          && request.resource.data.lastSenderID == request.auth.uid
+        );
+
+        // Messages can't be edited. Senders and coaches can delete them.
+        match /messages/{message} {
+          allow read: if canSeeChat(team, chatData(team, chat));
+          allow create: if canPostIn(team, chatData(team, chat))
+            && request.resource.data.senderID == request.auth.uid
+            && request.resource.data.text is string
+            && request.resource.data.text.size() > 0
+            && request.resource.data.text.size() <= 2000;
+          allow update: if false;
+          allow delete: if isCoach(team) || resource.data.senderID == request.auth.uid;
+        }
+
+        // reads/{uid}: when each person last opened the chat, for read receipts.
+        match /reads/{uid} {
+          allow read: if canSeeChat(team, chatData(team, chat));
+          allow create, update: if request.auth.uid == uid && canSeeChat(team, chatData(team, chat));
+          allow delete: if isCoach(team) || request.auth.uid == uid;
+        }
       }
 
       // Saved workouts and weeks in the coach's Library. Athletes see only what's scheduled.

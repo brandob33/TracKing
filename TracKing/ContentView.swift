@@ -31,6 +31,7 @@ struct ContentView: View {
     @State private var auth = AuthModel()
     /// Every group's clock and rest, kept here so timing carries on across tabs.
     @State private var board = TrackBoardModel()
+    @State private var chats = ChatStore()
     @State private var isShowingSplash = true
     @AppStorage(AthletePreview.key) private var isPreviewingAsAthlete = false
 
@@ -86,6 +87,7 @@ struct ContentView: View {
         .tint(Theme.blue)
         .environment(auth)
         .environment(board)
+        .environment(chats)
         .environment(\.eventGroupNames, Dictionary(eventGroups.map { ($0.groupID, $0.name) }, uniquingKeysWith: { first, _ in first }))
         .onChange(of: auth.account) { linkDeviceAthlete() }
         .onChange(of: syncKey, initial: true) { startOrStopSync() }
@@ -130,10 +132,12 @@ struct ContentView: View {
     private func startOrStopSync() {
         guard let uid = auth.uid, let account = auth.account, let teamID = account.teamID else {
             TeamSync.shared.stop()
+            chats.stop()
             return
         }
         linkDeviceAthlete()
         TeamSync.shared.start(teamID: teamID, uid: uid, role: account.role, context: modelContext)
+        chats.start(teamID: teamID, uid: uid, role: account.role)
     }
 
     private var coachTabs: some View {
@@ -147,6 +151,10 @@ struct ContentView: View {
             Tab("Analytics", systemImage: "chart.xyaxis.line") {
                 CoachAnalyticsView()
             }
+            Tab("Chat", systemImage: "bubble.left.and.bubble.right.fill") {
+                ChatListView()
+            }
+            .badge(chats.unreadCount)
             Tab("Library", systemImage: "books.vertical.fill") {
                 LibraryView()
             }
@@ -186,6 +194,10 @@ struct ContentView: View {
             Tab("Analytics", systemImage: "chart.xyaxis.line") {
                 AnalyticsView()
             }
+            Tab("Chat", systemImage: "bubble.left.and.bubble.right.fill") {
+                ChatListView()
+            }
+            .badge(chats.unreadCount)
             Tab("Profile", systemImage: "person.crop.circle") {
                 if let deviceAthlete {
                     ProfileView(athlete: deviceAthlete)

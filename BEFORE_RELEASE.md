@@ -14,12 +14,19 @@ Import from PDF sends the coach's PDF (page images and text) to Google's Gemini 
 
 ## Account, data, and rules
 
-- [x] **Firestore rules deployed** (2026-11-26). Redeploy after any change to `firestore.rules`: `firebase deploy --only firestore:rules`.
-- [x] **Rules tests** pass (19/19). Rerun after rule changes: `cd firestore-tests && PATH=/opt/homebrew/opt/openjdk/bin:$PATH npm test`.
+- [ ] **Deploy the Firestore rules for chat.** Last deployed 2026-11-26, before chat was added; chat won't load on real phones until they're deployed. Redeploy after any change to `firestore.rules`: `firebase deploy --only firestore:rules`.
+- [x] **Rules tests** pass (26/26). Rerun after rule changes: `cd firestore-tests && PATH=/opt/homebrew/opt/openjdk/bin:$PATH npm test`.
 - [ ] **Test team sync on two phones** (demo mode off): a session the coach adds shows up for the athlete; times the coach logs show in the athlete's History; times the athlete logs show in the coach's Results; it all catches up after airplane mode. Known limit: one coach phone per team; if two phones edit the same session, the last save wins.
 - [ ] **Test Delete Account** with throwaway Apple, Google, and email accounts, as both a coach and an athlete.
 - [ ] **Privacy policy:** fill in `docs/PRIVACY_POLICY.md`, host it, and add the URL in App Store Connect. App Privacy answers should match `TracKing/PrivacyInfo.xcprivacy`: name, email, user ID, fitness (workout times), other user content (imported PDFs); all linked to the account, used for app functionality, no tracking.
 - [ ] **Age:** if athletes under 13 will use TracKing (e.g. middle school), COPPA requires parental consent. Otherwise, set the App Store age rating and say 13+ in the policy.
+
+## Chat
+
+- [ ] **Push notifications for new messages.** Not built yet; chat only shows unread dots and a tab badge while the app is open. Needs the Push Notifications capability, an APNs key uploaded to Firebase (Project settings > Cloud Messaging), Firebase Cloud Messaging in the app to save each phone's token, and a Cloud Function (Blaze plan) that sends a notification to everyone in the chat when a message is added. Skip the sender, and don't notify people who have the chat open.
+- [ ] **Reporting and blocking (App Review 1.2).** Apps with user-to-user chat need a way to report offensive messages, block someone, and act on reports quickly, plus terms that say abuse isn't allowed. Coaches can already delete any message; add Report on a message (sends it to the coach and to you) and a support contact.
+- [ ] **Test chat on two phones:** a chat the coach makes for a group shows up only for athletes in it; moving an athlete to another group adds or removes them; athletes can't post in announcement chats; Seen by updates when the other phone opens the chat.
+- [ ] **Privacy:** add chat messages (other user content) to the privacy policy and App Privacy answers. When an athlete deletes their account, their old messages stay in chats under their name; say so in the policy, or delete them on account deletion.
 
 ## Demo data
 

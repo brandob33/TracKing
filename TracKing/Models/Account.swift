@@ -455,6 +455,9 @@ final class AuthModel {
         for collection in ["results", "workouts", "weeks", "eventGroups", "series", "templates"] {
             try await deleteAll(try await teamRef.collection(collection).getDocuments().documents.map(\.reference))
         }
+        for chat in try await teamRef.collection("chats").getDocuments().documents {
+            try await ChatStore.deleteChat(chat.reference)
+        }
         if let code = team?.joinCode {
             try await db.collection("joinCodes").document(code).delete()
         }
