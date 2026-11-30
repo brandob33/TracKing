@@ -75,4 +75,6 @@ extension EnvironmentValues {
     @Entry var athleteProfile: AthleteProfile = .sample
     /// Event group names by ID, from the coach's groups, so views can show "For Short Hurdles".
     @Entry var eventGroupNames: [String: String] = [:]
+    /// What the signed-in coach may do on their team. Full access by default, for previews.
+    @Entry var teamAccess: TeamAccess = .headCoach
 }

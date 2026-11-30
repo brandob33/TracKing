@@ -25,7 +25,7 @@ struct ChatListView: View {
                     ContentUnavailableView(
                         "No Chats Yet",
                         systemImage: "bubble.left.and.bubble.right",
-                        description: Text(store.isCoach
+                        description: Text(store.canManageChats
                             ? "Start a chat for the whole team, a group, or a few athletes."
                             : "Chats your coach adds you to will show up here.")
                     )
@@ -36,7 +36,7 @@ struct ChatListView: View {
                 ChatThreadView(chatID: chatID)
             }
             .toolbar {
-                if store.isCoach && store.isActive {
+                if store.canManageChats && store.isActive {
                     ToolbarItem(placement: .primaryAction) {
                         Button("New Chat", systemImage: "square.and.pencil") { isAddingChat = true }
                     }

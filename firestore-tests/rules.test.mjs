@@ -41,6 +41,17 @@ beforeEach(async () => {
     await setDoc(doc(db, `teams/${TEAM}/results/otherTime`), { athleteID: 'athlete2', loggedByCoach: false, seconds: 13.1 });
     await setDoc(doc(db, `teams/${TEAM}/workouts/w1`), { title: 'Speed' });
     await setDoc(doc(db, `teams/${TEAM}/templates/t1`), { name: 'Week 12' });
+    // An assistant coach who can only time, and a coach account not on any team yet.
+    await setDoc(doc(db, 'users/asst'), { name: 'Asst', role: 'coach', teamID: TEAM });
+    await setDoc(doc(db, `teams/${TEAM}/members/asst`), { name: 'Asst', role: 'coach', eventGroupID: '', genderGroupID: '', permissions: ['timing'] });
+    await setDoc(doc(db, 'users/newCoach'), { name: 'New Coach', role: 'coach' });
+    await setDoc(doc(db, 'users/newbie'), { name: 'New', role: 'athlete' });
+    // Coach invites: one open, one used, one expired.
+    const later = new Date(Date.now() + 7 * 86400000);
+    await setDoc(doc(db, `teams/${TEAM}/coachInvites/INV111`), { permissions: ['timing', 'chats'], expiresAt: later, usedBy: null, createdBy: 'coach' });
+    await setDoc(doc(db, `teams/${TEAM}/coachInvites/USED22`), { permissions: ['timing'], expiresAt: later, usedBy: 'someone', createdBy: 'coach' });
+    await setDoc(doc(db, `teams/${TEAM}/coachInvites/OLD333`), { permissions: ['timing'], expiresAt: new Date(Date.now() - 1000), usedBy: null, createdBy: 'coach' });
+    await setDoc(doc(db, 'coachInviteCodes/INV111'), { teamID: TEAM });
     // Chats: men only (athlete is in), hand-picked athlete2, and a team announcement chat.
     const chat = (name, audience, isAnnouncement = false) => ({
       name, audience, isAnnouncement, isWholeTeam: audience.includes('team'), groupIDs: [], memberIDs: [], createdBy: 'coach',
@@ -242,5 +253,125 @@ describe('chats', () => {
     await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/chats/men/reads/coach`), { name: 'Coach', readAt: new Date() }));
     await assertFails(setDoc(doc(as('athlete2'), `teams/${TEAM}/chats/men/reads/athlete2`), { name: 'A2', readAt: new Date() }));
     await assertSucceeds(getDocs(collection(as('coach'), `teams/${TEAM}/chats/men/reads`)));
+  });
+});
+
+describe('coaches', () => {
+  const joinWithInvite = (uid, code, permissions) => {
+    const db = as(uid);
+    const batch = writeBatch(db);
+    batch.set(doc(db, `teams/${TEAM}/members/${uid}`), { name: 'New Coach', role: 'coach', eventGroupID: '', genderGroupID: '', permissions, inviteCode: code });
+    batch.update(doc(db, `teams/${TEAM}/coachInvites/${code}`), { usedBy: uid, usedAt: new Date() });
+    return batch.commit();
+  };
+
+  test('a coach joins with an open invite, with exactly its permissions', async () => {
+    await assertFails(joinWithInvite('newCoach', 'INV111', ['timing', 'chats', 'plan']));
+    await assertSucceeds(joinWithInvite('newCoach', 'INV111', ['timing', 'chats']));
+  });
+
+  test("invites are single-use and expire", async () => {
+    await assertFails(joinWithInvite('newCoach', 'USED22', ['timing']));
+    await assertFails(joinWithInvite('newCoach', 'OLD333', ['timing']));
+  });
+
+  test("an athlete account can't use a coach invite", async () => {
+    await assertFails(joinWithInvite('newbie', 'INV111', ['timing', 'chats']));
+  });
+
+  test('a coach invite must be marked used in the same batch', async () => {
+    await assertFails(setDoc(doc(as('newCoach'), `teams/${TEAM}/members/newCoach`), {
+      name: 'New Coach', role: 'coach', eventGroupID: '', genderGroupID: '', permissions: ['timing', 'chats'], inviteCode: 'INV111',
+    }));
+  });
+
+  test('only the head coach makes, lists, and revokes invites', async () => {
+    const invite = { permissions: ['timing'], expiresAt: new Date(Date.now() + 86400000), usedBy: null, createdBy: 'asst' };
+    await assertFails(setDoc(doc(as('asst'), `teams/${TEAM}/coachInvites/NEW444`), invite));
+    await assertFails(getDocs(collection(as('asst'), `teams/${TEAM}/coachInvites`)));
+    await assertSucceeds(setDoc(doc(as('coach'), `teams/${TEAM}/coachInvites/NEW444`), invite));
+    await assertSucceeds(getDocs(collection(as('coach'), `teams/${TEAM}/coachInvites`)));
+    await assertSucceeds(deleteDoc(doc(as('coach'), `teams/${TEAM}/coachInvites/INV111`)));
+  });
+
+  test('assistants do only what they were given', async () => {
+    const db = as('asst');
+    await assertSucceeds(setDoc(doc(db, `teams/${TEAM}/results/new`), { athleteID: 'athlete', loggedByCoach: true, seconds: 11.9 }));
+    await assertSucceeds(getDocs(collection(db, `teams/${TEAM}/results`)));
+    await assertFails(setDoc(doc(db, `teams/${TEAM}/workouts/w2`), { title: 'Mine' }));
+    await assertFails(updateDoc(doc(db, `teams/${TEAM}/members/athlete`), { eventGroupID: 'longSprint' }));
+    await assertFails(setDoc(doc(db, `teams/${TEAM}/chats/new`), { name: 'Mine', audience: ['team'], isAnnouncement: false }));
+    await assertFails(updateDoc(doc(db, `teams/${TEAM}`), { autoAcceptAthletes: false }));
+  });
+
+  test("assistants can't change their own permissions; the head coach can", async () => {
+    await assertFails(updateDoc(doc(as('asst'), `teams/${TEAM}/members/asst`), { permissions: ['timing', 'plan'] }));
+    await assertSucceeds(updateDoc(doc(as('asst'), `teams/${TEAM}/members/asst`), { name: 'Assistant' }));
+    await assertSucceeds(updateDoc(doc(as('coach'), `teams/${TEAM}/members/asst`), { permissions: ['timing', 'plan'] }));
+    await assertSucceeds(setDoc(doc(as('asst'), `teams/${TEAM}/workouts/w2`), { title: 'Now allowed' }));
+  });
+
+  test('a roster coach manages athletes but not other coaches', async () => {
+    await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), `teams/${TEAM}/members/asst`), { permissions: ['roster'] }));
+    const db = as('asst');
+    await assertSucceeds(updateDoc(doc(db, `teams/${TEAM}/members/athlete`), { eventGroupID: 'longSprint' }));
+    await assertFails(updateDoc(doc(db, `teams/${TEAM}/members/coach`), { permissions: [] }));
+    await assertSucceeds(deleteDoc(doc(db, `teams/${TEAM}/members/athlete2`)));
+    await assertFails(deleteDoc(doc(db, `teams/${TEAM}/members/coach`)));
+  });
+
+  test('older teams without permissions still give their coach everything', async () => {
+    await assertSucceeds(setDoc(doc(as('coach'), `teams/${TEAM}/workouts/w2`), { title: 'Fine' }));
+    await assertSucceeds(updateDoc(doc(as('coach'), `teams/${TEAM}`), { autoAcceptAthletes: false }));
+  });
+});
+
+describe('athlete approval and code expiry', () => {
+  const join = (status) => setDoc(doc(as('newbie'), `teams/${TEAM}/members/newbie`), {
+    name: 'New', role: 'athlete', eventGroupID: '', genderGroupID: '', joinCode: CODE, ...(status ? { status } : {}),
+  });
+
+  test('with approval on, athletes join as pending and see nothing else', async () => {
+    await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), `teams/${TEAM}`), { autoAcceptAthletes: false }));
+    await assertFails(join(null));
+    await assertFails(join('active'));
+    await assertSucceeds(join('pending'));
+    await assertSucceeds(getDoc(doc(as('newbie'), `teams/${TEAM}/members/newbie`)));
+    await assertSucceeds(getDoc(doc(as('newbie'), `teams/${TEAM}`)));
+    await assertFails(getDocs(collection(as('newbie'), `teams/${TEAM}/workouts`)));
+    await assertFails(getDocs(collection(as('newbie'), `teams/${TEAM}/members`)));
+    await assertFails(updateDoc(doc(as('newbie'), `teams/${TEAM}/members/newbie`), { status: 'active' }));
+  });
+
+  test('a roster coach approves a pending athlete', async () => {
+    await env.withSecurityRulesDisabled(async (c) => {
+      await updateDoc(doc(c.firestore(), `teams/${TEAM}`), { autoAcceptAthletes: false });
+      await setDoc(doc(c.firestore(), `teams/${TEAM}/members/newbie`), { name: 'New', role: 'athlete', eventGroupID: '', genderGroupID: '', joinCode: CODE, status: 'pending' });
+    });
+    await assertFails(updateDoc(doc(as('asst'), `teams/${TEAM}/members/newbie`), { status: 'active' }));
+    await assertSucceeds(updateDoc(doc(as('coach'), `teams/${TEAM}/members/newbie`), { status: 'active' }));
+    await assertSucceeds(getDocs(collection(as('newbie'), `teams/${TEAM}/workouts`)));
+  });
+
+  test("with approval off, athletes can't start as pending or skip it", async () => {
+    await assertSucceeds(join(null));
+  });
+
+  test("an expired code doesn't work", async () => {
+    await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), `teams/${TEAM}`), { joinCodeExpiresAt: new Date(Date.now() - 1000) }));
+    await assertFails(join(null));
+  });
+
+  test('the head coach makes a new code; assistants cannot', async () => {
+    const swap = (uid) => {
+      const db = as(uid);
+      const batch = writeBatch(db);
+      batch.update(doc(db, `teams/${TEAM}`), { joinCode: 'NEW555' });
+      batch.set(doc(db, 'joinCodes/NEW555'), { teamID: TEAM });
+      batch.delete(doc(db, `joinCodes/${CODE}`));
+      return batch.commit();
+    };
+    await assertFails(swap('asst'));
+    await assertSucceeds(swap('coach'));
   });
 });

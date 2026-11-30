@@ -310,7 +310,7 @@ private struct ChatMembersView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
-                if store.isCoach {
+                if store.canManageChats {
                     ToolbarItem(placement: .primaryAction) {
                         Button("Edit") { isEditing = true }
                     }

@@ -100,7 +100,8 @@ final class ChatStore {
 
     @ObservationIgnored private(set) var teamID: String?
     @ObservationIgnored private(set) var uid: String?
-    @ObservationIgnored private(set) var role: AppRole = .athlete
+    @ObservationIgnored private(set) var access: TeamAccess = .athlete
+    private var role: AppRole { access.role }
     @ObservationIgnored private var memberListener: ListenerRegistration?
     @ObservationIgnored private var chatListener: ListenerRegistration?
     /// The audience values this athlete matches, so the chat query is redone when they change.
@@ -110,6 +111,8 @@ final class ChatStore {
     private var db: Firestore { Firestore.firestore() }
 
     var isCoach: Bool { role == .coach }
+    /// Coaches with chat permission make, edit, and delete chats, and delete any message.
+    var canManageChats: Bool { access.can(.chats) }
     var me: ChatMember? { uid.flatMap { members[$0] } }
 
     /// Chats with the newest message first.
@@ -146,13 +149,13 @@ final class ChatStore {
 
     // MARK: Start and stop
 
-    func start(teamID: String, uid: String, role: AppRole) {
+    func start(teamID: String, uid: String, access: TeamAccess) {
         guard FirebaseApp.app() != nil, !SampleData.isDemo else { return }
-        guard self.teamID != teamID || self.uid != uid || self.role != role else { return }
+        guard self.teamID != teamID || self.uid != uid || self.access != access else { return }
         stop()
         self.teamID = teamID
         self.uid = uid
-        self.role = role
+        self.access = access
         isActive = true
 
         memberListener = teamRef?.collection("members").addSnapshotListener { [weak self] snapshot, _ in
@@ -183,7 +186,8 @@ final class ChatStore {
 
     private func applyMembers(_ snapshot: QuerySnapshot) {
         var members: [String: ChatMember] = [:]
-        for document in snapshot.documents {
+        // Athletes waiting for approval aren't on the team yet.
+        for document in snapshot.documents where document.data()["status"] as? String != TeamMember.pending {
             let data = document.data()
             members[document.documentID] = ChatMember(
                 id: document.documentID,
@@ -216,7 +220,7 @@ final class ChatStore {
     // MARK: Coach edits
 
     func save(_ chat: Chat) async throws {
-        guard isCoach, let uid, let ref = teamRef?.collection("chats").document(chat.id) else { return }
+        guard canManageChats, let uid, let ref = teamRef?.collection("chats").document(chat.id) else { return }
         if chats.contains(where: { $0.id == chat.id }) {
             try await ref.updateData(chat.fields)
         } else {
@@ -229,7 +233,7 @@ final class ChatStore {
 
     /// Deletes a chat with its messages and read receipts.
     func delete(_ chat: Chat) async throws {
-        guard isCoach, let ref = teamRef?.collection("chats").document(chat.id) else { return }
+        guard canManageChats, let ref = teamRef?.collection("chats").document(chat.id) else { return }
         try await Self.deleteChat(ref)
     }
 
@@ -255,7 +259,7 @@ final class ChatStore {
     static func preview(role: AppRole = .coach) -> ChatStore {
         let store = ChatStore()
         store.uid = "coach"
-        store.role = role
+        store.access = role == .coach ? .headCoach : .athlete
         store.isActive = true
         store.members = [
             "coach": ChatMember(id: "coach", name: "Coach Burns", role: .coach),

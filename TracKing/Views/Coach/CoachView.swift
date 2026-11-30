@@ -1,13 +1,17 @@
 import SwiftUI
 import SwiftData
 
-/// The coach's home: create, reorder, and delete event groups, and assign athletes to them.
+/// The coach's Team tab: athletes waiting to join, event groups (with plan permission), and
+/// the roster (assigning groups needs roster permission).
 struct CoachView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \EventGroup.order) private var groups: [EventGroup]
     @Query(sort: \Athlete.name) private var athletes: [Athlete]
     @Environment(AuthModel.self) private var auth
+    @Environment(\.teamAccess) private var access
 
+    @State private var staff: StaffModel?
+    @State private var requestError: String?
     @State private var isAddingGroup = false
     @State private var newGroupName = ""
     @State private var groupToDelete: EventGroup?
@@ -15,20 +19,24 @@ struct CoachView: View {
     var body: some View {
         NavigationStack {
             List {
+                if access.can(.roster), let staff, !staff.pendingAthletes.isEmpty {
+                    JoinRequestsSection(staff: staff, errorMessage: $requestError)
+                }
+
                 Section {
                     ForEach(groups) { group in
                         NavigationLink(value: group) {
                             EventGroupRow(group: group, athleteCount: athleteCount(in: group))
                         }
                     }
-                    .onMove(perform: moveGroups)
-                    .onDelete { offsets in
-                        groupToDelete = offsets.first.map { groups[$0] }
-                    }
+                    .onMove(perform: moveAction)
+                    .onDelete(perform: deleteAction)
 
-                    Button("Add Event Group", systemImage: "plus") {
-                        newGroupName = ""
-                        isAddingGroup = true
+                    if access.can(.plan) {
+                        Button("Add Event Group", systemImage: "plus") {
+                            newGroupName = ""
+                            isAddingGroup = true
+                        }
                     }
                 } header: {
                     Text("Event Groups")
@@ -58,14 +66,7 @@ struct CoachView: View {
                         }
                     }
                     ForEach(roster) { athlete in
-                        NavigationLink {
-                            AthleteAssignmentView(athlete: athlete)
-                        } label: {
-                            LabeledContent(
-                                athlete.name.isEmpty ? "Unnamed Athlete" : athlete.name,
-                                value: TrainingGroup.name(for: athlete.eventGroupID, eventGroupNames: groupNames)
-                            )
-                        }
+                        rosterRow(athlete)
                     }
                 } header: {
                     Text("Roster")
@@ -77,7 +78,16 @@ struct CoachView: View {
                 EventGroupDetailView(group: group)
             }
             .toolbar {
-                EditButton()
+                if access.can(.plan) {
+                    EditButton()
+                }
+            }
+            .onAppear {
+                // Watch for join requests, so they show up as athletes ask.
+                guard staff == nil, let teamID = auth.account?.teamID, access.can(.roster) else { return }
+                let model = StaffModel(teamID: teamID, access: access)
+                model.start()
+                staff = model
             }
             .alert("New Event Group", isPresented: $isAddingGroup) {
                 TextField("Name", text: $newGroupName)
@@ -103,6 +113,35 @@ struct CoachView: View {
             } message: { group in
                 Text("This removes every set, start time, and note written for \(group.name). Athletes in the group will be unassigned.")
             }
+        }
+    }
+
+    /// Reordering and deleting groups is for coaches who edit the plan.
+    private var moveAction: ((IndexSet, Int) -> Void)? {
+        guard access.can(.plan) else { return nil }
+        return { moveGroups(from: $0, to: $1) }
+    }
+
+    private var deleteAction: ((IndexSet) -> Void)? {
+        guard access.can(.plan) else { return nil }
+        return { offsets in groupToDelete = offsets.first.map { groups[$0] } }
+    }
+
+    /// An athlete and their group. Roster coaches tap through to assign groups.
+    @ViewBuilder
+    private func rosterRow(_ athlete: Athlete) -> some View {
+        let row = LabeledContent(
+            athlete.name.isEmpty ? "Unnamed Athlete" : athlete.name,
+            value: TrainingGroup.name(for: athlete.eventGroupID, eventGroupNames: groupNames)
+        )
+        if access.can(.roster) {
+            NavigationLink {
+                AthleteAssignmentView(athlete: athlete)
+            } label: {
+                row
+            }
+        } else {
+            row
         }
     }
 
@@ -186,4 +225,41 @@ struct AthleteAssignmentView: View {
     CoachView()
         .environment(AuthModel())
         .modelContainer(SampleData.previewContainer)
+}
+
+/// Athletes who used the join code while approval was on, for a roster coach to let in.
+private struct JoinRequestsSection: View {
+    let staff: StaffModel
+    @Binding var errorMessage: String?
+
+    var body: some View {
+        Section {
+            ForEach(staff.pendingAthletes) { athlete in
+                HStack {
+                    Text(athlete.name)
+                    Spacer()
+                    Button("Decline", role: .destructive) { run { try await staff.decline(athlete) } }
+                        .buttonStyle(.bordered)
+                    Button("Approve") { run { try await staff.approve(athlete) } }
+                        .buttonStyle(.borderedProminent)
+                }
+                .controlSize(.small)
+            }
+        } header: {
+            Text("Join Requests")
+        } footer: {
+            if let errorMessage {
+                Text(errorMessage).foregroundStyle(.red)
+            } else {
+                Text("They used your team code. Approve only athletes you know.")
+            }
+        }
+    }
+
+    private func run(_ action: @escaping () async throws -> Void) {
+        errorMessage = nil
+        Task {
+            do { try await action() } catch { errorMessage = error.localizedDescription }
+        }
+    }
 }

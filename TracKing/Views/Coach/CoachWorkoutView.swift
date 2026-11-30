@@ -10,6 +10,7 @@ struct CoachWorkoutView: View {
     @Environment(TrackBoardModel.self) private var board
     @Environment(\.eventGroupNames) private var eventGroupNames
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.teamAccess) private var access
 
     @State private var date: Date
     @State private var mode = Mode.timing
@@ -53,14 +54,15 @@ struct CoachWorkoutView: View {
                     .padding(.bottom, 8)
 
                 if let workout {
+                    // Coaches who don't time see only the plan.
                     Picker("View", selection: $mode) {
-                        ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        ForEach(Mode.allCases.filter { $0 == .plan || access.can(.timing) }, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     .padding(.horizontal)
                     .padding(.bottom, 10)
 
-                    switch mode {
+                    switch access.can(.timing) ? mode : .plan {
                     case .timing:
                         TrackBoardView(workout: workout, sessions: sessions)
                     case .plan:
@@ -70,12 +72,16 @@ struct CoachWorkoutView: View {
                     ContentUnavailableView {
                         Label("No Session", systemImage: "calendar.badge.minus")
                     } description: {
-                        Text("Add a session to plan this day, or add a week or workout from the Library to the calendar.")
+                        Text(access.can(.plan)
+                            ? "Add a session to plan this day, or add a week or workout from the Library to the calendar."
+                            : "Nothing is planned for this day yet.")
                     } actions: {
-                        Button("Add Session", systemImage: "plus") {
-                            addSession()
+                        if access.can(.plan) {
+                            Button("Add Session", systemImage: "plus") {
+                                addSession()
+                            }
+                            .buttonStyle(.borderedProminent)
                         }
-                        .buttonStyle(.borderedProminent)
                     }
                     .frame(maxHeight: .infinity)
                 }
@@ -90,11 +96,13 @@ struct CoachWorkoutView: View {
                 GroupWorkoutEditor(group: route.group, workout: route.workout)
             }
             .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Combine Groups", systemImage: "rectangle.stack.badge.plus") {
-                        isCombining = true
+                if access.can(.plan) {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Combine Groups", systemImage: "rectangle.stack.badge.plus") {
+                            isCombining = true
+                        }
+                        .disabled(workout == nil)
                     }
-                    .disabled(workout == nil)
                 }
             }
             .sheet(isPresented: $isCombining) {
@@ -111,7 +119,7 @@ struct CoachWorkoutView: View {
     /// plan, so the coach picks which one to edit.
     @ViewBuilder
     private func editPlanButton(for session: GroupSession) -> some View {
-        let editable = groups.filter { session.groupIDs.contains($0.groupID) }
+        let editable = access.can(.plan) ? groups.filter { session.groupIDs.contains($0.groupID) } : []
         if editable.count == 1 {
             Button("Edit Plan", systemImage: "pencil") {
                 editing = EditPlanRoute(group: editable[0], workout: session.workout)

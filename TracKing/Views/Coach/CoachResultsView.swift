@@ -11,6 +11,7 @@ struct CoachResultsView: View {
     @Query(sort: \EventGroup.order) private var groups: [EventGroup]
     @Query(sort: \Athlete.name) private var athletes: [Athlete]
     @Environment(\.eventGroupNames) private var eventGroupNames
+    @Environment(\.teamAccess) private var access
 
     @State private var date = Calendar.current.startOfDay(for: .now)
     @State private var editing: ResultCell?
@@ -55,7 +56,8 @@ struct CoachResultsView: View {
                             ResultsLegend()
                             ForEach(timedSessions) { session in
                                 GroupResultsCard(session: session) { cell in
-                                    editing = cell
+                                    // Fixing times is for coaches who time.
+                                    if access.can(.timing) { editing = cell }
                                 }
                             }
                         }

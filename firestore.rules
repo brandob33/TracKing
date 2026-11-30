@@ -5,12 +5,16 @@ rules_version = '2';
 //
 // Who can do what:
 // - Everyone signed in manages only their own users/{uid} document.
-// - A coach creates a team, and is its first member with role "coach".
-// - An athlete joins by writing their own member document with the team's join code.
-// - Members can read their team. Only coaches change the team, its members' groups, the plan,
-//   and the Library's saved workouts and weeks.
-// - Logged times (results): coaches write anyone's; athletes write only their own.
-// - Chats: coaches make them and pick who's in; members read, and post unless it's announcements.
+// - A coach creates a team and is its head coach (`headCoachID`, or `createdBy` on older teams).
+// - The head coach can do everything. Assistant coaches join with a single-use coach invite
+//   and can do only what the head coach allows in their `permissions`:
+//   "timing" (log and fix times), "plan" (sessions, weeks, groups, Library), "roster" (assign
+//   groups, approve or remove athletes), "chats" (make and moderate chats), "results" (see times).
+// - An athlete joins with the team's join code, unless it has expired. If the team doesn't
+//   let athletes in automatically, they wait as "pending" until a coach approves them, and
+//   can see nothing but their own request.
+// - Logged times (results): coaches with timing write anyone's; athletes write only their own.
+// - Chats: members read the chats they're in, and post unless it's announcements.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -26,12 +30,35 @@ service cloud.firestore {
       return /databases/$(database)/documents/teams/$(team)/members/$(uid);
     }
 
+    function invitePath(team, code) {
+      return /databases/$(database)/documents/teams/$(team)/coachInvites/$(code);
+    }
+
+    function myMember(team) {
+      return get(memberPath(team, request.auth.uid)).data;
+    }
+
+    // Pending athletes have a member document but aren't on the team yet.
     function isMember(team) {
-      return signedIn() && exists(memberPath(team, request.auth.uid));
+      return signedIn() && exists(memberPath(team, request.auth.uid))
+        && myMember(team).get('status', 'active') == 'active';
     }
 
     function isCoach(team) {
-      return isMember(team) && get(memberPath(team, request.auth.uid)).data.role == 'coach';
+      return isMember(team) && myMember(team).role == 'coach';
+    }
+
+    function headCoachOf(teamData) {
+      return teamData.get('headCoachID', teamData.createdBy);
+    }
+
+    function isHeadCoach(team) {
+      return isCoach(team) && headCoachOf(get(teamPath(team)).data) == request.auth.uid;
+    }
+
+    // The head coach can do everything; assistants only what they've been given.
+    function can(team, permission) {
+      return isCoach(team) && (isHeadCoach(team) || permission in myMember(team).get('permissions', []));
     }
 
     function chatData(team, chat) {
@@ -40,7 +67,7 @@ service cloud.firestore {
 
     // What puts someone in a chat: the whole team, their groups, or being picked by name.
     function chatTokens(team) {
-      let me = get(memberPath(team, request.auth.uid)).data;
+      let me = myMember(team);
       return ['team', 'group:' + me.eventGroupID, 'group:' + me.genderGroupID, 'athlete:' + request.auth.uid];
     }
 
@@ -51,6 +78,15 @@ service cloud.firestore {
     // Announcement chats are coach-only; everyone in an open chat can post.
     function canPostIn(team, chat) {
       return isCoach(team) || (canSeeChat(team, chat) && chat.isAnnouncement == false);
+    }
+
+    // The fields only coaches set on a member: their role, groups, approval, and permissions.
+    function keepsCoachFields() {
+      return request.resource.data.role == resource.data.role
+        && request.resource.data.eventGroupID == resource.data.eventGroupID
+        && request.resource.data.genderGroupID == resource.data.genderGroupID
+        && request.resource.data.get('status', 'active') == resource.data.get('status', 'active')
+        && request.resource.data.get('permissions', []) == resource.data.get('permissions', []);
     }
 
     // users/{uid}: name, account type, team.
@@ -65,81 +101,118 @@ service cloud.firestore {
       allow delete: if signedIn() && request.auth.uid == uid;
     }
 
-    // joinCodes/{code}: points a team code at its team. Anyone signed in can look up one
-    // code they already know, but can't list them.
+    // joinCodes/{code}: points the athletes' team code at its team. Anyone signed in can look
+    // up one code they already know, but can't list them.
     match /joinCodes/{code} {
       allow get: if signedIn();
       allow list: if false;
-      // Made in the same batch as the team, so check the team as it will be after the write.
+      // Made with the team, or when the head coach makes a new code. Check the team as it
+      // will be after the write.
       allow create: if signedIn()
-        && getAfter(teamPath(request.resource.data.teamID)).data.createdBy == request.auth.uid
+        && headCoachOf(getAfter(teamPath(request.resource.data.teamID)).data) == request.auth.uid
         && getAfter(teamPath(request.resource.data.teamID)).data.joinCode == code;
-      allow update, delete: if isCoach(resource.data.teamID);
+      allow update, delete: if isHeadCoach(resource.data.teamID);
+    }
+
+    // coachInviteCodes/{code}: points a coach invite at its team, like joinCodes.
+    match /coachInviteCodes/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if isHeadCoach(request.resource.data.teamID)
+        && existsAfter(invitePath(request.resource.data.teamID, code));
+      allow delete: if isHeadCoach(resource.data.teamID);
+      allow update: if false;
     }
 
     match /teams/{team} {
-      allow read: if isMember(team);
-      allow create: if signedIn() && request.resource.data.createdBy == request.auth.uid;
-      allow update: if isCoach(team);
-      // The coach who made the team deletes it when they delete their account.
-      allow delete: if signedIn() && resource.data.createdBy == request.auth.uid;
+      // Pending athletes can see the team's name while they wait.
+      allow read: if isMember(team) || (signedIn() && exists(memberPath(team, request.auth.uid)));
+      allow create: if signedIn() && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.get('headCoachID', request.auth.uid) == request.auth.uid;
+      // Team settings, the join code, and who's head coach.
+      allow update: if isHeadCoach(team);
+      allow delete: if isHeadCoach(team);
 
       match /members/{uid} {
-        allow read: if isMember(team);
+        allow read: if isMember(team) || (signedIn() && request.auth.uid == uid);
 
         allow create: if signedIn() && request.auth.uid == uid && (
           // The coach who made the team, in the same batch.
           (request.resource.data.role == 'coach'
             && getAfter(teamPath(team)).data.createdBy == uid)
-          // An athlete with the team's current join code.
+          // A coach with an unused, unexpired invite, marked used in the same batch, with
+          // exactly the permissions the head coach picked.
+          || (request.resource.data.role == 'coach'
+            && get(/databases/$(database)/documents/users/$(uid)).data.role == 'coach'
+            && validInvite(team, request.resource.data.inviteCode)
+            && getAfter(invitePath(team, request.resource.data.inviteCode)).data.usedBy == uid
+            && request.resource.data.permissions == get(invitePath(team, request.resource.data.inviteCode)).data.permissions)
+          // An athlete with the team's current code. If the team approves athletes, they start pending.
           || (request.resource.data.role == 'athlete'
-            && request.resource.data.joinCode == get(teamPath(team)).data.joinCode)
+            && request.resource.data.joinCode == get(teamPath(team)).data.joinCode
+            && joinCodeIsOpen(get(teamPath(team)).data)
+            && request.resource.data.get('status', 'active')
+                == (get(teamPath(team)).data.get('autoAcceptAthletes', true) ? 'active' : 'pending')
+            && !('permissions' in request.resource.data))
         );
 
-        // Coaches assign groups. Athletes can update their own name, but not their role or groups.
-        allow update: if isCoach(team) || (
-          request.auth.uid == uid
-          && request.resource.data.role == resource.data.role
-          && request.resource.data.eventGroupID == resource.data.eventGroupID
-          && request.resource.data.genderGroupID == resource.data.genderGroupID
-        );
+        allow update: if isHeadCoach(team)
+          // Coaches with roster permission assign athletes' groups and approve them.
+          || (can(team, 'roster') && resource.data.role == 'athlete'
+              && request.resource.data.role == 'athlete' && !('permissions' in request.resource.data))
+          // Anyone can change their own name, but nothing a coach sets.
+          || (request.auth.uid == uid && keepsCoachFields());
 
-        // Coaches can remove athletes; anyone can leave.
-        allow delete: if isCoach(team) || request.auth.uid == uid;
+        // The head coach removes anyone; roster coaches remove athletes; anyone can leave.
+        allow delete: if isHeadCoach(team)
+          || (can(team, 'roster') && resource.data.role == 'athlete')
+          || request.auth.uid == uid;
+      }
+
+      // Invites for assistant coaches. The code is the document ID. Single-use: whoever uses it
+      // marks it with their ID in the same batch that adds them.
+      match /coachInvites/{code} {
+        allow get: if signedIn();
+        allow list, create, delete: if isHeadCoach(team);
+        allow update: if signedIn() && validInvite(team, code)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy', 'usedAt'])
+          && request.resource.data.usedBy == request.auth.uid
+          && getAfter(memberPath(team, request.auth.uid)).data.role == 'coach';
       }
 
       // Logged times. Each result names the athlete who ran the rep.
       match /results/{result} {
-        allow read: if isCoach(team)
+        allow read: if can(team, 'results') || can(team, 'timing')
           || (isMember(team) && resource.data.athleteID == request.auth.uid);
-        allow create: if isCoach(team)
+        allow create: if can(team, 'timing')
           || (isMember(team) && request.resource.data.athleteID == request.auth.uid
               && request.resource.data.loggedByCoach == false);
         // Athletes can only change times they logged themselves, never the coach's.
-        allow update: if isCoach(team)
+        allow update: if can(team, 'timing')
           || (isMember(team) && resource.data.athleteID == request.auth.uid
               && resource.data.loggedByCoach == false
               && request.resource.data.athleteID == request.auth.uid
               && request.resource.data.loggedByCoach == false);
-        allow delete: if isCoach(team)
+        allow delete: if can(team, 'timing')
           || (isMember(team) && resource.data.athleteID == request.auth.uid
               && resource.data.loggedByCoach == false);
       }
 
-      // Chats. The coach makes them for the whole team, some groups, and/or hand-picked
-      // athletes. `audience` lists who's in: "team", "group:<groupID>", or "athlete:<uid>".
+      // Chats. Coaches with chat permission make them and pick who's in: the whole team, some
+      // groups, and/or hand-picked athletes. `audience` lists who's in: "team",
+      // "group:<groupID>", or "athlete:<uid>".
       match /chats/{chat} {
         allow read: if canSeeChat(team, resource.data);
-        allow create, delete: if isCoach(team);
-        // Coaches edit anything. Anyone who can post updates the last-message preview.
-        allow update: if isCoach(team) || (
+        allow create, delete: if can(team, 'chats');
+        // Chat coaches edit anything. Anyone who can post updates the last-message preview.
+        allow update: if can(team, 'chats') || (
           canPostIn(team, resource.data)
           && request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly(['lastMessageText', 'lastSenderName', 'lastSenderID', 'lastMessageAt'])
           && request.resource.data.lastSenderID == request.auth.uid
         );
 
-        // Messages can't be edited. Senders and coaches can delete them.
+        // Messages can't be edited. Senders and chat coaches can delete them.
         match /messages/{message} {
           allow read: if canSeeChat(team, chatData(team, chat));
           allow create: if canPostIn(team, chatData(team, chat))
@@ -148,27 +221,41 @@ service cloud.firestore {
             && request.resource.data.text.size() > 0
             && request.resource.data.text.size() <= 2000;
           allow update: if false;
-          allow delete: if isCoach(team) || resource.data.senderID == request.auth.uid;
+          allow delete: if can(team, 'chats') || resource.data.senderID == request.auth.uid;
         }
 
         // reads/{uid}: when each person last opened the chat, for read receipts.
         match /reads/{uid} {
           allow read: if canSeeChat(team, chatData(team, chat));
           allow create, update: if request.auth.uid == uid && canSeeChat(team, chatData(team, chat));
-          allow delete: if isCoach(team) || request.auth.uid == uid;
+          allow delete: if can(team, 'chats') || request.auth.uid == uid;
         }
       }
 
       // Saved workouts and weeks in the coach's Library. Athletes see only what's scheduled.
       match /templates/{template} {
-        allow read, write: if isCoach(team);
+        allow read: if isCoach(team);
+        allow write: if can(team, 'plan');
       }
 
       // The plan: weeks, workouts, event groups, and the series library.
       match /{collection}/{doc} {
         allow read: if isMember(team) && collection in ['weeks', 'workouts', 'eventGroups', 'series'];
-        allow write: if isCoach(team) && collection in ['weeks', 'workouts', 'eventGroups', 'series'];
+        allow write: if can(team, 'plan') && collection in ['weeks', 'workouts', 'eventGroups', 'series'];
       }
+    }
+
+    // An invite that hasn't been used, revoked (deleted), or passed its expiry.
+    function validInvite(team, code) {
+      let invite = get(invitePath(team, code));
+      return invite != null
+        && invite.data.get('usedBy', null) == null
+        && request.time < invite.data.expiresAt;
+    }
+
+    // The athletes' code works until the head coach's expiry date, if they set one.
+    function joinCodeIsOpen(teamData) {
+      return teamData.get('joinCodeExpiresAt', null) == null || request.time < teamData.joinCodeExpiresAt;
     }
   }
 }

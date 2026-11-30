@@ -106,64 +106,95 @@ struct AccountSetupView: View {
     }
 }
 
-/// Create a team (coaches) or join one with a code (athletes). Used during setup, and later
-/// from the Team or Profile tab for anyone who skipped it.
+/// Create a team or join one as an assistant with an invite (coaches), or join with the team
+/// code (athletes). Used during setup, and later from the Team or Profile tab for anyone who
+/// skipped it.
 struct TeamSetupView: View {
     let onDone: () -> Void
 
     @Environment(AuthModel.self) private var auth
+    @State private var coachChoice = CoachChoice.create
     @State private var text = ""
     @State private var isWorking = false
     @State private var message: String?
 
+    enum CoachChoice: String, CaseIterable {
+        case create = "Create a Team"
+        case join = "Join as Coach"
+    }
+
     private var isCoach: Bool { auth.account?.role == .coach }
+    private var isCreating: Bool { isCoach && coachChoice == .create }
+    /// Athletes' team codes are 6 characters; coach invites are 8.
+    private var codeLength: Int { isCoach ? 8 : 6 }
 
     private var trimmed: String {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var title: String {
+        if !isCoach { return "Join Your Team" }
+        return isCreating ? "Create Your Team" : "Join Your Team"
+    }
+
+    private var subtitle: String {
+        if !isCoach { return "Ask your coach for the team's 6-character code." }
+        return isCreating
+            ? "You'll be the head coach, with a code to share with your athletes."
+            : "Enter the 8-character coach invite from your head coach. Don't have one? Ask them to make one in Profile > Coaches > Invite a Coach."
     }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 20) {
                 VStack(spacing: 8) {
-                    Image(systemName: isCoach ? "person.3.fill" : "person.badge.plus")
+                    Image(systemName: isCreating ? "person.3.fill" : "person.badge.plus")
                         .font(.system(size: 44))
                         .foregroundStyle(Theme.blue)
-                    Text(isCoach ? "Create Your Team" : "Join Your Team")
+                    Text(title)
                         .font(.system(size: 28, weight: .heavy, design: .rounded))
-                    Text(isCoach
-                         ? "You'll get a code to share with your athletes."
-                         : "Ask your coach for the team's 6-character code.")
+                    Text(subtitle)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
                 .padding(.top, 40)
 
-                TextField(isCoach ? "Team name, e.g. UCI Sprints & Hurdles" : "Team code", text: $text)
-                    .font(isCoach ? .title3 : .system(.title2, design: .monospaced).weight(.semibold))
-                    .multilineTextAlignment(isCoach ? .leading : .center)
-                    .textInputAutocapitalization(isCoach ? .words : .characters)
-                    .autocorrectionDisabled(!isCoach)
+                if isCoach {
+                    Picker("Team", selection: $coachChoice) {
+                        ForEach(CoachChoice.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: coachChoice) {
+                        text = ""
+                        message = nil
+                    }
+                }
+
+                TextField(isCreating ? "Team name, e.g. UCI Sprints & Hurdles" : (isCoach ? "Coach invite" : "Team code"), text: $text)
+                    .font(isCreating ? .title3 : .system(.title2, design: .monospaced).weight(.semibold))
+                    .multilineTextAlignment(isCreating ? .leading : .center)
+                    .textInputAutocapitalization(isCreating ? .words : .characters)
+                    .autocorrectionDisabled(!isCreating)
                     .padding(14)
                     .background(.background, in: .rect(cornerRadius: 12))
                     .onChange(of: text) { _, newValue in
-                        // Codes are six characters; keep typing tidy.
-                        if !isCoach, newValue.count > 6 { text = String(newValue.prefix(6)) }
+                        // Keep codes to their length while typing.
+                        if !isCreating, newValue.count > codeLength { text = String(newValue.prefix(codeLength)) }
                     }
 
                 Button {
                     submit()
                 } label: {
                     Group {
-                        if isWorking { ProgressView() } else { Text(isCoach ? "Create Team" : "Join Team") }
+                        if isWorking { ProgressView() } else { Text(isCreating ? "Create Team" : "Join Team") }
                     }
                     .font(.headline)
                     .frame(maxWidth: .infinity, minHeight: 32)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Theme.blue)
-                .disabled(isWorking || (isCoach ? trimmed.isEmpty : trimmed.count != 6))
+                .disabled(isWorking || (isCreating ? trimmed.isEmpty : trimmed.count != codeLength))
 
                 if let message {
                     Text(message)
@@ -186,8 +217,10 @@ struct TeamSetupView: View {
         message = nil
         Task {
             do {
-                if isCoach {
+                if isCreating {
                     try await auth.createTeam(named: trimmed)
+                } else if isCoach {
+                    try await auth.joinTeamAsCoach(code: trimmed)
                 } else {
                     try await auth.joinTeam(code: trimmed)
                 }
@@ -197,6 +230,31 @@ struct TeamSetupView: View {
             }
             isWorking = false
         }
+    }
+}
+
+/// What an athlete sees after asking to join a team that approves new athletes.
+struct PendingApprovalView: View {
+    @Environment(AuthModel.self) private var auth
+    @State private var message: String?
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("Waiting for Your Coach", systemImage: "hourglass")
+        } description: {
+            Text("You asked to join \(auth.team?.name ?? "the team"). You'll see the team's plan as soon as a coach approves you.")
+            if let message {
+                Text(message).foregroundStyle(.red)
+            }
+        } actions: {
+            Button("Cancel Request", role: .destructive) {
+                Task {
+                    do { try await auth.cancelJoinRequest() } catch { message = error.localizedDescription }
+                }
+            }
+            Button("Sign Out") { auth.signOut() }
+        }
+        .background(Color.screenBackground)
     }
 }
 

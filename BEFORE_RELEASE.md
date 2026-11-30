@@ -21,6 +21,15 @@ Import from PDF sends the coach's PDF (page images and text) to Google's Gemini 
 - [ ] **Privacy policy:** fill in `docs/PRIVACY_POLICY.md`, host it, and add the URL in App Store Connect. App Privacy answers should match `TracKing/PrivacyInfo.xcprivacy`: name, email, user ID, fitness (workout times), other user content (imported PDFs); all linked to the account, used for app functionality, no tracking.
 - [ ] **Age:** if athletes under 13 will use TracKing (e.g. middle school), COPPA requires parental consent. Otherwise, set the App Store age rating and say 13+ in the policy.
 
+## Coaches and joining
+
+- [ ] **Deploy the rules for coach roles and approvals** (`firebase deploy --only firestore:rules`). Rules tests pass (40/40).
+- [ ] **Join links.** Today coaches share codes as text. A tappable link (e.g. `https://<domain>/join/ABC234`) needs a website domain, an `apple-app-site-association` file, and the Associated Domains capability (Firebase Dynamic Links shut down in 2025). When added: athlete links follow the team code (they stop working when the code expires or is replaced); coach links stay single-use and expire in 7 days like coach invites. Consider single-use or limited-use athlete links too (e.g. 30 uses).
+- [ ] **Privacy and safety review of joining.** Anyone with the team code can join while "Let Athletes Join Automatically" is on, and see the plan, teammates' names, and team chats. Recommend approval on for teams with minors, and say so in onboarding. Check: codes shared in public places, removed athletes (they lose access right away), what a pending athlete can see (only their own request and the team name), and that coach invites can't be reused or used by athlete accounts.
+- [ ] **Two coaches editing at once.** Sync saves a whole session at a time, so if two coaches change the same session at the same moment, the last save wins. Fine for timing different groups; before teams rely on several plan coaches, sync session changes at a finer level (per unit or set) or warn when someone else is editing.
+- [ ] **Test with two coach phones:** invite an assistant with only Time & Log; they see only Workout (timing), Results, Chat, and Profile; turn on Edit the Plan and their Library appears without reopening the app; remove them and they lose the team.
+- [ ] **Later: group-limited coaches**, e.g. a hurdles coach who only sees and times hurdlers.
+
 ## Chat
 
 - [ ] **Push notifications for new messages.** Not built yet; chat only shows unread dots and a tab badge while the app is open. Needs the Push Notifications capability, an APNs key uploaded to Firebase (Project settings > Cloud Messaging), Firebase Cloud Messaging in the app to save each phone's token, and a Cloud Function (Blaze plan) that sends a notification to everyone in the chat when a message is added. Skip the sender, and don't notify people who have the chat open.

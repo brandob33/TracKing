@@ -27,20 +27,118 @@ struct Team: Codable, Equatable {
     /// The coach who made the team.
     var createdBy: String
     var createdAt: Date = .now
+    /// The coach in charge, who manages the other coaches. Teams made before there were
+    /// assistant coaches don't have one, and their creator is head coach.
+    var headCoachID: String?
+    /// Whether the join code lets athletes straight in. When off, they wait for approval.
+    var autoAcceptAthletes: Bool?
+    /// When the join code stops working, if the head coach set a limit.
+    var joinCodeExpiresAt: Date?
+
+    var headCoach: String { headCoachID ?? createdBy }
+    var acceptsAthletesAutomatically: Bool { autoAcceptAthletes ?? true }
+
+    var isJoinCodeExpired: Bool {
+        joinCodeExpiresAt.map { $0 <= .now } ?? false
+    }
+}
+
+/// `joinCodes/{code}`: points a join code at its team, with what an athlete needs to know
+/// before joining. The team document is what the security rules check.
+struct JoinCodeLookup: Codable {
+    var teamID: String
+    var autoAcceptAthletes: Bool?
+    var expiresAt: Date?
 }
 
 /// `teams/{teamID}/members/{uid}`: someone on the team. Coaches assign the groups.
-struct TeamMember: Codable, Equatable {
+struct TeamMember: Codable, Hashable {
     var name: String
     var role: AppRole
     var eventGroupID: String = ""
     var genderGroupID: String = ""
     /// The code an athlete joined with. The security rules check it against the team's code.
     var joinCode: String?
+    /// "pending" while an athlete waits for a coach to approve them. Missing means on the team.
+    var status: String?
+    /// What an assistant coach may do, as `CoachPermission` raw values. The head coach has all.
+    var permissions: [String]?
+    /// The coach invite an assistant joined with.
+    var inviteCode: String?
+
+    var isPending: Bool { status == TeamMember.pending }
+
+    static let pending = "pending"
+}
+
+/// What the head coach can let an assistant coach do. The raw values are what the security
+/// rules check, so they must not change.
+enum CoachPermission: String, CaseIterable, Identifiable, Codable {
+    case timing
+    case plan
+    case roster
+    case chats
+    case results
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .timing: "Time & Log Results"
+        case .plan: "Edit the Plan"
+        case .roster: "Manage Roster"
+        case .chats: "Manage Chats"
+        case .results: "View Results & Analytics"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .timing: "Run the Workout tab, and log or fix anyone's times."
+        case .plan: "Sessions, weeks, event groups, the Library, and PDF import."
+        case .roster: "Assign groups, approve new athletes, and remove athletes."
+        case .chats: "Make, edit, and delete chats, and delete any message."
+        case .results: "See every athlete's times in Results and Analytics."
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .timing: "stopwatch"
+        case .plan: "calendar"
+        case .roster: "person.3"
+        case .chats: "bubble.left.and.bubble.right"
+        case .results: "chart.xyaxis.line"
+        }
+    }
+
+    /// A common starting point for a new assistant.
+    static let assistantPreset: Set<CoachPermission> = [.timing, .chats, .results]
+}
+
+/// What the person using this phone can do on their team, for the tabs, the screens, and sync.
+struct TeamAccess: Equatable {
+    var role: AppRole
+    var isHeadCoach: Bool
+    var permissions: Set<CoachPermission>
+
+    func can(_ permission: CoachPermission) -> Bool {
+        role == .coach && (isHeadCoach || permissions.contains(permission))
+    }
+
+    var isCoach: Bool { role == .coach }
+
+    static let athlete = TeamAccess(role: .athlete, isHeadCoach: false, permissions: [])
+    /// Full access, for previews and teams made before assistant coaches.
+    static let headCoach = TeamAccess(role: .coach, isHeadCoach: true, permissions: Set(CoachPermission.allCases))
 }
 
 enum AccountError: LocalizedError {
     case noTeamForCode
+    case joinCodeExpired
+    case noInviteForCode
+    case inviteUsed
+    case inviteExpired
     case notSignedIn
     case appleSignInFailed
     case googleSignInFailed
@@ -48,6 +146,10 @@ enum AccountError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .noTeamForCode: "No team uses that code. Check it with your coach."
+        case .joinCodeExpired: "That code has expired. Ask your coach for the new one."
+        case .noInviteForCode: "No coach invite uses that code. Check it with your head coach."
+        case .inviteUsed: "That invite has already been used. Ask your head coach for a new one."
+        case .inviteExpired: "That invite has expired. Ask your head coach for a new one."
         case .notSignedIn: "You're signed out. Sign in and try again."
         case .appleSignInFailed: "Sign in with Apple didn't finish. Try again."
         case .googleSignInFailed: "Google sign-in didn't finish. Try again."
@@ -179,12 +281,17 @@ final class AuthModel {
     private(set) var uid: String?
     private(set) var account: UserAccount?
     private(set) var team: Team?
+    /// This person's place on the team: their groups, approval, and coach permissions.
+    private(set) var member: TeamMember?
     /// The name Sign in with Apple gave us, offered on the account screen.
     var suggestedName = ""
 
     private(set) var email: String?
 
     @ObservationIgnored private var listener: AuthStateDidChangeListenerHandle?
+    /// Keep the team and this person's member document current, so a promotion, approval, or
+    /// removal shows up without reopening the app.
+    @ObservationIgnored private var teamListeners: [any ListenerRegistration] = []
     @ObservationIgnored private var db: Firestore { Firestore.firestore() }
     /// The random value for the Sign in with Apple request in progress.
     @ObservationIgnored private var appleNonce: String?
@@ -209,7 +316,9 @@ final class AuthModel {
         guard let uid else {
             self.uid = nil
             account = nil
+            stopListeningToTeam()
             team = nil
+            member = nil
             state = .signedOut
             return
         }
@@ -233,12 +342,76 @@ final class AuthModel {
         }
     }
 
+    /// What this person can do on their team, for the tabs, screens, and sync.
+    var access: TeamAccess {
+        guard account?.role == .coach else { return .athlete }
+        // A coach not on a team yet plans on their own phone, with everything.
+        guard account?.teamID != nil else { return .headCoach }
+        let permissions = Set((member?.permissions ?? []).compactMap(CoachPermission.init))
+        return TeamAccess(role: .coach, isHeadCoach: team.map { $0.headCoach == uid } ?? false, permissions: permissions)
+    }
+
+    /// An athlete who asked to join and is waiting for a coach.
+    var isPendingApproval: Bool {
+        member?.isPending ?? false
+    }
+
+    /// Loads the team and this person's member document, then keeps them current.
     private func loadTeam() async {
-        guard let teamID = account?.teamID else {
+        stopListeningToTeam()
+        guard let teamID = account?.teamID, let uid else {
             team = nil
+            member = nil
             return
         }
-        team = try? await db.collection("teams").document(teamID).getDocument().data(as: Team.self)
+        let teamRef = db.collection("teams").document(teamID)
+        let memberRef = teamRef.collection("members").document(uid)
+        team = try? await teamRef.getDocument().data(as: Team.self)
+        member = try? await memberRef.getDocument().data(as: TeamMember.self)
+
+        teamListeners.append(teamRef.addSnapshotListener { [weak self] snapshot, _ in
+            guard let snapshot else { return }
+            MainActor.assumeIsolated {
+                if snapshot.exists {
+                    self?.team = try? snapshot.data(as: Team.self)
+                } else if !snapshot.metadata.isFromCache {
+                    self?.leftTeam(teamID)
+                }
+            }
+        })
+        teamListeners.append(memberRef.addSnapshotListener { [weak self] snapshot, _ in
+            guard let snapshot else { return }
+            MainActor.assumeIsolated {
+                if snapshot.exists {
+                    self?.member = try? snapshot.data(as: TeamMember.self)
+                } else if !snapshot.metadata.isFromCache {
+                    // Removed by a coach, or a join request was declined.
+                    self?.leftTeam(teamID)
+                }
+            }
+        })
+    }
+
+    private func stopListeningToTeam() {
+        teamListeners.forEach { $0.remove() }
+        teamListeners = []
+    }
+
+    /// Forgets a team this person is no longer on, so they can join or make another.
+    private func leftTeam(_ teamID: String) {
+        guard let uid, account?.teamID == teamID else { return }
+        stopListeningToTeam()
+        account?.teamID = nil
+        team = nil
+        member = nil
+        db.collection("users").document(uid).updateData(["teamID": FieldValue.delete()])
+    }
+
+    /// Takes back a join request that's still waiting for approval.
+    func cancelJoinRequest() async throws {
+        guard let uid, let teamID = account?.teamID else { return }
+        try await db.collection("teams").document(teamID).collection("members").document(uid).delete()
+        leftTeam(teamID)
     }
 
     // MARK: Email
@@ -335,21 +508,21 @@ final class AuthModel {
     /// Makes a team with this coach on it, and a join code for their athletes.
     func createTeam(named name: String) async throws {
         guard let uid, let account else { throw AccountError.notSignedIn }
-        let code = try await unusedJoinCode()
+        let code = try await Self.unusedCode(in: "joinCodes")
         let teamRef = db.collection("teams").document()
-        let team = Team(name: name, joinCode: code, createdBy: uid)
+        let team = Team(name: name, joinCode: code, createdBy: uid, headCoachID: uid)
         let coach = TeamMember(name: account.name, role: .coach)
 
         // All at once, so the security rules see the team, the coach, and the code together.
         let batch = db.batch()
         try batch.setData(from: team, forDocument: teamRef)
         try batch.setData(from: coach, forDocument: teamRef.collection("members").document(uid))
-        batch.setData(["teamID": teamRef.documentID], forDocument: db.collection("joinCodes").document(code))
+        try batch.setData(from: JoinCodeLookup(teamID: teamRef.documentID, autoAcceptAthletes: true), forDocument: db.collection("joinCodes").document(code))
         batch.setData(["teamID": teamRef.documentID], forDocument: db.collection("users").document(uid), merge: true)
         try await batch.commit()
 
         self.account?.teamID = teamRef.documentID
-        self.team = team
+        await loadTeam()
     }
 
     /// Joins the team that uses this code, as an athlete.
@@ -357,12 +530,43 @@ final class AuthModel {
         guard let uid, let account else { throw AccountError.notSignedIn }
         let code = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard !code.isEmpty else { throw AccountError.noTeamForCode }
-        let lookup = try await db.collection("joinCodes").document(code).getDocument()
-        guard let teamID = lookup.data()?["teamID"] as? String else { throw AccountError.noTeamForCode }
+        let snapshot = try await db.collection("joinCodes").document(code).getDocument()
+        guard snapshot.exists, let lookup = try? snapshot.data(as: JoinCodeLookup.self) else { throw AccountError.noTeamForCode }
+        if let expiresAt = lookup.expiresAt, expiresAt <= .now { throw AccountError.joinCodeExpired }
+        let teamID = lookup.teamID
 
-        let member = TeamMember(name: account.name, role: .athlete, joinCode: code)
+        // If the team approves new athletes, they wait as pending until a coach does.
+        var member = TeamMember(name: account.name, role: .athlete, joinCode: code)
+        if lookup.autoAcceptAthletes == false {
+            member.status = TeamMember.pending
+        }
         let batch = db.batch()
         try batch.setData(from: member, forDocument: db.collection("teams").document(teamID).collection("members").document(uid))
+        batch.setData(["teamID": teamID], forDocument: db.collection("users").document(uid), merge: true)
+        try await batch.commit()
+
+        self.account?.teamID = teamID
+        await loadTeam()
+    }
+
+    /// Joins a team as an assistant coach with an invite from its head coach. The invite is
+    /// marked used in the same write, so it works only once.
+    func joinTeamAsCoach(code: String) async throws {
+        guard let uid, let account else { throw AccountError.notSignedIn }
+        let code = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !code.isEmpty else { throw AccountError.noInviteForCode }
+        let lookup = try await db.collection("coachInviteCodes").document(code).getDocument()
+        guard let teamID = lookup.data()?["teamID"] as? String else { throw AccountError.noInviteForCode }
+        let teamRef = db.collection("teams").document(teamID)
+        let inviteRef = teamRef.collection("coachInvites").document(code)
+        guard let invite = try await inviteRef.getDocument().data() else { throw AccountError.noInviteForCode }
+        if invite["usedBy"] is String { throw AccountError.inviteUsed }
+        if let expiresAt = (invite["expiresAt"] as? Timestamp)?.dateValue(), expiresAt <= .now { throw AccountError.inviteExpired }
+
+        let member = TeamMember(name: account.name, role: .coach, permissions: invite["permissions"] as? [String] ?? [], inviteCode: code)
+        let batch = db.batch()
+        try batch.setData(from: member, forDocument: teamRef.collection("members").document(uid))
+        batch.updateData(["usedBy": uid, "usedAt": FieldValue.serverTimestamp()], forDocument: inviteRef)
         batch.setData(["teamID": teamID], forDocument: db.collection("users").document(uid), merge: true)
         try await batch.commit()
 
@@ -392,17 +596,18 @@ final class AuthModel {
         return .email
     }
 
-    /// Whether deleting this account also deletes the team: true for the coach who made it.
+    /// Whether deleting this account also deletes the team: true for the head coach.
     var deletesTeam: Bool {
         guard let uid, account?.role == .coach, let team else { return false }
-        return team.createdBy == uid
+        return team.headCoach == uid
     }
 
     /// Deletes the account and everything that belongs only to it, as App Review requires.
     ///
     /// Signing in again comes first (Firebase only deletes a recently signed-in user), so if
     /// that's cancelled nothing has been deleted yet. Then:
-    /// - A coach who made the team deletes the whole team: plan, Library, times, members, and code.
+    /// - The head coach deletes the whole team: plan, Library, times, chats, members, and codes.
+    /// - An assistant coach removes only their place on the team.
     /// - An athlete deletes their own logged times and their place on the team. Times their
     ///   coach logged stay with the team, without a name.
     /// - The account document, the Sign in with Apple token, and the sign-in itself go last.
@@ -458,6 +663,10 @@ final class AuthModel {
         for chat in try await teamRef.collection("chats").getDocuments().documents {
             try await ChatStore.deleteChat(chat.reference)
         }
+        for invite in try await teamRef.collection("coachInvites").getDocuments().documents {
+            try await db.collection("coachInviteCodes").document(invite.documentID).delete()
+            try await invite.reference.delete()
+        }
         if let code = team?.joinCode {
             try await db.collection("joinCodes").document(code).delete()
         }
@@ -497,11 +706,12 @@ final class AuthModel {
     }
 
     /// Six letters and numbers, leaving out ones that are easy to mix up (0/O, 1/I/L).
-    private func unusedJoinCode() async throws -> String {
+    /// A random code that isn't in use yet in `collection`, without look-alike characters.
+    static func unusedCode(in collection: String, length: Int = 6) async throws -> String {
         let characters = Array("ABCDEFGHJKMNPQRSTUVWXYZ23456789")
         for _ in 0..<5 {
-            let code = String((0..<6).map { _ in characters.randomElement()! })
-            let existing = try await db.collection("joinCodes").document(code).getDocument()
+            let code = String((0..<length).map { _ in characters.randomElement()! })
+            let existing = try await Firestore.firestore().collection(collection).document(code).getDocument()
             if !existing.exists {
                 return code
             }

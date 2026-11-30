@@ -30,7 +30,7 @@ struct CoachProfileView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(auth.account?.name ?? "Coach")
                                 .font(.title3.bold())
-                            Text(auth.team.map { "Coach · \($0.name)" } ?? "Coach")
+                            Text(auth.team.map { "\(auth.access.isHeadCoach ? "Head Coach" : "Coach") · \($0.name)" } ?? "Coach")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
@@ -65,6 +65,19 @@ struct CoachProfileView: View {
                             "Share Join Code",
                             item: "Join \(team.name) on TracKing with code \(team.joinCode)"
                         )
+                        .disabled(team.isJoinCodeExpired)
+                        NavigationLink {
+                            CoachStaffView()
+                        } label: {
+                            Label("Coaches", systemImage: "person.2.badge.gearshape")
+                        }
+                        if auth.access.isHeadCoach {
+                            NavigationLink {
+                                AthleteJoiningView()
+                            } label: {
+                                Label("Athlete Joining", systemImage: "person.badge.key")
+                            }
+                        }
                     } else {
                         Button("Create a Team", systemImage: "person.3.fill") {
                             isCreatingTeam = true
@@ -73,8 +86,10 @@ struct CoachProfileView: View {
                 } header: {
                     Text("Team")
                 } footer: {
-                    if auth.team != nil {
-                        Text("Athletes enter this code when they set up their account.")
+                    if let team = auth.team {
+                        Text(team.isJoinCodeExpired
+                            ? "This code has expired. Make a new one in Athlete Joining."
+                            : "Athletes enter this code when they set up their account.")
                     }
                 }
 

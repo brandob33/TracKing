@@ -2,7 +2,7 @@ import SwiftUI
 import SwiftData
 
 /// What kind of account someone has. It's picked when the account is created and decides
-/// which tabs they get: the coach's (Workout, Results, Library, Team, Profile) or the athlete's (Today, History, Profile).
+/// which tabs they get: the coach's (limited by their permissions on the team) or the athlete's.
 enum AppRole: String, Codable {
     case coach
     case athlete
@@ -70,6 +70,7 @@ struct ContentView: View {
                     athleteTabs
                         .safeAreaInset(edge: .top, spacing: 0) { athletePreviewBanner }
                 case .coach?: coachTabs
+                case .athlete? where auth.isPendingApproval: PendingApprovalView()
                 case .athlete?: athleteTabs
                 case nil: AccountSetupView()
                 }
@@ -88,6 +89,7 @@ struct ContentView: View {
         .environment(auth)
         .environment(board)
         .environment(chats)
+        .environment(\.teamAccess, auth.access)
         .environment(\.eventGroupNames, Dictionary(eventGroups.map { ($0.groupID, $0.name) }, uniquingKeysWith: { first, _ in first }))
         .onChange(of: auth.account) { linkDeviceAthlete() }
         .onChange(of: syncKey, initial: true) { startOrStopSync() }
@@ -123,43 +125,61 @@ struct ContentView: View {
         }
     }
 
-    /// What team sync depends on: who's signed in, their team, and their account type.
+    /// What team sync depends on: who's signed in, their team, what they can do there, and
+    /// whether they're still waiting to be approved.
     private var syncKey: String {
-        [auth.uid, auth.account?.teamID, auth.account?.role.rawValue].map { $0 ?? "" }.joined(separator: "|")
+        let access = auth.access
+        return [
+            auth.uid, auth.account?.teamID, auth.account?.role.rawValue,
+            access.isHeadCoach ? "head" : "", access.permissions.map(\.rawValue).sorted().joined(separator: ","),
+            auth.isPendingApproval ? "pending" : "",
+        ].map { $0 ?? "" }.joined(separator: "|")
     }
 
     /// Syncs with the team once someone signed in is on one; stops when they sign out.
     private func startOrStopSync() {
-        guard let uid = auth.uid, let account = auth.account, let teamID = account.teamID else {
+        guard let uid = auth.uid, let account = auth.account, let teamID = account.teamID, !auth.isPendingApproval else {
             TeamSync.shared.stop()
             chats.stop()
             return
         }
         linkDeviceAthlete()
-        TeamSync.shared.start(teamID: teamID, uid: uid, role: account.role, context: modelContext)
-        chats.start(teamID: teamID, uid: uid, role: account.role)
+        TeamSync.shared.start(teamID: teamID, uid: uid, access: auth.access, context: modelContext)
+        chats.start(teamID: teamID, uid: uid, access: auth.access)
     }
 
+    /// The coach's tabs, limited to what the head coach lets them do.
     private var coachTabs: some View {
-        TabView {
-            Tab("Workout", systemImage: "stopwatch.fill") {
-                CoachWorkoutView()
+        let access = auth.access
+        return TabView {
+            if access.can(.timing) || access.can(.plan) {
+                Tab("Workout", systemImage: "stopwatch.fill") {
+                    CoachWorkoutView()
+                }
             }
-            Tab("Results", systemImage: "tablecells") {
-                CoachResultsView()
+            if access.can(.timing) || access.can(.results) {
+                Tab("Results", systemImage: "tablecells") {
+                    CoachResultsView()
+                }
             }
-            Tab("Analytics", systemImage: "chart.xyaxis.line") {
-                CoachAnalyticsView()
+            if access.can(.results) {
+                Tab("Analytics", systemImage: "chart.xyaxis.line") {
+                    CoachAnalyticsView()
+                }
             }
             Tab("Chat", systemImage: "bubble.left.and.bubble.right.fill") {
                 ChatListView()
             }
             .badge(chats.unreadCount)
-            Tab("Library", systemImage: "books.vertical.fill") {
-                LibraryView()
+            if access.can(.plan) {
+                Tab("Library", systemImage: "books.vertical.fill") {
+                    LibraryView()
+                }
             }
-            Tab("Team", systemImage: "person.3.fill") {
-                CoachView()
+            if access.can(.roster) || access.can(.plan) {
+                Tab("Team", systemImage: "person.3.fill") {
+                    CoachView()
+                }
             }
             Tab("Profile", systemImage: "person.crop.circle") {
                 CoachProfileView()

@@ -120,8 +120,8 @@ struct ResultDocument: Codable, Equatable {
 /// listeners bring everyone else's changes down. Firestore's offline cache holds writes made at
 /// the track with no signal and sends them once the phone is back online.
 ///
-/// The coach's phone sends the plan and Library. Every phone sends the times it logs, and athletes
-/// only their own, as the security rules require.
+/// Coaches send what their permissions allow: the plan and Library, group assignments, and
+/// anyone's times. Athletes send only their own times, as the security rules require.
 @MainActor
 final class TeamSync {
     static let shared = TeamSync()
@@ -131,7 +131,11 @@ final class TeamSync {
     private var context: ModelContext?
     private var teamID: String?
     private var uid: String?
-    private var isCoach = false
+    private var access = TeamAccess.athlete
+    private var isCoach: Bool { access.isCoach }
+    /// Only the head coach's phone sends up plan data that only it has, e.g. the plan made
+    /// before the team existed. Everyone else's phone takes the team's plan as it is.
+    private var ownsLocalPlan: Bool { access.isHeadCoach }
     private var listeners: [any ListenerRegistration] = []
     private var saveObserver: (any NSObjectProtocol)?
     /// True while remote changes are written to SwiftData, so they aren't sent back up.
@@ -161,16 +165,16 @@ final class TeamSync {
     // MARK: Start and stop
 
     /// Starts syncing this phone with a team. Calling it again with the same values does nothing.
-    func start(teamID: String, uid: String, role: AppRole, context: ModelContext) {
+    func start(teamID: String, uid: String, access: TeamAccess, context: ModelContext) {
         // Demo mode's sample plan stays on this phone.
         guard FirebaseApp.app() != nil, !SampleData.isDemo else { return }
-        if self.teamID == teamID, self.uid == uid, self.context === context, isCoach == (role == .coach) {
+        if self.teamID == teamID, self.uid == uid, self.context === context, self.access == access {
             return
         }
         stop()
         self.teamID = teamID
         self.uid = uid
-        self.isCoach = role == .coach
+        self.access = access
         self.context = context
 
         fixDuplicateSyncIDs()
@@ -204,7 +208,7 @@ final class TeamSync {
         context = nil
         teamID = nil
         uid = nil
-        isCoach = false
+        access = .athlete
         documentPaths = [:]
         parentWorkout = [:]
         lastKnown = [:]
@@ -236,11 +240,13 @@ final class TeamSync {
         listen(to: teamRef.collection("weeks"), as: "weeks") { $0.applyWeeks($1) }
         listen(to: teamRef.collection("workouts"), as: "workouts") { $0.applyWorkouts($1) }
 
-        // Athletes can only read their own times, so they ask for just those.
-        let results: Query = isCoach
-            ? teamRef.collection("results")
-            : teamRef.collection("results").whereField("athleteID", isEqualTo: uid)
-        listen(to: results, as: "results") { $0.applyResults($1) }
+        // Athletes can only read their own times, so they ask for just those. Coaches see
+        // everyone's if they time or view results.
+        if access.can(.timing) || access.can(.results) {
+            listen(to: teamRef.collection("results"), as: "results") { $0.applyResults($1) }
+        } else if !isCoach {
+            listen(to: teamRef.collection("results").whereField("athleteID", isEqualTo: uid), as: "results") { $0.applyResults($1) }
+        }
     }
 
     private func listen(to query: Query, as collection: String, apply: @escaping (TeamSync, QuerySnapshot) -> Void) {
@@ -312,7 +318,8 @@ final class TeamSync {
                 }
                 continue
             }
-            guard role == AppRole.athlete.rawValue else { continue }
+            // Athletes waiting for approval show up under Join Requests, not on the roster.
+            guard role == AppRole.athlete.rawValue, data["status"] as? String != TeamMember.pending else { continue }
             memberIDs.insert(document.documentID)
 
             let athlete = athletes.first { !$0.isDeviceUser && $0.athleteID == document.documentID } ?? {
@@ -362,7 +369,7 @@ final class TeamSync {
             let remote = Set(snapshot.documents.map(\.documentID))
             for group in (try? context.fetch(FetchDescriptor<EventGroup>())) ?? [] where !remote.contains(group.groupID) {
                 // A new team's athletes keep the default groups until the coach's arrive.
-                if isCoach { push(group) } else if !remote.isEmpty { context.delete(group) }
+                if ownsLocalPlan { push(group) } else if !remote.isEmpty { context.delete(group) }
             }
         }
     }
@@ -392,7 +399,7 @@ final class TeamSync {
         if isFirstServerAnswer(snapshot, collection: "series") {
             let remote = Set(snapshot.documents.map(\.documentID))
             for series in (try? context.fetch(FetchDescriptor<RoutineSeries>())) ?? [] where !remote.contains(Self.seriesID(series.name)) {
-                if isCoach { push(series) } else { context.delete(series) }
+                if ownsLocalPlan { push(series) } else { context.delete(series) }
             }
         }
     }
@@ -431,14 +438,15 @@ final class TeamSync {
             }
         }
 
-        // The coach's first sync sends up the Library already on this phone.
+        // The head coach's first sync sends up the Library already on this phone; other
+        // coaches see only the team's.
         if isFirstServerAnswer(snapshot, collection: "templates") {
             let remote = Set(snapshot.documents.map(\.documentID))
             for template in (try? context.fetch(FetchDescriptor<WorkoutTemplate>())) ?? [] where !remote.contains(template.syncID) {
-                push(template)
+                if ownsLocalPlan { push(template) } else { context.delete(template) }
             }
             for template in (try? context.fetch(FetchDescriptor<WeekTemplate>())) ?? [] where !remote.contains(template.syncID) {
-                push(template)
+                if ownsLocalPlan { push(template) } else { context.delete(template) }
             }
         }
     }
@@ -481,7 +489,7 @@ final class TeamSync {
         if isFirstServerAnswer(snapshot, collection: "weeks") {
             let remote = Set(snapshot.documents.map(\.documentID))
             for week in (try? context.fetch(FetchDescriptor<TrainingWeek>())) ?? [] where !remote.contains(week.syncID) {
-                if isCoach { push(week) } else { context.delete(week) }
+                if ownsLocalPlan { push(week) } else { context.delete(week) }
             }
         }
     }
@@ -502,9 +510,9 @@ final class TeamSync {
         if isFirstServerAnswer(snapshot, collection: "workouts") {
             let remote = Set(snapshot.documents.map(\.documentID))
             for workout in (try? context.fetch(FetchDescriptor<Workout>())) ?? [] where !remote.contains(workout.syncID) {
-                // The coach's first sync sends up the plan already on their phone. Athletes see
-                // only the team's plan.
-                if isCoach { push(workout) } else { context.delete(workout) }
+                // The head coach's first sync sends up the plan already on their phone. Everyone
+                // else sees only the team's plan.
+                if ownsLocalPlan { push(workout) } else { context.delete(workout) }
             }
         }
 
@@ -619,7 +627,7 @@ final class TeamSync {
             // reinstall. Athletes can only send their own.
             let remote = Set(snapshot.documents.map(\.documentID))
             for result in (try? context.fetch(FetchDescriptor<RepResult>())) ?? [] {
-                guard isCoach || result.athleteID == uid,
+                guard access.can(.timing) || result.athleteID == uid,
                       let document = resultDocument(for: result),
                       !remote.contains(document.documentID) else { continue }
                 push(result)
@@ -696,7 +704,7 @@ final class TeamSync {
     }
 
     private func push(_ workout: Workout) {
-        guard isCoach, let teamRef else { return }
+        guard access.can(.plan), let teamRef else { return }
         let document = WorkoutDocument(
             date: workout.date,
             sessionNumber: workout.sessionNumber,
@@ -741,7 +749,7 @@ final class TeamSync {
     }
 
     private func push(_ week: TrainingWeek) {
-        guard isCoach, let teamRef else { return }
+        guard access.can(.plan), let teamRef else { return }
         let document = WeekDocument(
             startDate: week.startDate,
             teamName: week.teamName,
@@ -757,24 +765,24 @@ final class TeamSync {
     }
 
     private func push(_ group: EventGroup) {
-        guard isCoach, let teamRef else { return }
+        guard access.can(.plan), let teamRef else { return }
         write(EventGroupDocument(name: group.name, order: group.order), to: teamRef.collection("eventGroups").document(group.groupID))
     }
 
     private func push(_ series: RoutineSeries) {
-        guard isCoach, let teamRef else { return }
+        guard access.can(.plan), let teamRef else { return }
         let document = SeriesDocument(name: series.name, kind: series.kind, drills: series.drills, notes: series.notes)
         write(document, to: teamRef.collection("series").document(Self.seriesID(series.name)))
     }
 
     private func push(_ template: WorkoutTemplate) {
-        guard isCoach, let teamRef else { return }
+        guard access.can(.plan), let teamRef else { return }
         let document = TemplateDocument(kind: .workout, name: template.name, createdAt: template.createdAt, phase: "", focus: "", notes: "", days: [template.day])
         write(document, to: teamRef.collection("templates").document(template.syncID))
     }
 
     private func push(_ template: WeekTemplate) {
-        guard isCoach, let teamRef else { return }
+        guard access.can(.plan), let teamRef else { return }
         let document = TemplateDocument(kind: .week, name: template.name, createdAt: template.createdAt, phase: template.phase, focus: template.focus, notes: template.notes, days: template.days)
         write(document, to: teamRef.collection("templates").document(template.syncID))
     }
@@ -782,13 +790,13 @@ final class TeamSync {
     private func push(_ result: RepResult) {
         guard let teamRef, let uid, let document = resultDocument(for: result) else { return }
         // The rules let athletes write only their own times, and only as athlete-logged.
-        guard isCoach || (document.athleteID == uid && !document.loggedByCoach) else { return }
+        guard access.can(.timing) || (document.athleteID == uid && !document.loggedByCoach) else { return }
         write(document, to: teamRef.collection("results").document(document.documentID))
     }
 
     /// The coach's group assignments go on the athlete's member document, where their phone reads them.
     private func pushAssignment(_ athlete: Athlete) {
-        guard isCoach, !athlete.isDeviceUser, let teamRef else { return }
+        guard access.can(.roster), !athlete.isDeviceUser, let teamRef else { return }
         teamRef.collection("members").document(athlete.athleteID).updateData([
             "eventGroupID": athlete.eventGroupID,
             "genderGroupID": athlete.genderGroupID,
@@ -826,13 +834,13 @@ final class TeamSync {
 
     private func delete(_ path: String) {
         lastKnown[path] = nil
-        // Only the coach removes plan documents; anyone can remove times the rules let them.
-        guard isCoach || path.contains("/results/") else { return }
+        // Only plan coaches remove plan documents; anyone can remove times the rules let them.
+        guard access.can(.plan) || path.contains("/results/") else { return }
         db.document(path).delete { [log] error in
             if let error { log.error("Delete of \(path, privacy: .public) failed: \(error.localizedDescription, privacy: .public)") }
         }
         // A deleted session takes its logged times with it.
-        if isCoach, path.contains("/workouts/"), let teamRef {
+        if access.can(.plan), access.can(.timing), path.contains("/workouts/"), let teamRef {
             let workoutID = (path as NSString).lastPathComponent
             teamRef.collection("results").whereField("workoutID", isEqualTo: workoutID).getDocuments { snapshot, _ in
                 snapshot?.documents.forEach { $0.reference.delete() }
