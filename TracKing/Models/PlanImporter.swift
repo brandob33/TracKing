@@ -181,7 +181,7 @@ enum PlanImporter {
             case .modelUnavailable(let reason): reason
             case .geminiUnavailable: "Online reading isn't set up."
             case .geminiFailed: "Couldn't read it online. Check your connection and try again."
-            case .geminiOutOfCredits: "Online reading is paused: the Gemini account is out of credits. Add credits in Google AI Studio (Billing), then try again."
+            case .geminiOutOfCredits: "Online reading is paused: the Gemini account's billing needs attention. Check billing for the Firebase project, then try again."
             case .geminiBusy: "Online reading is busy right now. Wait a minute and try again."
             }
         }
@@ -278,8 +278,9 @@ enum PlanImporter {
 
     // MARK: Gemini
 
-    /// The Gemini model that reads documents, through Firebase AI Logic. One name to change
-    /// when Google ships a newer model.
+    /// The Gemini model that reads documents, through Firebase AI Logic on Vertex AI (Google
+    /// Cloud's pay-as-you-go billing on the Blaze plan, like CommunicAI, and not used to train
+    /// Google's models). One name to change when Google ships a newer model.
     static let geminiModelName = "gemini-4-hydrogen"
 
     private static let geminiInstructions = """
@@ -340,7 +341,7 @@ enum PlanImporter {
         task: String
     ) async throws -> Content {
         guard FirebaseApp.app() != nil else { throw ImportError.geminiUnavailable }
-        let gemini = FirebaseAI.firebaseAI(backend: .googleAI(), useLimitedUseAppCheckTokens: true).geminiLanguageModel(name: geminiModelName)
+        let gemini = FirebaseAI.firebaseAI(backend: .agentPlatform(), useLimitedUseAppCheckTokens: true).geminiLanguageModel(name: geminiModelName)
         let session = LanguageModelSession(model: gemini, instructions: geminiInstructions)
         do {
             return try await session.respond(generating: type) {
