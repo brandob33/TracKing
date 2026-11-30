@@ -367,13 +367,16 @@ struct PlanImportView: View {
     }
 }
 
-/// Found routines, each with a switch to add it to the Library. Names already in the Library are skipped.
+/// Found routines grouped by kind, each with a switch to save it. New ones start on. Ones
+/// already in the Library start off, and saving them replaces the saved version (drills, kind,
+/// and notes), so re-importing a booklet fixes routines filed under the wrong kind.
 private struct ImportedRoutinesReview: View {
     let routines: [ImportedRoutine]
     let existingNames: Set<String>
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Query private var saved: [RoutineSeries]
     @State private var selected: Set<String>
 
     init(routines: [ImportedRoutine], existingNames: Set<String>) {
@@ -382,43 +385,81 @@ private struct ImportedRoutinesReview: View {
         _selected = State(initialValue: Set(routines.map(\.name).filter { !existingNames.contains($0.lowercased()) }))
     }
 
+    private var groups: [(kind: UnitKind, routines: [ImportedRoutine])] {
+        let byKind = Dictionary(grouping: routines) { $0.kind.unitKind }
+        let order = UnitKind.routineKinds + UnitKind.allCases.filter { !UnitKind.routineKinds.contains($0) }
+        return order.compactMap { kind in byKind[kind].map { (kind, $0) } }
+    }
+
+    private var replacedCount: Int {
+        routines.filter { selected.contains($0.name) && existingNames.contains($0.name.lowercased()) }.count
+    }
+
     var body: some View {
         NavigationStack {
             List {
                 if routines.isEmpty {
-                    ContentUnavailableView("No Routines Found", systemImage: "doc.questionmark", description: Text("Try another document, or build the warm-up by hand."))
-                }
-                ForEach(routines, id: \.name) { routine in
-                    let isTaken = existingNames.contains(routine.name.lowercased())
-                    Toggle(isOn: binding(for: routine.name)) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(routine.name).fontWeight(.medium)
-                            Text(isTaken ? "Already in your Library" : routine.drills.joined(separator: " · "))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(3)
+                    ContentUnavailableView("No Routines Found", systemImage: "doc.questionmark", description: Text("Try another document, or build the routines by hand."))
+                } else {
+                    Section {
+                        Button(selected.count == routines.count ? "Deselect All" : "Select All") {
+                            selected = selected.count == routines.count ? [] : Set(routines.map(\.name))
+                        }
+                    } footer: {
+                        if replacedCount > 0 {
+                            Text("\(replacedCount) already in your Library will be replaced with what was just read.")
                         }
                     }
-                    .disabled(isTaken)
+                }
+                ForEach(groups, id: \.kind) { group in
+                    Section {
+                        ForEach(group.routines, id: \.name) { routine in
+                            let isSaved = existingNames.contains(routine.name.lowercased())
+                            Toggle(isOn: binding(for: routine.name)) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(routine.name).fontWeight(.medium)
+                                    if isSaved {
+                                        Text("In your Library. On replaces it.")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(Theme.goldText)
+                                    }
+                                    Text(routine.drills.joined(separator: " · "))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(3)
+                                }
+                            }
+                        }
+                    } header: {
+                        Label(group.kind.pluralTitle, systemImage: group.kind.systemImage)
+                    }
                 }
             }
-            .navigationTitle("Review Warm-ups")
+            .navigationTitle("Review Routines")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save \(selected.count)") {
-                        for routine in routines where selected.contains(routine.name) {
-                            modelContext.insert(RoutineSeries(name: routine.name, kind: routine.kind.unitKind, drills: routine.drills, notes: routine.notes))
-                        }
-                        dismiss()
-                    }
-                    .disabled(selected.isEmpty)
+                    Button("Save \(selected.count)", action: save)
+                        .disabled(selected.isEmpty)
                 }
             }
         }
+    }
+
+    private func save() {
+        for routine in routines where selected.contains(routine.name) {
+            if let existing = saved.first(where: { $0.name.lowercased() == routine.name.lowercased() }) {
+                existing.kind = routine.kind.unitKind
+                existing.drills = routine.drills
+                existing.notes = routine.notes
+            } else {
+                modelContext.insert(RoutineSeries(name: routine.name, kind: routine.kind.unitKind, drills: routine.drills, notes: routine.notes))
+            }
+        }
+        dismiss()
     }
 
     private func binding(for name: String) -> Binding<Bool> {

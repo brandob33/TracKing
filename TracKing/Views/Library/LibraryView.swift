@@ -58,24 +58,44 @@ struct LibraryView: View {
                     }
                 }
 
-                Section {
-                    ForEach(routines) { routine in
-                        Button {
-                            sheet = .routine(routine)
-                        } label: {
-                            LibraryRow(
-                                title: routine.name,
-                                detail: routine.drills.count == 1 ? "1 drill" : "\(routine.drills.count) drills",
-                                systemImage: routine.kind.systemImage
-                            )
-                        }
-                        .tint(.primary)
+                if routines.isEmpty {
+                    Section {
+                    } header: {
+                        Text("Warm-ups & Routines")
+                    } footer: {
+                        Text("Warm-ups, mobility, drills, and cool-downs, each in its own section. Import your warm-up booklet, or add them one at a time.")
                     }
-                    .onDelete { offsets in offsets.forEach { modelContext.delete(routines[$0]) } }
-                } header: {
-                    Text("Warm-ups & Routines")
-                } footer: {
-                    Text("Warm-ups, cool-downs, and drill series. Add them to any day's units.")
+                }
+
+                // One section per kind of routine, in the order a practice runs.
+                ForEach(routineGroups, id: \.kind) { group in
+                    Section {
+                        ForEach(group.routines) { routine in
+                            Button {
+                                sheet = .routine(routine)
+                            } label: {
+                                LibraryRow(
+                                    title: routine.name,
+                                    detail: routine.drills.count == 1 ? "1 drill" : "\(routine.drills.count) drills",
+                                    systemImage: routine.kind.systemImage
+                                )
+                            }
+                            .tint(.primary)
+                            .contextMenu {
+                                Picker(selection: kindBinding(for: routine)) {
+                                    ForEach(UnitKind.routineKinds, id: \.self) { kind in
+                                        Label(kind.pluralTitle, systemImage: kind.systemImage).tag(kind)
+                                    }
+                                } label: {
+                                    Label("Move To", systemImage: "folder")
+                                }
+                                .pickerStyle(.menu)
+                            }
+                        }
+                        .onDelete { offsets in offsets.forEach { modelContext.delete(group.routines[$0]) } }
+                    } header: {
+                        Label(group.kind.pluralTitle, systemImage: group.kind.systemImage)
+                    }
                 }
             }
             .navigationTitle("Library")
@@ -84,7 +104,7 @@ struct LibraryView: View {
                     Menu("Add", systemImage: "plus") {
                         Button("New Week Plan", systemImage: "calendar") { sheet = .newWeek }
                         Button("New Workout", systemImage: "figure.run") { sheet = .newWorkout }
-                        Button("New Warm-up", systemImage: "flame") { sheet = .newRoutine }
+                        Button("New Routine", systemImage: "flame") { sheet = .newRoutine }
                         Divider()
                         Button("Import from PDF", systemImage: "doc.viewfinder") { sheet = .importPDF }
                     }
@@ -102,6 +122,20 @@ struct LibraryView: View {
                 }
             }
         }
+    }
+}
+
+extension LibraryView {
+    /// Saved routines grouped by kind, warm-ups first. Kinds with nothing saved are left out.
+    fileprivate var routineGroups: [(kind: UnitKind, routines: [RoutineSeries])] {
+        let byKind = Dictionary(grouping: routines, by: \.kind)
+        let order = UnitKind.routineKinds + UnitKind.allCases.filter { !UnitKind.routineKinds.contains($0) }
+        return order.compactMap { kind in byKind[kind].map { (kind, $0) } }
+    }
+
+    /// Changes a routine's kind from its long-press menu, which moves it to that section.
+    fileprivate func kindBinding(for routine: RoutineSeries) -> Binding<UnitKind> {
+        Binding(get: { routine.kind }, set: { routine.kind = $0 })
     }
 }
 
@@ -174,8 +208,20 @@ extension UnitKind {
         }
     }
 
-    /// The kinds a Library routine can be.
-    static let routineKinds: [UnitKind] = [.warmUp, .coolDown, .drills, .mobility, .rehab]
+    /// A Library section's name, e.g. "Warm-ups" or "Mobility".
+    var pluralTitle: String {
+        switch self {
+        case .warmUp: "Warm-ups"
+        case .coolDown: "Cool-downs"
+        case .drills: "Drills"
+        case .strength: "Lifting"
+        case .lifestyle: "Nutrition & Sleep"
+        default: title
+        }
+    }
+
+    /// The kinds a Library routine can be, in the order a practice runs.
+    static let routineKinds: [UnitKind] = [.warmUp, .mobility, .drills, .plyometrics, .coolDown, .rehab, .recovery]
 }
 
 #Preview {
