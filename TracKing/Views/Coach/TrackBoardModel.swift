@@ -106,6 +106,8 @@ final class TrackBoardModel {
     private var restTasks: [String: Task<Void, Never>] = [:]
     /// The beep with 10 seconds of rest left, one per resting group.
     private var warningTasks: [String: Task<Void, Never>] = [:]
+    /// Light haptic ticks at 3, 2, and 1 seconds of rest left, one per resting group.
+    private var countdownTasks: [String: Task<Void, Never>] = [:]
     private let alerts = RestAlerts()
     private let sounds = RestSounds()
     private let volumeButtons = VolumeButtons()
@@ -169,6 +171,7 @@ final class TrackBoardModel {
             lane.pausedRestRemaining = nil
             lane.isCalled = false
         }
+        Haptics.go()
         alerts.requestPermissionIfNeeded()
         refreshLiveActivity()
     }
@@ -178,6 +181,7 @@ final class TrackBoardModel {
         guard let start = lane(session.id).startDate else { return }
         update(session.id) { $0.splits.append(max(0, date.timeIntervalSince(start))) }
         splitCount += 1
+        Haptics.finish()
         finishIfEveryoneIsIn(session)
     }
 
@@ -186,10 +190,13 @@ final class TrackBoardModel {
         guard let last = lane(session.id).splits.last else { return }
         update(session.id) { $0.splits.append(last) }
         splitCount += 1
+        Haptics.tie()
         finishIfEveryoneIsIn(session)
     }
 
     func undoSplit(_ session: GroupSession) {
+        guard !lane(session.id).splits.isEmpty else { return }
+        Haptics.undo()
         update(session.id) { lane in
             if !lane.splits.isEmpty { lane.splits.removeLast() }
         }
@@ -338,6 +345,17 @@ final class TrackBoardModel {
                     self?.sounds.playWarning()
                 }
             }
+            let untilCountdown = timer.endDate.timeIntervalSinceNow - 3
+            if untilCountdown > 0 {
+                countdownTasks[id] = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(untilCountdown))
+                    for _ in 0..<3 {
+                        guard !Task.isCancelled, self?.lanes[id]?.rest == timer else { return }
+                        Haptics.countdownTick()
+                        try? await Task.sleep(for: .seconds(1))
+                    }
+                }
+            }
         }
         refreshLiveActivity()
     }
@@ -350,6 +368,7 @@ final class TrackBoardModel {
         }
         restTasks[id] = nil
         restEndedCount += 1
+        Haptics.restOver()
         sounds.playRestOver()
         refreshLiveActivity()
     }
@@ -359,6 +378,8 @@ final class TrackBoardModel {
         restTasks[id] = nil
         warningTasks[id]?.cancel()
         warningTasks[id] = nil
+        countdownTasks[id]?.cancel()
+        countdownTasks[id] = nil
         alerts.cancelRestEnd(id: id)
     }
 

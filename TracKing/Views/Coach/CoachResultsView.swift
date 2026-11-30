@@ -156,7 +156,7 @@ private struct GroupResultsCard: View {
                 LaneBadge(colorIndex: session.colorIndex, size: 28)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(session.title(eventGroupNames: eventGroupNames))
-                        .font(.headline)
+                        .font(.cardTitle)
                     Text("\(session.loggedRepCount) of \(session.expectedRepCount) times in")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -178,7 +178,7 @@ private struct GroupResultsCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background, in: .rect(cornerRadius: 20))
+        .cardSurface()
     }
 }
 
@@ -190,10 +190,18 @@ private struct SetResultsGrid: View {
     let goalText: String?
     let onEdit: (Int) -> Void
 
+    /// Every logged time, to spot a new training best.
+    @Query private var allResults: [RepResult]
+
     private let headerHeight: CGFloat = 22
     private let rowHeight: CGFloat = 36
 
     var body: some View {
+        let histories = Dictionary(
+            athletes.map { ($0.athleteID, AthleteHistory(results: allResults, athleteID: $0.athleteID)) },
+            uniquingKeysWith: { first, _ in first }
+        )
+
         VStack(alignment: .leading, spacing: 6) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(workoutSet.summary)
@@ -233,7 +241,7 @@ private struct SetResultsGrid: View {
                         ForEach(athletes) { athlete in
                             GridRow {
                                 ForEach(1...workoutSet.totalReps, id: \.self) { repNumber in
-                                    timeCell(for: athlete, repNumber: repNumber)
+                                    timeCell(for: athlete, repNumber: repNumber, history: histories[athlete.athleteID])
                                 }
                                 Text(average(for: athlete))
                                     .font(.subheadline.weight(.semibold))
@@ -248,8 +256,9 @@ private struct SetResultsGrid: View {
         }
     }
 
-    private func timeCell(for athlete: Athlete, repNumber: Int) -> some View {
+    private func timeCell(for athlete: Athlete, repNumber: Int, history: AthleteHistory?) -> some View {
         let result = workoutSet.result(forRep: repNumber, athleteID: athlete.athleteID)
+        let isBest = result.map { history?.isBest($0) ?? false } ?? false
         let target = athlete.profile.bestMatch(in: workoutSet.targets, groupID: \.groupID)
         let color: Color = {
             guard let result else { return Color.secondary }
@@ -265,11 +274,20 @@ private struct SetResultsGrid: View {
                 .foregroundStyle(color)
                 .frame(minWidth: 50, minHeight: rowHeight - 6)
                 .background(color.opacity(result == nil ? 0.06 : 0.14), in: .rect(cornerRadius: 8))
+                .overlay(alignment: .topTrailing) {
+                    // A new training best gets the crown from the logo.
+                    if isBest {
+                        Image(systemName: "crown.fill")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(Theme.goldText)
+                            .offset(x: 3, y: -4)
+                    }
+                }
                 .frame(height: rowHeight)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(athlete.name), rep \(repNumber), \(result.map { TimeFormatting.entry($0.seconds) } ?? "no time")")
+        .accessibilityLabel("\(athlete.name), rep \(repNumber), \(result.map { TimeFormatting.entry($0.seconds) } ?? "no time")\(isBest ? ", training best" : "")")
         .accessibilityHint("Fixes this rep's times")
     }
 

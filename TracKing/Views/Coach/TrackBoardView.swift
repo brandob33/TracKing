@@ -51,8 +51,6 @@ struct TrackBoardView: View {
         .sheet(item: $splittingSession) { session in
             SplitOffSheet(session: session)
         }
-        .sensoryFeedback(.success, trigger: board.restEndedCount)
-        .sensoryFeedback(.impact(weight: .heavy), trigger: board.splitCount)
     }
 }
 
@@ -107,19 +105,14 @@ struct LaneCard: View {
                 }
             } else {
                 Label("All reps timed", systemImage: "checkmark.circle.fill")
-                    .font(.headline)
+                    .font(.cardTitle)
                     .foregroundStyle(Theme.go)
             }
 
             PendingNames(pending: lane.pending, onName: onName)
         }
         .padding(14)
-        .background(.background, in: .rect(cornerRadius: 20))
-        .overlay {
-            if lane.isCalled && !lane.isRunning && rep != nil {
-                RoundedRectangle(cornerRadius: 20).strokeBorder(LaneColor.call, lineWidth: 3)
-            }
-        }
+        .laneCardSurface(color: LaneColor.color(colorIndex), isCalled: lane.isCalled && !lane.isRunning && rep != nil)
         .animation(.snappy, value: lane.isRunning)
         .animation(.snappy, value: lane.rest)
     }
@@ -129,11 +122,10 @@ struct LaneCard: View {
         return HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(lane.isCalled ? "On the line" : "Ready")
-                    .font(.title2.bold())
+                    .font(.screenTitle)
                     .foregroundStyle(lane.isCalled ? AnyShapeStyle(Theme.goldText) : AnyShapeStyle(.primary))
                 Text(session.isPersonal ? "Just you" : runners == 1 ? "1 athlete" : "\(runners) athletes")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .capsLabel()
                 if let goal = session.goalText(for: rep.set) {
                     Text(goal)
                         .font(.subheadline.weight(.semibold))
@@ -143,10 +135,9 @@ struct LaneCard: View {
                         board.restWithoutTiming(session, label: label)
                     } label: {
                         Label("Rest \(TimeFormatting.rest(rep.restSeconds))", systemImage: "timer")
-                            .font(.subheadline.weight(.semibold))
                     }
-                    .buttonStyle(.bordered)
-                    .tint(LaneColor.rest)
+                    .buttonStyle(QuietButtonStyle(tint: LaneColor.rest))
+                    .fixedSize()
                     .accessibilityHint("Starts the rest without timing this rep")
                 }
             }
@@ -163,12 +154,9 @@ struct LaneCard: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    RunningClock(startDate: lane.startDate ?? .now)
-                        .font(.system(size: 44, weight: .bold, design: .rounded))
-                        .foregroundStyle(Theme.blue)
+                    RunningClock(startDate: lane.startDate ?? .now, size: 48)
                     Text("\(lane.splits.count) of \(runners) in")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .capsLabel()
                     if let goal = session.goalText(for: rep.set) {
                         Text(goal)
                             .font(.subheadline.weight(.semibold))
@@ -181,17 +169,19 @@ struct LaneCard: View {
                 .frame(width: 130)
             }
             SplitList(splits: lane.splits, goal: session.sharedGoal(for: rep.set))
-            HStack(spacing: 8) {
+            // Plain text buttons, so GO and Finish stay the only big targets on the card.
+            HStack(spacing: 20) {
                 Button("Undo", systemImage: "arrow.uturn.backward") { board.undoSplit(session) }
                     .disabled(lane.splits.isEmpty)
                 Button("Tie", systemImage: "equal") { board.tie(session) }
                     .disabled(lane.splits.isEmpty)
                 Spacer()
                 Button("End Rep") { board.finish(session) }
-                    .tint(LaneColor.rest)
+                    .foregroundStyle(.secondary)
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.borderless)
             .font(.subheadline.weight(.semibold))
+            .frame(minHeight: 36)
         }
     }
 }
@@ -217,7 +207,7 @@ private struct LaneHeader: View {
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 6) {
                             Text(session.title(eventGroupNames: eventGroupNames))
-                                .font(.headline)
+                                .font(.cardTitle)
                                 .lineLimit(1)
                             if session.dayGroup != nil {
                                 Text("Today only")
@@ -235,8 +225,7 @@ private struct LaneHeader: View {
                             }
                         }
                         Text(subtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .capsLabel()
                             .lineLimit(1)
                     }
                     Spacer(minLength: 4)
@@ -310,8 +299,9 @@ private struct LaneHeader: View {
                 }
             }
         } label: {
-            Image(systemName: "ellipsis.circle")
-                .font(.title3)
+            Image(systemName: "ellipsis")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.secondary)
                 .frame(width: 36, height: 36)
                 .contentShape(.rect)
         }
@@ -324,13 +314,14 @@ struct LaneBadge: View {
     var size: CGFloat = 32
 
     var body: some View {
+        // Tinted rather than solid, so the lane color marks the group without shouting.
         RoundedRectangle(cornerRadius: size / 4)
-            .fill(LaneColor.color(colorIndex))
+            .fill(LaneColor.color(colorIndex).opacity(0.16))
             .frame(width: size, height: size)
             .overlay {
                 Text("\(colorIndex + 1)")
-                    .font(.system(size: size * 0.55, weight: .heavy, design: .rounded))
-                    .foregroundStyle(.white)
+                    .font(.clock(size * 0.55))
+                    .foregroundStyle(LaneColor.color(colorIndex))
             }
             .accessibilityHidden(true)
     }
@@ -359,13 +350,14 @@ private struct StatusPill: View {
             text = "Ready"
             color = Theme.go
         }
-        return Text(text.uppercased())
-            .font(.caption2.weight(.bold))
-            .tracking(0.6)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(color.opacity(0.16), in: .capsule)
-            .foregroundStyle(color)
+        return HStack(spacing: 5) {
+            Circle()
+                .fill(color)
+                .frame(width: 7, height: 7)
+            Text(text)
+                .capsLabel(color)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -397,8 +389,7 @@ struct RestBody: View {
                                 Text(timerInterval: rest.startDate...rest.endDate, countsDown: true)
                             }
                         }
-                        .font(.system(size: large ? 72 : 44, weight: .bold, design: .rounded))
-                        .monospacedDigit()
+                        .font(.clock(large ? 76 : 48))
                         .foregroundStyle(isEnding ? Theme.goldText : LaneColor.rest)
 
                         Text(paused == nil ? "Rest of \(TimeFormatting.rest(Int(total.rounded()))) · from last finisher" : "Rest paused")
@@ -407,8 +398,7 @@ struct RestBody: View {
                     }
                     Spacer(minLength: 0)
                 }
-                ProgressView(value: total > 0 ? min(1, 1 - left / total) : 1)
-                    .tint(isEnding ? LaneColor.call : LaneColor.rest)
+                RestBar(remaining: total > 0 ? max(0, min(1, left / total)) : 0, isEnding: isEnding, large: large)
                 RestControls(session: session, isPaused: paused != nil)
             }
         }
@@ -433,35 +423,76 @@ private struct RestControls: View {
                 }
             } label: {
                 Label(isPaused ? "Resume" : "Pause", systemImage: isPaused ? "play.fill" : "pause.fill")
-                    .frame(maxWidth: .infinity, minHeight: 32)
             }
-            .tint(LaneColor.rest)
-            Button {
+            .buttonStyle(QuietButtonStyle(tint: LaneColor.rest))
+            Button("+30s") {
                 board.addRest(30, to: session)
-            } label: {
-                Text("+30s").frame(maxWidth: .infinity, minHeight: 32)
             }
-            Button {
+            .buttonStyle(QuietButtonStyle())
+            Button("Skip") {
                 board.skipRest(session)
-            } label: {
-                Text("Skip").frame(maxWidth: .infinity, minHeight: 32)
             }
+            .buttonStyle(QuietButtonStyle())
         }
-        .buttonStyle(.bordered)
-        .font(.subheadline.weight(.semibold))
     }
 }
 
 /// A stopwatch reading that updates every frame.
+/// The whole seconds are full size and the hundredths smaller and lighter, like a timing board.
 struct RunningClock: View {
     let startDate: Date
+    var size: CGFloat = 48
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 0.03)) { context in
-            Text(TimeFormatting.stopwatch(max(0, context.date.timeIntervalSince(startDate))))
-                .monospacedDigit()
+            ClockText(seconds: max(0, context.date.timeIntervalSince(startDate)), size: size)
         }
         .accessibilityLabel("Running")
+    }
+}
+
+/// A stopwatch time with smaller hundredths, e.g. 0:18 then .42.
+struct ClockText: View {
+    let seconds: TimeInterval
+    var size: CGFloat = 48
+
+    var body: some View {
+        let text = TimeFormatting.stopwatch(seconds)
+        let parts = text.split(separator: ".", maxSplits: 1)
+        let whole = String(parts.first ?? "")
+        let fraction = parts.count > 1 ? "." + String(parts[1]) : ""
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(whole)
+                .font(.clock(size))
+            Text(fraction)
+                .font(.clock(size * 0.6))
+                .foregroundStyle(.secondary)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+    }
+}
+
+/// A rest bar that drains as the rest runs down, and turns gold for the last 10 seconds.
+struct RestBar: View {
+    /// How much of the rest is left, from 1 down to 0.
+    let remaining: Double
+    let isEnding: Bool
+    var large = false
+
+    var body: some View {
+        let height: CGFloat = large ? 10 : 6
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.quietFill)
+                Capsule()
+                    .fill(isEnding ? LaneColor.call : LaneColor.rest)
+                    .frame(width: proxy.size.width * remaining)
+            }
+        }
+        .frame(height: height)
+        .animation(.linear(duration: 0.5), value: remaining)
+        .accessibilityHidden(true)
     }
 }
 
@@ -482,8 +513,7 @@ struct SplitList: View {
                     ForEach(Array(splits.enumerated()), id: \.offset) { _, seconds in
                         let color = goal.map { $0.compare(seconds).color } ?? Color.primary
                         Text(TimeFormatting.stopwatch(seconds))
-                            .font(.subheadline.weight(.bold))
-                            .monospacedDigit()
+                            .font(.subheadline.weight(.bold).width(.condensed).monospacedDigit())
                             .padding(.horizontal, 10)
                             .padding(.vertical, 4)
                             .foregroundStyle(color)
@@ -596,17 +626,19 @@ struct TouchDownButton: View {
     let color: Color
     var minHeight: CGFloat = 76
     var titleSize: CGFloat = 30
+    var cornerRadius: CGFloat = Theme.buttonRadius
     let action: () -> Void
 
     @State private var isPressed = false
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 18)
-            .fill(color.opacity(isPressed ? 0.7 : 1))
+        RoundedRectangle(cornerRadius: cornerRadius)
+            .fill(color.opacity(isPressed ? 0.8 : 1))
             .overlay {
                 VStack(spacing: 2) {
                     Text(title)
-                        .font(.system(size: titleSize, weight: .heavy, design: .rounded))
+                        .font(.action(titleSize))
+                        .tracking(0.5)
                         .textCase(.uppercase)
                     if let subtitle {
                         Text(subtitle)
@@ -617,6 +649,8 @@ struct TouchDownButton: View {
                 .foregroundStyle(.white)
             }
             .frame(maxWidth: .infinity, minHeight: minHeight)
+            .scaleEffect(isPressed ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.1), value: isPressed)
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { _ in
@@ -643,4 +677,23 @@ func ordinal(_ number: Int) -> String {
     default: suffix = "th"
     }
     return "\(number)\(suffix)"
+}
+
+extension View {
+    /// A Track Board card: the card surface with the group's lane color as a stripe down the
+    /// left edge, and a gold outline when the group is due on the line.
+    func laneCardSurface(color: Color, isCalled: Bool, radius: CGFloat = Theme.cardRadius) -> some View {
+        padding(.leading, Theme.stripeWidth)
+            .background(alignment: .leading) {
+                Rectangle()
+                    .fill(color)
+                    .frame(width: Theme.stripeWidth)
+            }
+            .background(Theme.card)
+            .clipShape(.rect(cornerRadius: radius))
+            .overlay {
+                RoundedRectangle(cornerRadius: radius)
+                    .strokeBorder(isCalled ? LaneColor.call : Theme.hairline, lineWidth: isCalled ? 3 : 1)
+            }
+    }
 }

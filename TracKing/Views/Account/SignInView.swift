@@ -19,7 +19,7 @@ struct SignInView: View {
             VStack(spacing: 14) {
                 LogoMark(size: 120)
                 Text("TracKing")
-                    .font(.system(size: 42, weight: .heavy, design: .rounded))
+                    .font(.action(42))
                     .foregroundStyle(Theme.blue)
                 Text("Every rep, every rest, every athlete.")
                     .font(.title3)
@@ -146,7 +146,7 @@ private struct EmailSignInView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(isCreating ? "Create your account" : "Welcome back")
-                            .font(.system(size: 32, weight: .heavy, design: .rounded))
+                            .font(.system(size: 32, weight: .bold))
                         Text(isCreating ? "Use the email you'll check for team updates." : "Sign in with your email and password.")
                             .foregroundStyle(.secondary)
                     }

@@ -106,6 +106,8 @@ struct ProfileView: View {
                     LabeledContent("Reps Logged", value: myResults.count, format: .number)
                 }
 
+                AppearanceSection()
+
                 Section("Account") {
                     if let team = auth.team {
                         LabeledContent("Team", value: team.name)
@@ -153,7 +155,7 @@ private struct ProfileHeader: View {
                         .font(.title)
                 } else {
                     Text(athlete.initials)
-                        .font(.title2.bold())
+                        .font(.screenTitle)
                 }
             }
             .foregroundStyle(.tint)

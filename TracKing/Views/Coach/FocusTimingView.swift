@@ -75,8 +75,6 @@ struct FocusTimingView: View {
                 NameTimesSheet(captured: target.captured, sessionID: target.sessionID)
             }
         }
-        .sensoryFeedback(.success, trigger: board.restEndedCount)
-        .sensoryFeedback(.impact(weight: .heavy), trigger: board.splitCount)
         // The Track Board underneath turns this back off when the coach leaves the Workout tab.
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
@@ -107,13 +105,12 @@ private struct FocusLane: View {
             HStack(spacing: 10) {
                 LaneBadge(colorIndex: colorIndex, size: 28)
                 Text(repTitle(rep))
-                    .font(.headline)
+                    .capsLabel()
                 Spacer()
                 if let rep {
                     Text("\(lane.splits.count) of \(session.athletes(for: rep.set).count) in")
-                        .font(.headline)
+                        .capsLabel()
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
                 }
             }
             if let rep, let goal = session.goalText(for: rep.set) {
@@ -124,38 +121,30 @@ private struct FocusLane: View {
             if rep == nil {
                 Spacer()
                 Label("All reps timed", systemImage: "checkmark.circle.fill")
-                    .font(.title2.bold())
+                    .font(.screenTitle)
                     .foregroundStyle(Theme.go)
                     .frame(maxWidth: .infinity)
                 Spacer()
             } else if lane.isRunning {
-                RunningClock(startDate: lane.startDate ?? .now)
-                    .font(.system(size: 76, weight: .bold, design: .rounded))
-                    .foregroundStyle(Theme.blue)
+                RunningClock(startDate: lane.startDate ?? .now, size: 84)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 SplitList(splits: lane.splits, goal: rep.map { session.sharedGoal(for: $0.set) } ?? nil)
                 HStack(spacing: 10) {
-                    Button { board.undoSplit(session) } label: {
-                        Label("Undo", systemImage: "arrow.uturn.backward").frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .disabled(lane.splits.isEmpty)
-                    Button { board.tie(session) } label: {
-                        Label("Tie", systemImage: "equal").frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .disabled(lane.splits.isEmpty)
-                    Button { board.finish(session) } label: {
-                        Text("End Rep").frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .tint(LaneColor.rest)
+                    Button("Undo", systemImage: "arrow.uturn.backward") { board.undoSplit(session) }
+                        .disabled(lane.splits.isEmpty)
+                    Button("Tie", systemImage: "equal") { board.tie(session) }
+                        .disabled(lane.splits.isEmpty)
+                    Button("End Rep") { board.finish(session) }
                 }
-                .buttonStyle(.bordered)
-                .font(.headline)
+                .buttonStyle(QuietButtonStyle())
+                .frame(minHeight: 44)
                 TouchDownButton(
                     title: "Finish",
                     subtitle: "Tap as the \(ordinal(lane.splits.count + 1)) athlete crosses",
                     color: Theme.finishFill,
                     minHeight: 240,
-                    titleSize: 48
+                    titleSize: 52,
+                    cornerRadius: 20
                 ) {
                     board.split(session)
                 }
@@ -165,7 +154,7 @@ private struct FocusLane: View {
                     RestBody(session: session, rest: rest, large: true)
                 } else {
                     Text(lane.isCalled ? "On the line" : "Ready")
-                        .font(.system(size: 48, weight: .bold, design: .rounded))
+                        .font(.action(52))
                         .foregroundStyle(lane.isCalled ? AnyShapeStyle(Theme.goldText) : AnyShapeStyle(.primary))
                 }
                 Spacer(minLength: 0)
@@ -174,7 +163,8 @@ private struct FocusLane: View {
                     subtitle: lane.rest != nil ? "Send them early" : nil,
                     color: Theme.goFill,
                     minHeight: 200,
-                    titleSize: 56
+                    titleSize: 60,
+                    cornerRadius: 20
                 ) {
                     board.go(session, label: label)
                 }
@@ -208,7 +198,7 @@ private struct MiniLane: View {
                 HStack(spacing: 6) {
                     LaneBadge(colorIndex: colorIndex, size: 20)
                     Text(session.title(eventGroupNames: eventGroupNames))
-                        .font(.caption.weight(.semibold))
+                        .capsLabel()
                         .lineLimit(1)
                 }
             }
@@ -220,9 +210,7 @@ private struct MiniLane: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.go)
                 } else if let start = lane.startDate {
-                    RunningClock(startDate: start)
-                        .font(.title3.bold())
-                        .foregroundStyle(Theme.blue)
+                    RunningClock(startDate: start, size: 22)
                 } else if let rest = lane.rest {
                     Group {
                         if let paused = lane.pausedRestRemaining {
@@ -232,8 +220,7 @@ private struct MiniLane: View {
                             Text(timerInterval: rest.startDate...rest.endDate, countsDown: true)
                         }
                     }
-                    .font(.title3.bold())
-                    .monospacedDigit()
+                    .font(.clock(22))
                     .foregroundStyle(LaneColor.rest)
                 } else {
                     TouchDownButton(title: "GO", color: Theme.goFill, minHeight: 34, titleSize: 17) {
@@ -245,11 +232,6 @@ private struct MiniLane: View {
         }
         .padding(10)
         .frame(width: 150, alignment: .leading)
-        .background(.background, in: .rect(cornerRadius: 14))
-        .overlay {
-            if lane.isCalled && !lane.isRunning && rep != nil {
-                RoundedRectangle(cornerRadius: 14).strokeBorder(LaneColor.call, lineWidth: 2)
-            }
-        }
+        .laneCardSurface(color: LaneColor.color(colorIndex), isCalled: lane.isCalled && !lane.isRunning && rep != nil, radius: Theme.buttonRadius)
     }
 }

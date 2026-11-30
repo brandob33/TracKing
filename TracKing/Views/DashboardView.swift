@@ -37,7 +37,7 @@ struct DashboardView: View {
                     WeekStrip(selectedDate: $selectedDate, workoutDays: workoutDays)
                         .padding(.vertical, 10)
                         .padding(.horizontal, 6)
-                        .background(Color.cardBackground, in: .rect(cornerRadius: 20))
+                        .cardSurface()
 
                     selectedDaySection
 
@@ -69,7 +69,7 @@ struct DashboardView: View {
             LogoMark(size: 40)
             VStack(alignment: .leading, spacing: 1) {
                 Text(firstName.isEmpty ? "Your Training" : "Hi, \(firstName)")
-                    .font(.title2.bold())
+                    .font(.screenTitle)
                 Text(selectedDate, format: .dateTime.weekday(.wide).month(.wide).day())
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -93,7 +93,7 @@ struct DashboardView: View {
             )
             .frame(maxWidth: .infinity)
             .padding(.vertical)
-            .background(Color.cardBackground, in: .rect(cornerRadius: 20))
+            .cardSurface()
         } else {
             ForEach(selectedDayWorkouts) { workout in
                 NavigationLink(value: workout) {
@@ -121,11 +121,7 @@ struct WorkoutCard: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Session \(workout.sessionNumber)")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tint)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(.tint.opacity(0.15), in: .capsule)
+                    .capsLabel(Theme.blue)
                 if let focus = workout.week?.focus, !focus.isEmpty {
                     FocusBadge(text: focus)
                 }
@@ -142,7 +138,7 @@ struct WorkoutCard: View {
             }
 
             Text(workout.title)
-                .font(.title2.bold())
+                .font(.screenTitle)
 
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(workout.orderedUnits) { unit in
@@ -178,7 +174,7 @@ struct WorkoutCard: View {
                 }
                 Spacer()
                 Label(action, systemImage: isDone ? "checkmark" : "play.fill")
-                .font(.headline)
+                .font(.cardTitle)
                 .foregroundStyle(.white)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 10)
@@ -186,8 +182,8 @@ struct WorkoutCard: View {
             }
         }
         .padding()
-        .background(Color.cardBackground, in: .rect(cornerRadius: 20))
-        .contentShape(.rect(cornerRadius: 20))
+        .cardSurface()
+        .contentShape(.rect(cornerRadius: Theme.cardRadius))
     }
 }
 
@@ -199,7 +195,7 @@ struct WeekCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(week.teamName)
-                    .font(.headline)
+                    .font(.cardTitle)
                 Spacer()
                 if !week.focus.isEmpty {
                     FocusBadge(text: week.focus)
@@ -218,13 +214,15 @@ struct WeekCard: View {
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.cardBackground, in: .rect(cornerRadius: 20))
+        .cardSurface()
     }
 }
 
 extension Color {
-    static let screenBackground = Color(.systemGroupedBackground)
-    static let cardBackground = Color(.secondarySystemGroupedBackground)
+    /// The screen behind cards. See `Theme.screen`.
+    static let screenBackground = Theme.screen
+    /// Cards. See `Theme.card`.
+    static let cardBackground = Theme.card
 }
 
 #Preview {

@@ -34,13 +34,13 @@ struct TrackBoardLiveActivity: Widget {
             } compactTrailing: {
                 if let lane = lanes.first {
                     LaneClock(lane: lane)
-                        .font(.caption.weight(.bold))
+                        .font(.clock(13))
                         .frame(maxWidth: 48)
                 }
             } minimal: {
                 if let lane = lanes.first {
                     LaneClock(lane: lane)
-                        .font(.caption2.weight(.bold))
+                        .font(.clock(11))
                 }
             }
         }
@@ -70,14 +70,10 @@ private struct LaneRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            RoundedRectangle(cornerRadius: 6)
+            // The lane color as a stripe, matching the cards in the app.
+            Capsule()
                 .fill(LaneColor.color(lane.colorIndex))
-                .frame(width: 24, height: 24)
-                .overlay {
-                    Text("\(lane.colorIndex + 1)")
-                        .font(.caption.weight(.heavy))
-                        .foregroundStyle(.white)
-                }
+                .frame(width: 4, height: 30)
             VStack(alignment: .leading, spacing: 0) {
                 Text(lane.name)
                     .font(.subheadline.weight(.semibold))
@@ -90,7 +86,7 @@ private struct LaneRow: View {
             .foregroundStyle(.white)
             Spacer(minLength: 8)
             LaneClock(lane: lane)
-                .font(.title2.weight(.bold))
+                .font(.clock(26))
         }
     }
 }

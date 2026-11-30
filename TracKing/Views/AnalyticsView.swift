@@ -252,9 +252,9 @@ private struct ProgressChart: View {
                         .symbolSize(isBest(point) ? 110 : 50)
                         .annotation(position: .bottom, spacing: 4) {
                             if isBest(point) {
-                                Text("Best")
+                                Label("Best", systemImage: "crown.fill")
                                     .font(.caption2.weight(.bold))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Theme.goldText)
                             }
                         }
                         .accessibilityLabel(point.day.formatted(.dateTime.month(.abbreviated).day()))
