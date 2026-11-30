@@ -11,10 +11,14 @@ struct LibraryView: View {
 
     @State private var sheet: LibrarySheet?
     @State private var isConfirmingDelete = false
+    /// Edit mode: pick several items, then delete them together.
+    @State private var editMode = EditMode.inactive
+    @State private var selection = Set<PersistentIdentifier>()
+    @State private var isConfirmingDeleteSelected = false
 
     var body: some View {
         NavigationStack {
-            List {
+            List(selection: $selection) {
                 Section {
                     ForEach(weeks) { week in
                         Button {
@@ -27,6 +31,7 @@ struct LibraryView: View {
                             )
                         }
                         .tint(.primary)
+                        .tag(week.persistentModelID)
                     }
                     .onDelete { offsets in offsets.forEach { modelContext.delete(weeks[$0]) } }
                 } header: {
@@ -49,6 +54,7 @@ struct LibraryView: View {
                             )
                         }
                         .tint(.primary)
+                        .tag(workout.persistentModelID)
                     }
                     .onDelete { offsets in offsets.forEach { modelContext.delete(workouts[$0]) } }
                 } header: {
@@ -82,6 +88,7 @@ struct LibraryView: View {
                                 )
                             }
                             .tint(.primary)
+                            .tag(routine.persistentModelID)
                             .contextMenu {
                                 Picker(selection: kindBinding(for: routine)) {
                                     ForEach(UnitKind.routineKinds, id: \.self) { kind in
@@ -100,7 +107,24 @@ struct LibraryView: View {
                 }
             }
             .navigationTitle("Library")
+            .environment(\.editMode, $editMode)
+            .onChange(of: editMode.isEditing) { if !editMode.isEditing { selection = [] } }
             .toolbar {
+                if itemCount > 0 {
+                    ToolbarItem(placement: .topBarLeading) {
+                        EditButton()
+                    }
+                }
+                if editMode.isEditing {
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        Button(selection.count == itemCount ? "Deselect All" : "Select All") {
+                            selection = selection.count == itemCount ? [] : allIDs
+                        }
+                        Spacer()
+                        Button("Delete \(selection.count)", role: .destructive) { isConfirmingDeleteSelected = true }
+                            .disabled(selection.isEmpty)
+                    }
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Menu("Add", systemImage: "plus") {
                         Button("New Week Plan", systemImage: "calendar") { sheet = .newWeek }
@@ -114,6 +138,16 @@ struct LibraryView: View {
                         }
                     }
                 }
+            }
+            .confirmationDialog(
+                selection.count == 1 ? "Delete 1 item?" : "Delete \(selection.count) items?",
+                isPresented: $isConfirmingDeleteSelected,
+                titleVisibility: .visible
+            ) {
+                Button("Delete \(selection.count)", role: .destructive, action: deleteSelected)
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This removes them for every coach on your team and can't be undone. Sessions already on the calendar stay.")
             }
             .confirmationDialog("Delete from the Library?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
                 if !routines.isEmpty {
@@ -151,6 +185,20 @@ extension LibraryView {
         let byKind = Dictionary(grouping: routines, by: \.kind)
         let order = UnitKind.routineKinds + UnitKind.allCases.filter { !UnitKind.routineKinds.contains($0) }
         return order.compactMap { kind in byKind[kind].map { (kind, $0) } }
+    }
+
+    /// Every item's ID, for Select All.
+    fileprivate var allIDs: Set<PersistentIdentifier> {
+        Set(weeks.map(\.persistentModelID) + workouts.map(\.persistentModelID) + routines.map(\.persistentModelID))
+    }
+
+    /// Deletes the items picked in edit mode, then leaves edit mode.
+    fileprivate func deleteSelected() {
+        weeks.filter { selection.contains($0.persistentModelID) }.forEach(modelContext.delete)
+        workouts.filter { selection.contains($0.persistentModelID) }.forEach(modelContext.delete)
+        routines.filter { selection.contains($0.persistentModelID) }.forEach(modelContext.delete)
+        selection = []
+        editMode = .inactive
     }
 
     /// Everything saved in the Library: week plans, workouts, and routines.
