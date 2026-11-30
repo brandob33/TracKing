@@ -10,6 +10,7 @@ struct LibraryView: View {
     @Query(sort: \RoutineSeries.name) private var routines: [RoutineSeries]
 
     @State private var sheet: LibrarySheet?
+    @State private var isConfirmingDelete = false
 
     var body: some View {
         NavigationStack {
@@ -107,8 +108,27 @@ struct LibraryView: View {
                         Button("New Routine", systemImage: "flame") { sheet = .newRoutine }
                         Divider()
                         Button("Import from PDF", systemImage: "doc.viewfinder") { sheet = .importPDF }
+                        if itemCount > 0 {
+                            Divider()
+                            Button("Delete Library…", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
+                        }
                     }
                 }
+            }
+            .confirmationDialog("Delete from the Library?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
+                if !routines.isEmpty {
+                    Button("Delete All Routines (\(routines.count))", role: .destructive) {
+                        routines.forEach(modelContext.delete)
+                    }
+                }
+                Button("Delete Everything (\(itemCount))", role: .destructive) {
+                    weeks.forEach(modelContext.delete)
+                    workouts.forEach(modelContext.delete)
+                    routines.forEach(modelContext.delete)
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This removes them for every coach on your team and can't be undone. Sessions already on the calendar stay.")
             }
             .sheet(item: $sheet) { sheet in
                 switch sheet {
@@ -132,6 +152,9 @@ extension LibraryView {
         let order = UnitKind.routineKinds + UnitKind.allCases.filter { !UnitKind.routineKinds.contains($0) }
         return order.compactMap { kind in byKind[kind].map { (kind, $0) } }
     }
+
+    /// Everything saved in the Library: week plans, workouts, and routines.
+    fileprivate var itemCount: Int { weeks.count + workouts.count + routines.count }
 
     /// Changes a routine's kind from its long-press menu, which moves it to that section.
     fileprivate func kindBinding(for routine: RoutineSeries) -> Binding<UnitKind> {
