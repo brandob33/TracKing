@@ -174,6 +174,8 @@ enum PlanImporter {
         case geminiOutOfCredits
         /// Too many requests for the plan's limits; it works again after a short wait.
         case geminiBusy
+        /// The Vertex AI API isn't turned on for the Firebase project yet.
+        case geminiNotEnabled
 
         var errorDescription: String? {
             switch self {
@@ -183,12 +185,16 @@ enum PlanImporter {
             case .geminiFailed: "Couldn't read it online. Check your connection and try again."
             case .geminiOutOfCredits: "Online reading is paused: the Gemini account's billing needs attention. Check billing for the Firebase project, then try again."
             case .geminiBusy: "Online reading is busy right now. Wait a minute and try again."
+            case .geminiNotEnabled: "Online reading isn't turned on for this app's Firebase project yet. Enable the Vertex AI API (Firebase console > AI Logic), wait a few minutes, then try again."
             }
         }
 
         /// Sorts Gemini's error by what the coach (or the app's owner) can do about it.
         static func fromGemini(_ error: any Error) -> ImportError {
             let text = String(describing: error).lowercased()
+            if text.contains("has not been used in project") || text.contains("it is disabled") || text.contains("service_disabled") {
+                return .geminiNotEnabled
+            }
             if text.contains("credits are depleted") || text.contains("billing") {
                 return .geminiOutOfCredits
             }
