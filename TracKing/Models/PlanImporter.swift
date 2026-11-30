@@ -469,19 +469,40 @@ enum PlanImporter {
     private static func routinesTask(range: Range<Int>, of total: Int) -> String {
         let pages = total > range.count ? " These are pages \(range.lowerBound + 1)-\(range.upperBound) of \(total)." : ""
         return """
-            This is a booklet of named routines: warm-ups, cool-downs, drill series, mobility circuits.\(pages) \
-            List every routine on these pages, with its name as the coach wrote it, its kind, and its drills \
-            in order. Keep reps, distances, and cues with each drill. Skip pages that aren't routines, and \
-            skip a routine whose name isn't on these pages.
+            This is a booklet of named routines (warm-ups, cool-downs, drill series, mobility circuits), \
+            often laid out as cards, with a card title and a column for each routine.\(pages)
+            List every routine column on these pages. Don't skip any, even short ones.
+            Names must be unique across the whole booklet, because many cards reuse "Series A", "Series B". \
+            Name each routine with the card's short name plus the column's name, using the coach's own \
+            abbreviation when the card title gives one in parentheses: a "SERIES A" column on the card \
+            "JOG MOBILITY CIRCUIT (JOG MOB)" is "Jog Mob A"; on "DYNAMIC FLEXIBILITY" it's "Dyn Flex A"; on \
+            "FENCE DRILLS" it's "Fence Drill A"; on "SPRINT DRILLS (SPR. DRILLS)" it's "Spr Drill A"; on \
+            "HURDLE MOBILITY (HM)" it's "HM A"; on a warm-up combo card it's "WU Series A". A column with its \
+            own full name, like "Short Warmup" or "Lunge Complex", keeps that name.
+            Some routines are made of other routines: each line names another one, e.g. "Jog Mob A", \
+            "Dyn Flex A x10", "Fence Drill B x10", "Spr Drill A". These are the main warm-ups; list them like \
+            any other routine, with each line as a drill, written with the same short names, and keep counts \
+            like x10 or x20m at the end of the line.
+            Keep reps, distances, and cues with each drill. Skip pages that aren't routines, and skip a \
+            routine whose name isn't on these pages. A warm-up made of other routines is kind warmUp; \
+            jog mobility, dynamic flexibility, and fence drills are mobility or drills.
             """
     }
 
-    /// One of each routine, in booklet order. A routine read in two batches keeps the longer read.
+    /// One of each routine, in booklet order. A routine read in two batches (the same name and
+    /// some of the same drills) keeps the fuller read. Two different routines that came back
+    /// with the same name are both kept, the second as "Name (2)", for the coach to rename.
     static func merge(_ routines: [ImportedRoutine]) -> [ImportedRoutine] {
         var order: [String] = []
         var best: [String: ImportedRoutine] = [:]
-        for routine in routines where !routine.name.trimmingCharacters(in: .whitespaces).isEmpty {
-            let key = routine.name.lowercased().trimmingCharacters(in: .whitespaces)
+        for var routine in routines where !routine.name.trimmingCharacters(in: .whitespaces).isEmpty {
+            var key = routine.name.lowercased().trimmingCharacters(in: .whitespaces)
+            var copy = 2
+            while let existing = best[key], !sharesDrills(existing, routine) {
+                routine.name = "\(routine.name.trimmingCharacters(in: .whitespaces)) (\(copy))"
+                key = routine.name.lowercased()
+                copy += 1
+            }
             if let existing = best[key] {
                 // Keep the name as first written, with the fuller list of drills.
                 if routine.drills.count > existing.drills.count {
@@ -493,6 +514,12 @@ enum PlanImporter {
             }
         }
         return order.compactMap { best[$0] }
+    }
+
+    /// Whether two reads look like the same routine: at least one drill in common.
+    private static func sharesDrills(_ a: ImportedRoutine, _ b: ImportedRoutine) -> Bool {
+        let drills = Set(a.drills.map { $0.lowercased().trimmingCharacters(in: .whitespaces) })
+        return b.drills.contains { drills.contains($0.lowercased().trimmingCharacters(in: .whitespaces)) }
     }
 
     // MARK: On this iPhone
