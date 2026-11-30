@@ -35,7 +35,7 @@ struct AccountSetupView: View {
                 VStack(spacing: 8) {
                     LogoMark(size: 72)
                     Text("Set Up Your Account")
-                        .font(.system(size: 28, weight: .heavy, design: .rounded))
+                        .font(.system(size: 28, weight: .bold))
                     Text("This can't be changed later, so pick the one that fits.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -70,7 +70,7 @@ struct AccountSetupView: View {
                     Group {
                         if isWorking { ProgressView() } else { Text("Continue") }
                     }
-                    .font(.headline)
+                    .font(.cardTitle)
                     .frame(maxWidth: .infinity, minHeight: 32)
                 }
                 .buttonStyle(.borderedProminent)
@@ -152,7 +152,7 @@ struct TeamSetupView: View {
                         .font(.system(size: 44))
                         .foregroundStyle(Theme.blue)
                     Text(title)
-                        .font(.system(size: 28, weight: .heavy, design: .rounded))
+                        .font(.system(size: 28, weight: .bold))
                     Text(subtitle)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -189,7 +189,7 @@ struct TeamSetupView: View {
                     Group {
                         if isWorking { ProgressView() } else { Text(isCreating ? "Create Team" : "Join Team") }
                     }
-                    .font(.headline)
+                    .font(.cardTitle)
                     .frame(maxWidth: .infinity, minHeight: 32)
                 }
                 .buttonStyle(.borderedProminent)
@@ -276,7 +276,7 @@ private struct RoleChoice: View {
                     .background(isSelected ? AnyShapeStyle(Theme.blue) : AnyShapeStyle(Theme.blue.opacity(0.12)), in: .rect(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.headline)
+                        .font(.cardTitle)
                     Text(detail)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -288,7 +288,7 @@ private struct RoleChoice: View {
                     .foregroundStyle(isSelected ? AnyShapeStyle(Theme.blue) : AnyShapeStyle(.tertiary))
             }
             .padding(14)
-            .background(.background, in: .rect(cornerRadius: 16))
+            .cardSurface()
             .overlay {
                 RoundedRectangle(cornerRadius: 16)
                     .strokeBorder(isSelected ? Theme.blue : .clear, lineWidth: 2)

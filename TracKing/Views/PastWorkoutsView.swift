@@ -110,7 +110,7 @@ private struct PastWorkoutRow: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(workout.title)
-                    .font(.headline)
+                    .font(.cardTitle)
                 if totalReps == 0 {
                     Text("No timed reps")
                         .font(.subheadline)
@@ -150,7 +150,7 @@ struct PastWorkoutDetailView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.tint)
                     Text(workout.title)
-                        .font(.title2.bold())
+                        .font(.screenTitle)
                 }
                 .padding(.vertical, 4)
 

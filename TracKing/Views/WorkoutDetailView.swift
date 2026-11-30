@@ -135,7 +135,7 @@ private struct WorkoutHeader: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.tint)
             Text(workout.title)
-                .font(.title2.bold())
+                .font(.screenTitle)
 
             HStack(spacing: 16) {
                 if let startTime {
@@ -239,7 +239,7 @@ struct UnitInfoSection: View {
             HStack(alignment: .firstTextBaseline) {
                 Label {
                     Text("\(number). \(unit.title)")
-                        .font(.headline)
+                        .font(.cardTitle)
                 } icon: {
                     Image(systemName: unit.kind.systemImage)
                         .foregroundStyle(.tint)

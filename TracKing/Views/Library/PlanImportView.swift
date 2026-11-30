@@ -113,7 +113,7 @@ struct PlanImportView: View {
                                 ProgressView()
                             } else {
                                 Label("Read Document", systemImage: "sparkles")
-                                    .font(.headline)
+                                    .font(.cardTitle)
                             }
                             Spacer()
                         }

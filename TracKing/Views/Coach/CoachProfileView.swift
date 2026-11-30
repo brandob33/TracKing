@@ -22,7 +22,7 @@ struct CoachProfileView: View {
                 Section {
                     HStack(spacing: 16) {
                         Text(initials)
-                            .font(.title2.bold())
+                            .font(.screenTitle)
                             .foregroundStyle(.white)
                             .frame(width: 64, height: 64)
                             .background(Theme.blue, in: .circle)
@@ -101,6 +101,8 @@ struct CoachProfileView: View {
                 } footer: {
                     Text("Rest beeps play with 10 seconds left and when rest is over. Volume buttons are a test feature: they hold the phone's volume while the Workout tab is open.")
                 }
+
+                AppearanceSection()
 
                 if AthletePreview.isAvailable {
                     Section {

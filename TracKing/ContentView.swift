@@ -31,6 +31,8 @@ struct ContentView: View {
     @State private var auth = AuthModel()
     /// Every group's clock and rest, kept here so timing carries on across tabs.
     @State private var board = TrackBoardModel()
+    /// Light or dark, from Profile. Always used, whatever the phone is set to.
+    @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .light
     @State private var chats = ChatStore()
     @State private var isShowingSplash = true
     @AppStorage(AthletePreview.key) private var isPreviewingAsAthlete = false
@@ -86,6 +88,7 @@ struct ContentView: View {
         }
         .animation(.easeOut(duration: 0.25), value: auth.state)
         .tint(Theme.blue)
+        .preferredColorScheme(appearance.colorScheme)
         .environment(auth)
         .environment(board)
         .environment(chats)
@@ -158,7 +161,7 @@ struct ContentView: View {
                 }
             }
             if access.can(.timing) || access.can(.results) {
-                Tab("Results", systemImage: "tablecells") {
+                Tab("Results", systemImage: "list.number") {
                     CoachResultsView()
                 }
             }
@@ -181,7 +184,7 @@ struct ContentView: View {
                     CoachView()
                 }
             }
-            Tab("Profile", systemImage: "person.crop.circle") {
+            Tab("Profile", systemImage: "person.crop.circle.fill") {
                 CoachProfileView()
             }
         }
@@ -218,7 +221,7 @@ struct ContentView: View {
                 ChatListView()
             }
             .badge(chats.unreadCount)
-            Tab("Profile", systemImage: "person.crop.circle") {
+            Tab("Profile", systemImage: "person.crop.circle.fill") {
                 if let deviceAthlete {
                     ProfileView(athlete: deviceAthlete)
                 }
@@ -239,7 +242,7 @@ private struct SplashView: View {
         LogoMark(size: 128)
             .overlay(alignment: .bottom) {
                 Text("TracKing")
-                    .font(.system(size: 34, weight: .heavy, design: .rounded))
+                    .font(.action(34))
                     .foregroundStyle(Theme.blue)
                     .fixedSize()
                     .offset(y: 56)

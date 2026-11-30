@@ -34,6 +34,105 @@ nonisolated enum Theme {
     static let restOnDark = Color(hex: 0xF78D2D)
     /// The outline and progress bar when rest is over and a group is due on the line.
     static let call = Color(light: 0xE0A300, dark: 0xFFD200)
+
+    // MARK: Surfaces
+
+    /// The screen behind the cards: a cool light grey, or near-black with a hint of navy.
+    static let screen = Color(light: 0xF3F5F8, dark: 0x0B0F17)
+    /// Cards and grouped rows: white, or a dark navy-tinted grey.
+    static let card = Color(light: 0xFFFFFF, dark: 0x151B26)
+    /// The thin line around cards and between rows.
+    static let hairline = Color(light: 0xE3E7EE, dark: 0x252E3D)
+    /// Quiet button and chip fills.
+    static let quietFill = Color(light: 0xEEF1F5, dark: 0x1F2733)
+
+    // MARK: Shape and spacing
+
+    /// Corner radius for cards.
+    static let cardRadius: CGFloat = 16
+    /// Corner radius for buttons, including the big GO and Finish.
+    static let buttonRadius: CGFloat = 12
+    /// The spacing grid. Use multiples of this for padding and gaps.
+    static let grid: CGFloat = 8
+    /// The width of the lane color stripe on a card's left edge.
+    static let stripeWidth: CGFloat = 4
+}
+
+// MARK: - Type
+
+/// The app's type scale. Use these instead of one-off font sizes so every screen matches.
+/// They're built on the system text styles, so they still grow with the phone's text size.
+nonisolated extension Font {
+    /// Big clock and countdown numbers: heavy, slightly narrow, every digit the same width.
+    static func clock(_ size: CGFloat) -> Font {
+        .system(size: size, weight: .heavy).width(.condensed).monospacedDigit()
+    }
+
+    /// A screen's own heading, like a greeting or a workout's name.
+    static let screenTitle = Font.title2.weight(.bold)
+    /// A card's or a group's name.
+    static let cardTitle = Font.headline
+    /// A number that matters but isn't the main clock: a split, a result, a stat.
+    static let metric = Font.title3.weight(.bold).width(.condensed).monospacedDigit()
+    /// Regular text.
+    static let bodyText = Font.subheadline
+    /// Small uppercase labels like "REP 3 OF 6 · 150M". Use with `.capsLabel()`.
+    static let label = Font.caption.weight(.bold)
+    /// Big button titles like GO and Finish.
+    static func action(_ size: CGFloat) -> Font {
+        .system(size: size, weight: .heavy).width(.condensed)
+    }
+}
+
+extension View {
+    /// The small uppercase label style: bold, tracked, secondary unless a color is given.
+    func capsLabel(_ color: Color? = nil) -> some View {
+        font(.label)
+            .textCase(.uppercase)
+            .tracking(0.6)
+            .foregroundStyle(color.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary))
+    }
+
+    /// A card: padding, the card color, rounded corners, and a hairline edge. No shadow.
+    func cardStyle(padding: CGFloat = 14) -> some View {
+        self.padding(padding).cardSurface()
+    }
+
+    /// The card color, rounded corners, and a hairline edge, without adding padding.
+    func cardSurface(radius: CGFloat = Theme.cardRadius) -> some View {
+        background(Theme.card, in: .rect(cornerRadius: radius))
+            .overlay {
+                RoundedRectangle(cornerRadius: radius).strokeBorder(Theme.hairline, lineWidth: 1)
+            }
+    }
+}
+
+/// A filled, low-key button for secondary actions like Pause, +30s, and Skip, so the big GO and
+/// Finish stay the only loud things on screen.
+struct QuietButtonStyle: ButtonStyle {
+    var tint: Color? = nil
+
+    func makeBody(configuration: Configuration) -> some View {
+        QuietButtonBody(configuration: configuration, tint: tint)
+    }
+
+    private struct QuietButtonBody: View {
+        let configuration: ButtonStyleConfiguration
+        let tint: Color?
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            configuration.label
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.primary))
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .padding(.horizontal, 10)
+                .background((tint?.opacity(0.14) ?? Theme.quietFill), in: .rect(cornerRadius: Theme.buttonRadius))
+                .opacity(isEnabled ? (configuration.isPressed ? 0.6 : 1) : 0.4)
+                .scaleEffect(configuration.isPressed ? 0.97 : 1)
+                .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+        }
+    }
 }
 
 nonisolated extension Color {

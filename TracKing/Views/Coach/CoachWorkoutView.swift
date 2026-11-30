@@ -207,7 +207,7 @@ struct DayHeader: View {
                 LogoMark(size: 30)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(workout?.title ?? "No Session")
-                        .font(.headline)
+                        .font(.cardTitle)
                         .lineLimit(1)
                     HStack(spacing: 6) {
                         Text(calendar.isDateInToday(date) ? "Today" : date.formatted(.dateTime.weekday(.wide)))
@@ -317,7 +317,7 @@ struct CoachGroupSessionView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.tint)
                     Text(workout.title)
-                        .font(.title2.bold())
+                        .font(.screenTitle)
                     HStack(spacing: 16) {
                         if let startTime = session.startTime {
                             Label {

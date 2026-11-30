@@ -39,10 +39,10 @@ struct NameTimesSheet: View {
                     if let rest = board.lane(sessionID).rest {
                         HStack {
                             Label("Rest", systemImage: "timer")
-                                .font(.headline)
+                                .font(.cardTitle)
                             Spacer()
                             Text(timerInterval: rest.startDate...rest.endDate, countsDown: true)
-                                .font(.title2.bold())
+                                .font(.screenTitle)
                                 .monospacedDigit()
                         }
                         .padding()
@@ -165,7 +165,7 @@ private struct NamedTimeRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Text("\(place)")
-                .font(.headline)
+                .font(.cardTitle)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
                 .frame(width: 28)
@@ -201,7 +201,7 @@ private struct NamedTimeRow: View {
             }
         }
         .padding()
-        .background(.background, in: .rect(cornerRadius: 16))
+        .cardSurface()
         .overlay {
             if isNext {
                 RoundedRectangle(cornerRadius: 16).strokeBorder(.tint, lineWidth: 2)

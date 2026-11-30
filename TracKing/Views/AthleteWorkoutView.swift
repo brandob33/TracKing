@@ -61,7 +61,7 @@ private struct SelfTimingView: View {
             VStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(session.workout.title)
-                        .font(.title2.bold())
+                        .font(.screenTitle)
                     Text(session.workout.date, format: .dateTime.weekday(.wide).month(.wide).day())
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -96,8 +96,6 @@ private struct SelfTimingView: View {
             board.setFocused(session.id)
         }
         .onDisappear { board.timingScreenDisappeared() }
-        .sensoryFeedback(.success, trigger: board.restEndedCount)
-        .sensoryFeedback(.impact(weight: .heavy), trigger: board.splitCount)
     }
 }
 
@@ -117,7 +115,7 @@ private struct YourReps: View {
 
         VStack(alignment: .leading, spacing: 8) {
             Text("Your Reps")
-                .font(.headline)
+                .font(.cardTitle)
 
             VStack(spacing: 0) {
                 ForEach(Array(session.repSequence.enumerated()), id: \.offset) { index, rep in
@@ -173,7 +171,7 @@ private struct YourReps: View {
                     }
                 }
             }
-            .background(.background, in: .rect(cornerRadius: 16))
+            .cardSurface()
 
             Text("Tap a rep to run it next. To fix a time, switch to Plan.")
                 .font(.footnote)
@@ -194,7 +192,7 @@ private struct YourReps: View {
 /// Marks a time as the athlete's fastest at that distance.
 struct BestBadge: View {
     var body: some View {
-        Label("Best", systemImage: "star.fill")
+        Label("Best", systemImage: "crown.fill")
             .font(.caption2.weight(.bold))
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
