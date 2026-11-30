@@ -170,6 +170,10 @@ enum PlanImporter {
         case modelUnavailable(String)
         case geminiUnavailable
         case geminiFailed
+        /// The Gemini account's prepaid credits ran out, so Google turns every request down.
+        case geminiOutOfCredits
+        /// Too many requests for the plan's limits; it works again after a short wait.
+        case geminiBusy
 
         var errorDescription: String? {
             switch self {
@@ -177,12 +181,30 @@ enum PlanImporter {
             case .modelUnavailable(let reason): reason
             case .geminiUnavailable: "Online reading isn't set up."
             case .geminiFailed: "Couldn't read it online. Check your connection and try again."
+            case .geminiOutOfCredits: "Online reading is paused: the Gemini account is out of credits. Add credits in Google AI Studio (Billing), then try again."
+            case .geminiBusy: "Online reading is busy right now. Wait a minute and try again."
             }
+        }
+
+        /// Sorts Gemini's error by what the coach (or the app's owner) can do about it.
+        static func fromGemini(_ error: any Error) -> ImportError {
+            let text = String(describing: error).lowercased()
+            if text.contains("credits are depleted") || text.contains("billing") {
+                return .geminiOutOfCredits
+            }
+            if text.contains("resource_exhausted") || text.contains("quota") || text.contains("rate limit") || text.contains("429") {
+                return .geminiBusy
+            }
+            return .geminiFailed
         }
     }
 
     /// Why the on-device model can't be used, or `nil` if it's ready.
     static var unavailableReason: String? {
+        #if targetEnvironment(simulator)
+        // The model reports ready in the Simulator, but every request fails there.
+        return "Apple Intelligence doesn't run in the Simulator. Use a real iPhone to read without Gemini."
+        #else
         switch SystemLanguageModel.default.availability {
         case .available:
             return nil
@@ -195,6 +217,7 @@ enum PlanImporter {
         case .unavailable:
             return "Apple Intelligence isn't available right now."
         }
+        #endif
     }
 
     /// The document's text and a picture of each page.
@@ -331,7 +354,7 @@ enum PlanImporter {
             }.content
         } catch {
             print("Gemini import failed: \(error)")
-            throw ImportError.geminiFailed
+            throw ImportError.fromGemini(error)
         }
     }
 

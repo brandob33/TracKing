@@ -228,7 +228,8 @@ struct PlanImportView: View {
         defer { isReading = false }
 
         // Gemini first: it handles any coach's layout.
-        if let (read, questions) = await readWithGemini(document) {
+        var geminiError: (any Error)?
+        if let (read, questions) = await readWithGemini(document, error: &geminiError) {
             if questions.isEmpty {
                 result = read
             } else {
@@ -254,13 +255,15 @@ struct PlanImportView: View {
                 result = .routines(found.routines.filter { !$0.name.isEmpty })
             }
         } catch {
-            message = "Couldn't reach Gemini to read it online. On this iPhone: \(error.localizedDescription)"
+            // Say why Gemini failed first: that's usually the thing to fix.
+            let online = geminiError?.localizedDescription ?? "Couldn't read it online."
+            message = "\(online)\n\nReading on this iPhone didn't work either: \(error.localizedDescription)"
         }
     }
 
     /// Reads the document with Gemini, with anything it needs the coach to decide. Returns `nil`
     /// if it couldn't, so the caller can fall back.
-    private func readWithGemini(_ document: PlanImporter.Document) async -> (ImportResult, ImportReview)? {
+    private func readWithGemini(_ document: PlanImporter.Document, error failure: inout (any Error)?) async -> (ImportResult, ImportReview)? {
         let routineNames = routines.map(\.name).sorted()
         let context = PlanImporter.teamContext(groups: groups, routineNames: routineNames, guide: guide?.text ?? "", note: note)
         do {
@@ -294,6 +297,7 @@ struct PlanImportView: View {
                 return (.routines(found.routines.filter { !$0.name.isEmpty }), ImportReview())
             }
         } catch {
+            failure = error
             return nil
         }
     }
