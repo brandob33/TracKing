@@ -15,11 +15,17 @@ Import from PDF sends the coach's PDF (page images and text) to Google's Gemini 
 ## Account, data, and rules
 
 - [x] **Firestore rules deployed** (2026-11-29, with chat). Redeploy after any change to `firestore.rules`: `firebase deploy --only firestore:rules`.
-- [x] **Rules tests** pass (40/40). Rerun after rule changes: `cd firestore-tests && PATH=/opt/homebrew/opt/openjdk/bin:$PATH npm test`.
+- [x] **Rules tests** pass (41/41). Rerun after rule changes: `cd firestore-tests && PATH=/opt/homebrew/opt/openjdk/bin:$PATH npm test`.
 - [ ] **Test team sync on two phones** (demo mode off): a session the coach adds shows up for the athlete; times the coach logs show in the athlete's History; times the athlete logs show in the coach's Results; it all catches up after airplane mode. Known limit: one coach phone per team; if two phones edit the same session, the last save wins.
 - [ ] **Test Delete Account** with throwaway Apple, Google, and email accounts, as both a coach and an athlete.
 - [ ] **Privacy policy:** fill in `docs/PRIVACY_POLICY.md`, host it, and add the URL in App Store Connect. App Privacy answers should match `TracKing/PrivacyInfo.xcprivacy`: name, email, user ID, fitness (workout times), other user content (imported PDFs); all linked to the account, used for app functionality, no tracking.
 - [ ] **Age:** if athletes under 13 will use TracKing (e.g. middle school), COPPA requires parental consent. Otherwise, set the App Store age rating and say 13+ in the policy.
+
+## Import
+
+- [ ] **Deploy the rules for the reading guide** (`importGuide`). Until then, the guide can't be saved or read on real phones with a team.
+- [ ] **Try real sheets:** a warm-up booklet first, then two or three weekly plans in different formats. Check that warm-ups link to the booklet, notes land in the right section, and odd items come back as questions. Tune the instructions in `PlanImporter.geminiInstructions` from what goes wrong.
+- [ ] **The on-device fallback** (no internet) doesn't use the reading guide or ask questions yet; it fits only a short prompt.
 
 ## Coaches and joining
 

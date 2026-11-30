@@ -232,6 +232,12 @@ service cloud.firestore {
         }
       }
 
+      // The coaches' reading guide for imports: how their sheets are laid out, for the AI.
+      match /importGuide/{doc} {
+        allow read: if isCoach(team);
+        allow write: if can(team, 'plan');
+      }
+
       // Saved workouts and weeks in the coach's Library. Athletes see only what's scheduled.
       match /templates/{template} {
         allow read: if isCoach(team);

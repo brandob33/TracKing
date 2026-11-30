@@ -326,6 +326,15 @@ describe('coaches', () => {
   });
 });
 
+describe('import guide', () => {
+  test('coaches read it, plan coaches write it, athletes neither', async () => {
+    await assertSucceeds(setDoc(doc(as('coach'), `teams/${TEAM}/importGuide/main`), { text: 'B = bands' }));
+    await assertSucceeds(getDoc(doc(as('asst'), `teams/${TEAM}/importGuide/main`)));
+    await assertFails(setDoc(doc(as('asst'), `teams/${TEAM}/importGuide/main`), { text: 'Mine' }));
+    await assertFails(getDoc(doc(as('athlete'), `teams/${TEAM}/importGuide/main`)));
+  });
+});
+
 describe('athlete approval and code expiry', () => {
   const join = (status) => setDoc(doc(as('newbie'), `teams/${TEAM}/members/newbie`), {
     name: 'New', role: 'athlete', eventGroupID: '', genderGroupID: '', joinCode: CODE, ...(status ? { status } : {}),

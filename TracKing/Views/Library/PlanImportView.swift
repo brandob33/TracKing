@@ -3,13 +3,22 @@ import SwiftData
 import UniformTypeIdentifiers
 
 /// Imports a coach's PDF into the Library: pick what's in it, choose the file, and Gemini fills
-/// in the plan (or Apple Intelligence on this iPhone, if Gemini can't be reached). The result
-/// opens in the normal editor so the coach can fix anything before saving.
+/// in the plan (or Apple Intelligence on this iPhone, if Gemini can't be reached). Gemini reads
+/// the coach's reading guide first. Anything it couldn't place comes back as a question, then the
+/// result opens in the normal editor so the coach can fix anything before saving.
 struct PlanImportView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Environment(AuthModel.self) private var auth
     @Query(sort: \EventGroup.order) private var groups: [EventGroup]
     @Query private var routines: [RoutineSeries]
+
+    @State private var guide: ImportGuide?
+    /// Anything the coach wants the AI to know about this one document.
+    @State private var note = ""
+    /// Questions to answer before the plan opens in the editor.
+    @State private var review = ImportReview()
+    @State private var pending: ImportResult?
 
     @State private var kind = Kind.week
     @State private var document: PlanImporter.Document?
@@ -41,7 +50,27 @@ struct PlanImportView: View {
         case routines([ImportedRoutine])
     }
 
+    /// Warm-up booklets can be long; plans are a page or two.
+    private var maxPages: Int { kind == .routines ? 40 : 5 }
+
     var body: some View {
+        if pending != nil {
+            ImportQuestionsView(
+                review: $review,
+                routineNames: routines.map(\.name).sorted(),
+                onContinue: finishReview,
+                onCancel: {
+                    pending = nil
+                    review = ImportReview()
+                }
+            )
+        } else {
+            resultOrForm
+        }
+    }
+
+    @ViewBuilder
+    private var resultOrForm: some View {
         switch result {
         case .week(let week):
             // Review and fix in the normal editor; Save puts it in the Library.
@@ -80,6 +109,26 @@ struct PlanImportView: View {
                             .frame(maxHeight: 220)
                             .clipShape(.rect(cornerRadius: 8))
                     }
+                }
+
+                Section {
+                    if let guide {
+                        NavigationLink {
+                            ImportGuideEditor(guide: guide)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Reading Guide")
+                                Text(guide.text.isEmpty ? "Tell the AI how your sheets work" : guide.text)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
+                            }
+                        }
+                    }
+                    TextField("Note for this document (optional)", text: $note, axis: .vertical)
+                        .lineLimit(1...4)
+                } footer: {
+                    Text("For example: \"Meet week, Thursday is travel\" or \"Pages 1-3 are warm-ups.\"")
                 }
 
                 if !dayProgress.isEmpty {
@@ -131,11 +180,25 @@ struct PlanImportView: View {
                         .disabled(isReading)
                 }
             }
+            .onAppear {
+                if guide == nil {
+                    let guide = ImportGuide(teamID: auth.account?.teamID)
+                    self.guide = guide
+                    Task { await guide.load() }
+                }
+            }
+            .onChange(of: kind) { old, new in
+                // Booklets are read with more pages, so switching to or from them needs the file again.
+                if document != nil, (old == .routines) != (new == .routines) {
+                    document = nil
+                    message = "Choose the file again for this kind of document."
+                }
+            }
             .fileImporter(isPresented: $isPickingFile, allowedContentTypes: [.pdf]) { picked in
                 switch picked {
                 case .success(let url):
                     do {
-                        document = try PlanImporter.load(url)
+                        document = try PlanImporter.load(url, maxPages: maxPages)
                         message = nil
                         dayProgress = []
                     } catch {
@@ -153,7 +216,7 @@ struct PlanImportView: View {
         switch kind {
         case .week: "A weekly plan with a column for each day, like an Excel sheet saved as PDF."
         case .day: "One practice."
-        case .routines: "Warm-ups, cool-downs, or drill series with their drills listed."
+        case .routines: "A warm-up booklet, or any warm-ups, cool-downs, or drill series with their drills listed. Up to 40 pages. Import it first, and plans that name its warm-ups link to them."
         }
     }
 
@@ -165,8 +228,13 @@ struct PlanImportView: View {
         defer { isReading = false }
 
         // Gemini first: it handles any coach's layout.
-        if let read = await readWithGemini(document) {
-            result = read
+        if let (read, questions) = await readWithGemini(document) {
+            if questions.isEmpty {
+                result = read
+            } else {
+                review = questions
+                pending = read
+            }
             return
         }
 
@@ -190,35 +258,68 @@ struct PlanImportView: View {
         }
     }
 
-    /// Reads the document with Gemini. Returns `nil` if it couldn't, so the caller can fall back.
-    private func readWithGemini(_ document: PlanImporter.Document) async -> ImportResult? {
+    /// Reads the document with Gemini, with anything it needs the coach to decide. Returns `nil`
+    /// if it couldn't, so the caller can fall back.
+    private func readWithGemini(_ document: PlanImporter.Document) async -> (ImportResult, ImportReview)? {
         let routineNames = routines.map(\.name).sorted()
+        let context = PlanImporter.teamContext(groups: groups, routineNames: routineNames, guide: guide?.text ?? "", note: note)
         do {
             switch kind {
             case .week:
-                let week = try await PlanImporter.geminiWeek(in: document, groups: groups, routineNames: routineNames)
+                let week = try await PlanImporter.geminiWeek(in: document, context: context)
                 let days = week.plannedDays(groups: groups)
                 dayProgress = zip(Calendar.weekdayNames, days).map { weekday, day in
                     DayProgress(weekday: weekday, status: .done(day.isEmpty ? "Rest" : day.title))
                 }
-                return .week(WeekImport(
+                // Each question belongs to the day it came from, in the Monday-first order of `days`.
+                let readDays: [(name: String, day: ImportedDay)] = Calendar.weekdayNames.map { weekday in
+                    let match = week.days.first { $0.weekday.lowercased().hasPrefix(weekday.lowercased().prefix(3)) }
+                    return (weekday, match?.day ?? ImportedDay(title: "", startTimes: [], units: [], notes: "", questions: []))
+                }
+                let review = ImportReview(days: readDays, planned: days, routineNames: routineNames)
+                return (.week(WeekImport(
                     name: week.weekOf.isEmpty ? document.fileName : "Week of \(week.weekOf)",
                     startDate: week.startDate,
                     phase: week.phase,
                     focus: week.focus,
                     notes: week.notes,
                     days: days
-                ))
+                )), review)
             case .day:
-                let day = try await PlanImporter.geminiDay(in: document, groups: groups, routineNames: routineNames)
-                return .day(day.plannedDay(groups: groups))
+                let day = try await PlanImporter.geminiDay(in: document, context: context)
+                let planned = day.plannedDay(groups: groups)
+                return (.day(planned), ImportReview(days: [("", day)], planned: [planned], routineNames: routineNames))
             case .routines:
-                let found = try await PlanImporter.geminiRoutines(in: document)
-                return .routines(found.routines.filter { !$0.name.isEmpty })
+                let found = try await PlanImporter.geminiRoutines(in: document, context: context)
+                return (.routines(found.routines.filter { !$0.name.isEmpty }), ImportReview())
             }
         } catch {
             return nil
         }
+    }
+
+    /// Applies the coach's answers to the plan, saves any marked Remember to the reading guide,
+    /// and opens the plan in the editor.
+    private func finishReview() {
+        guard let pending else { return }
+        switch pending {
+        case .week(var week):
+            review.apply(to: &week.days)
+            result = .week(week)
+        case .day(let day):
+            var days = [day]
+            review.apply(to: &days)
+            result = .day(days[0])
+        case .routines:
+            result = pending
+        }
+        let lines = review.guideLines
+        if let guide, !lines.isEmpty {
+            Task {
+                for line in lines { try? await guide.remember(line) }
+            }
+        }
+        self.pending = nil
     }
 
     /// Reads the week on this iPhone. A sheet with a column per day is read by position, and only
@@ -310,7 +411,7 @@ private struct ImportedRoutinesReview: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save \(selected.count)") {
                         for routine in routines where selected.contains(routine.name) {
-                            modelContext.insert(RoutineSeries(name: routine.name, kind: .warmUp, drills: routine.drills))
+                            modelContext.insert(RoutineSeries(name: routine.name, kind: routine.kind.unitKind, drills: routine.drills, notes: routine.notes))
                         }
                         dismiss()
                     }
@@ -331,5 +432,6 @@ private struct ImportedRoutinesReview: View {
 
 #Preview {
     PlanImportView()
+        .environment(AuthModel())
         .modelContainer(SampleData.previewContainer)
 }

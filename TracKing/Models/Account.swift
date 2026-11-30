@@ -657,7 +657,7 @@ final class AuthModel {
     private func deleteTeam(_ teamID: String) async throws {
         let teamRef = db.collection("teams").document(teamID)
         // Members last, since the rules check the coach's member document for every other delete.
-        for collection in ["results", "workouts", "weeks", "eventGroups", "series", "templates"] {
+        for collection in ["results", "workouts", "weeks", "eventGroups", "series", "templates", "importGuide"] {
             try await deleteAll(try await teamRef.collection(collection).getDocuments().documents.map(\.reference))
         }
         for chat in try await teamRef.collection("chats").getDocuments().documents {

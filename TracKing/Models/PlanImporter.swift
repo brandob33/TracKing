@@ -41,6 +41,18 @@ struct ImportedDay {
     var units: [ImportedUnit]
     @Guide(description: "Everything else for the day in the coach's words: lifting, recovery, ice bath, rest, reminders")
     var notes: String
+    @Guide(description: "Items that don't clearly belong in the warm-up, the workout, the cool-down, or the day's notes. Ask instead of guessing; leave these out of the units.")
+    var questions: [ImportedQuestion]
+}
+
+@Generable(description: "Something in the plan that doesn't clearly fit a section, for the coach to place")
+struct ImportedQuestion {
+    @Guide(description: "The item exactly as the coach wrote it")
+    var item: String
+    @Guide(description: "A short name for it as its own section, e.g. Hurdle Mobility")
+    var suggestedTitle: String
+    @Guide(description: "The closest kind of section if it became its own")
+    var suggestedKind: ImportedKind
 }
 
 @Generable
@@ -137,7 +149,12 @@ struct ImportedRoutines {
 @Generable
 struct ImportedRoutine {
     var name: String
+    @Guide(description: "warmUp for warm-ups, coolDown for cool-downs, drills for drill series, mobility, and so on")
+    var kind: ImportedKind
+    @Guide(description: "Each drill in order, with reps or distance as written, e.g. A Skips 2x20m")
     var drills: [String]
+    @Guide(description: "Notes for the whole routine in the coach's words, else empty")
+    var notes: String
 }
 
 // MARK: - Importer
@@ -189,13 +206,15 @@ enum PlanImporter {
         let sheet: PlanSheetReader.SheetWeek?
     }
 
-    static func load(_ url: URL) throws -> Document {
+    /// Reads a PDF's text and a picture of up to `maxPages` pages. Plans are a page or two; a
+    /// warm-up booklet can be many more.
+    static func load(_ url: URL, maxPages: Int = 5) throws -> Document {
         let didAccess = url.startAccessingSecurityScopedResource()
         defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
         guard let pdf = PDFDocument(url: url) else { throw ImportError.unreadable }
 
         var pages: [CGImage] = []
-        for index in 0..<min(pdf.pageCount, 5) {
+        for index in 0..<min(pdf.pageCount, maxPages) {
             guard let page = pdf.page(at: index) else { continue }
             let bounds = page.bounds(for: .mediaBox)
             // Big enough to read small spreadsheet text; the framework scales it for the model.
@@ -251,20 +270,39 @@ enum PlanImporter {
         M is men and W is women. "R: 4" is 4 minutes rest between reps. "R: 8/2/5" is 8 minutes after \
         the first item, then 2 between reps and 5 between sets. "SS:" or "LS:" at the start of a line \
         means those items are only for that group. "Hip Thrust Complex = 1 Set + 10 Reps" is an exercise.
-        Each day: a warm-up unit with the start times and named warm-up routines, then the workout units, \
-        then a cool-down unit. Lifting, recovery, ice baths, and reminders go in the day's notes.
+        Each day has three main sections: a warm-up unit (with the start times and named warm-up \
+        routines), the workout (running units), and a cool-down unit. Lifting, recovery, ice baths, and \
+        reminders go in the day's notes. Use another kind of unit (drills, mobility, plyometrics, strength, \
+        rehab) only when the coach labels a section that way.
+        Put each item in the section the coach wrote it under. Only when the sheet doesn't say, use what \
+        coaches usually do, e.g. bands and activation go in the warm-up. If an item still doesn't clearly \
+        belong anywhere, don't guess: add it to the day's questions and leave it out of the units.
+        Notes written next to a section (e.g. under the warm-up, or "Hurdlers = above + drills") go in that \
+        unit's details or group notes, not in the day's notes.
+        When the plan names a saved routine, put its name in the unit's routines and don't copy its drills.
+        The coach's reading guide, if given, describes their own sheets and always wins over these rules.
         """
 
-    /// What Gemini should know about this team, so names come back the way the app spells them.
-    private static func teamContext(groups: [EventGroup], routineNames: [String]) -> String {
+    /// What Gemini should know about this team, so names come back the way the app spells them,
+    /// plus the coach's reading guide and anything they noted for this one document.
+    static func teamContext(groups: [EventGroup], routineNames: [String], guide: String = "", note: String = "") -> String {
         var lines: [String] = []
+        let guide = guide.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !guide.isEmpty {
+            lines.append("The coach's reading guide for their sheets:\n\(guide)")
+        }
+        let note = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !note.isEmpty {
+            lines.append("The coach's note about this document: \(note)")
+        }
         if !groups.isEmpty {
             lines.append("The team's groups: \(groups.map(\.name).joined(separator: ", ")).")
         }
         if !routineNames.isEmpty {
             lines.append("""
                 Routines saved in the coach's Library: \(routineNames.joined(separator: ", ")). When the plan \
-                refers to one, even in shorthand like CD Series C, use the exact name from this list.
+                refers to one, even in shorthand like CD Series C, use the exact name from this list. If it \
+                names a routine that isn't on the list, keep the name as written.
                 """)
         }
         return lines.joined(separator: "\n")
@@ -297,33 +335,37 @@ enum PlanImporter {
         }
     }
 
-    /// Reads a whole week with Gemini.
-    static func geminiWeek(in document: Document, groups: [EventGroup], routineNames: [String]) async throws -> ImportedWeek {
+    /// Reads a whole week with Gemini. `context` comes from `teamContext`.
+    static func geminiWeek(in document: Document, context: String) async throws -> ImportedWeek {
         try await respondWithGemini(
             generating: ImportedWeek.self,
             document: document,
-            context: teamContext(groups: groups, routineNames: routineNames),
+            context: context,
             task: "This document is a weekly practice plan. Fill in the week and every day in it. Rest days get an empty title and no units."
         )
     }
 
     /// Reads a document holding one practice with Gemini.
-    static func geminiDay(in document: Document, groups: [EventGroup], routineNames: [String]) async throws -> ImportedDay {
+    static func geminiDay(in document: Document, context: String) async throws -> ImportedDay {
         try await respondWithGemini(
             generating: ImportedDay.self,
             document: document,
-            context: teamContext(groups: groups, routineNames: routineNames),
+            context: context,
             task: "This document holds one practice. Fill in that day."
         )
     }
 
     /// Reads every named routine and its drills with Gemini.
-    static func geminiRoutines(in document: Document) async throws -> ImportedRoutines {
+    static func geminiRoutines(in document: Document, context: String) async throws -> ImportedRoutines {
         try await respondWithGemini(
             generating: ImportedRoutines.self,
             document: document,
-            context: "",
-            task: "List every named warm-up, cool-down, or drill routine in this document, with its drills in order."
+            context: context,
+            task: """
+                This is a booklet of named routines: warm-ups, cool-downs, drill series, mobility circuits. \
+                List every one, with its name as the coach wrote it, its kind, and its drills in order. \
+                Keep reps, distances, and cues with each drill. Skip pages that aren't routines.
+                """
         )
     }
 
