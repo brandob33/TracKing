@@ -293,7 +293,18 @@ struct PlanImportView: View {
                 let planned = day.plannedDay(groups: groups)
                 return (.day(planned), ImportReview(days: [("", day)], planned: [planned], routineNames: routineNames))
             case .routines:
-                let found = try await PlanImporter.geminiRoutines(in: document, context: context)
+                // Long booklets are read a few pages at a time; show each batch as it goes.
+                let ranges = PlanImporter.batches(pageCount: document.pages.count)
+                if ranges.count > 1 {
+                    dayProgress = ranges.map { DayProgress(weekday: "Pages \($0.lowerBound + 1)–\($0.upperBound)", status: .reading) }
+                }
+                let found = try await PlanImporter.geminiRoutines(in: document, context: context) { index, result in
+                    guard dayProgress.indices.contains(index) else { return }
+                    switch result {
+                    case .success(let count): dayProgress[index].status = .done(count == 1 ? "1 routine" : "\(count) routines")
+                    case .failure(let error): dayProgress[index].status = .failed(PlanImporter.ImportError.fromGemini(error).localizedDescription)
+                    }
+                }
                 return (.routines(found.routines.filter { !$0.name.isEmpty }), ImportReview())
             }
         } catch {

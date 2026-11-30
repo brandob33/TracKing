@@ -176,6 +176,8 @@ enum PlanImporter {
         case geminiBusy
         /// The Vertex AI API isn't turned on for the Firebase project yet.
         case geminiNotEnabled
+        /// Gemini took longer than the app waits for one request.
+        case geminiTimedOut
 
         var errorDescription: String? {
             switch self {
@@ -185,6 +187,7 @@ enum PlanImporter {
             case .geminiFailed: "Couldn't read it online. Check your connection and try again."
             case .geminiOutOfCredits: "Online reading is paused: the Gemini account's billing needs attention. Check billing for the Firebase project, then try again."
             case .geminiBusy: "Online reading is busy right now. Wait a minute and try again."
+            case .geminiTimedOut: "Reading took too long. Try again, or split the PDF into smaller files."
             case .geminiNotEnabled: "Online reading isn't turned on for this app's Firebase project yet. Enable the Vertex AI API (Firebase console > AI Logic), wait a few minutes, then try again."
             }
         }
@@ -192,6 +195,9 @@ enum PlanImporter {
         /// Sorts Gemini's error by what the coach (or the app's owner) can do about it.
         static func fromGemini(_ error: any Error) -> ImportError {
             let text = String(describing: error).lowercased()
+            if text.contains("timed out") || (error as NSError).code == NSURLErrorTimedOut {
+                return .geminiTimedOut
+            }
             if text.contains("has not been used in project") || text.contains("it is disabled") || text.contains("service_disabled") {
                 return .geminiNotEnabled
             }
@@ -233,6 +239,15 @@ enum PlanImporter {
         let fileName: String
         /// The week read straight from the grid, when the PDF is laid out with a column per day.
         let sheet: PlanSheetReader.SheetWeek?
+        /// Each page's own text, so a long booklet can be read a few pages at a time.
+        var pageTexts: [String] = []
+
+        /// Pages `range` as their own document, for reading in batches.
+        func pages(_ range: Range<Int>) -> Document {
+            let range = range.clamped(to: pages.indices)
+            let texts = pageTexts.indices.contains(range.lowerBound) ? pageTexts[range.clamped(to: pageTexts.indices)].joined(separator: "\n") : text
+            return Document(text: texts, pages: Array(pages[range]), fileName: fileName, sheet: nil)
+        }
     }
 
     /// Reads a PDF's text and a picture of up to `maxPages` pages. Plans are a page or two; a
@@ -256,11 +271,13 @@ enum PlanImporter {
         let text = (pdf.string ?? "")
             .replacingOccurrences(of: "\n\n", with: "\n")
             .trimmingCharacters(in: .whitespacesAndNewlines)
+        let pageTexts = (0..<pages.count).map { pdf.page(at: $0)?.string ?? "" }
         return Document(
             text: text,
             pages: pages,
             fileName: url.deletingPathExtension().lastPathComponent,
-            sheet: PlanSheetReader.read(pdf)
+            sheet: PlanSheetReader.read(pdf),
+            pageTexts: pageTexts
         )
     }
 
@@ -385,18 +402,97 @@ enum PlanImporter {
         )
     }
 
-    /// Reads every named routine and its drills with Gemini.
-    static func geminiRoutines(in document: Document, context: String) async throws -> ImportedRoutines {
-        try await respondWithGemini(
-            generating: ImportedRoutines.self,
-            document: document,
-            context: context,
-            task: """
-                This is a booklet of named routines: warm-ups, cool-downs, drill series, mobility circuits. \
-                List every one, with its name as the coach wrote it, its kind, and its drills in order. \
-                Keep reps, distances, and cues with each drill. Skip pages that aren't routines.
-                """
-        )
+    /// Pages per request when reading a booklet. Each request has to finish within the SDK's
+    /// time limit, and a whole booklet in one request doesn't.
+    static let booklet = (pagesPerBatch: 6, overlap: 1, atOnce: 3)
+
+    /// The page ranges a booklet is read in. Each starts one page before the last ended, so a
+    /// routine that runs across a page break is whole in at least one batch.
+    static func batches(pageCount: Int) -> [Range<Int>] {
+        guard pageCount > booklet.pagesPerBatch else { return [0..<pageCount] }
+        let step = booklet.pagesPerBatch - booklet.overlap
+        return stride(from: 0, to: pageCount - booklet.overlap, by: step).map { start in
+            start..<min(start + booklet.pagesPerBatch, pageCount)
+        }
+    }
+
+    /// Reads every named routine and its drills with Gemini, a few pages at a time and a few
+    /// batches at once. `progress` hears each batch as it finishes, by index into `batches`.
+    static func geminiRoutines(
+        in document: Document,
+        context: String,
+        progress: @MainActor @escaping (Int, Result<Int, any Error>) -> Void = { _, _ in }
+    ) async throws -> ImportedRoutines {
+        let ranges = batches(pageCount: document.pages.count)
+        var found: [Int: [ImportedRoutine]] = [:]
+        var firstError: (any Error)?
+
+        try await withThrowingTaskGroup(of: (Int, Result<[ImportedRoutine], any Error>).self) { group in
+            var next = 0
+            func addNext() {
+                guard next < ranges.count else { return }
+                let index = next, range = ranges[index]
+                next += 1
+                group.addTask {
+                    do {
+                        let part = try await respondWithGemini(
+                            generating: ImportedRoutines.self,
+                            document: document.pages(range),
+                            context: context,
+                            task: routinesTask(range: range, of: document.pages.count)
+                        )
+                        return (index, .success(part.routines))
+                    } catch {
+                        return (index, .failure(error))
+                    }
+                }
+            }
+            for _ in 0..<booklet.atOnce { addNext() }
+            for try await (index, result) in group {
+                switch result {
+                case .success(let routines):
+                    found[index] = routines
+                    await progress(index, .success(routines.count))
+                case .failure(let error):
+                    firstError = firstError ?? error
+                    await progress(index, .failure(error))
+                }
+                addNext()
+            }
+        }
+
+        // Nothing read at all: report why. Otherwise keep what was read.
+        if found.isEmpty, let firstError { throw firstError }
+        return ImportedRoutines(routines: merge(ranges.indices.flatMap { found[$0] ?? [] }))
+    }
+
+    private static func routinesTask(range: Range<Int>, of total: Int) -> String {
+        let pages = total > range.count ? " These are pages \(range.lowerBound + 1)-\(range.upperBound) of \(total)." : ""
+        return """
+            This is a booklet of named routines: warm-ups, cool-downs, drill series, mobility circuits.\(pages) \
+            List every routine on these pages, with its name as the coach wrote it, its kind, and its drills \
+            in order. Keep reps, distances, and cues with each drill. Skip pages that aren't routines, and \
+            skip a routine whose name isn't on these pages.
+            """
+    }
+
+    /// One of each routine, in booklet order. A routine read in two batches keeps the longer read.
+    static func merge(_ routines: [ImportedRoutine]) -> [ImportedRoutine] {
+        var order: [String] = []
+        var best: [String: ImportedRoutine] = [:]
+        for routine in routines where !routine.name.trimmingCharacters(in: .whitespaces).isEmpty {
+            let key = routine.name.lowercased().trimmingCharacters(in: .whitespaces)
+            if let existing = best[key] {
+                // Keep the name as first written, with the fuller list of drills.
+                if routine.drills.count > existing.drills.count {
+                    best[key] = ImportedRoutine(name: existing.name, kind: routine.kind, drills: routine.drills, notes: routine.notes.isEmpty ? existing.notes : routine.notes)
+                }
+            } else {
+                order.append(key)
+                best[key] = routine
+            }
+        }
+        return order.compactMap { best[$0] }
     }
 
     // MARK: On this iPhone
