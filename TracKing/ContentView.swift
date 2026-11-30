@@ -8,6 +8,20 @@ enum AppRole: String, Codable {
     case athlete
 }
 
+/// Debug builds only: lets a coach switch to the athlete's tabs to try them out, without a
+/// second account. Release builds always show the tabs for the account type.
+enum AthletePreview {
+    static let key = "PreviewAsAthlete"
+
+    static var isAvailable: Bool {
+        #if DEBUG
+        true
+        #else
+        false
+        #endif
+    }
+}
+
 /// The app's root: sign in, set up the account the first time, then the tabs for that
 /// account type.
 struct ContentView: View {
@@ -18,6 +32,7 @@ struct ContentView: View {
     /// Every group's clock and rest, kept here so timing carries on across tabs.
     @State private var board = TrackBoardModel()
     @State private var isShowingSplash = true
+    @AppStorage(AthletePreview.key) private var isPreviewingAsAthlete = false
 
     /// The athlete using this device, as opposed to teammates on the coach's roster.
     private var deviceAthlete: Athlete? {
@@ -50,6 +65,9 @@ struct ContentView: View {
                 }
             case .ready:
                 switch auth.account?.role {
+                case .coach? where AthletePreview.isAvailable && isPreviewingAsAthlete:
+                    athleteTabs
+                        .safeAreaInset(edge: .top, spacing: 0) { athletePreviewBanner }
                 case .coach?: coachTabs
                 case .athlete?: athleteTabs
                 case nil: AccountSetupView()
@@ -126,6 +144,9 @@ struct ContentView: View {
             Tab("Results", systemImage: "tablecells") {
                 CoachResultsView()
             }
+            Tab("Analytics", systemImage: "chart.xyaxis.line") {
+                CoachAnalyticsView()
+            }
             Tab("Library", systemImage: "books.vertical.fill") {
                 LibraryView()
             }
@@ -138,6 +159,22 @@ struct ContentView: View {
         }
     }
 
+    /// Shown over the athlete tabs while a coach is trying them out.
+    private var athletePreviewBanner: some View {
+        HStack {
+            Label("Athlete View", systemImage: "eye")
+                .font(.footnote.weight(.semibold))
+            Spacer()
+            Button("Back to Coach") { isPreviewingAsAthlete = false }
+                .font(.footnote.weight(.semibold))
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 6)
+        .background(.bar)
+    }
+
     private var athleteTabs: some View {
         TabView {
             Tab("Today", systemImage: "figure.run") {
@@ -145,6 +182,9 @@ struct ContentView: View {
             }
             Tab("History", systemImage: "clock.arrow.circlepath") {
                 PastWorkoutsView()
+            }
+            Tab("Analytics", systemImage: "chart.xyaxis.line") {
+                AnalyticsView()
             }
             Tab("Profile", systemImage: "person.crop.circle") {
                 if let deviceAthlete {

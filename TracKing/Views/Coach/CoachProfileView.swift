@@ -6,6 +6,7 @@ struct CoachProfileView: View {
     @Environment(TrackBoardModel.self) private var board
     @AppStorage(TimingSettings.restSoundsKey) private var restSounds = true
     @AppStorage(TimingSettings.volumeButtonsKey) private var volumeButtons = false
+    @AppStorage(AthletePreview.key) private var isPreviewingAsAthlete = false
 
     @State private var name = ""
     @State private var isCreatingTeam = false
@@ -84,6 +85,18 @@ struct CoachProfileView: View {
                     Text("Timing")
                 } footer: {
                     Text("Rest beeps play with 10 seconds left and when rest is over. Volume buttons are a test feature: they hold the phone's volume while the Workout tab is open.")
+                }
+
+                if AthletePreview.isAvailable {
+                    Section {
+                        Button("Switch to Athlete View", systemImage: "eye") {
+                            isPreviewingAsAthlete = true
+                        }
+                    } header: {
+                        Text("Testing")
+                    } footer: {
+                        Text("Debug builds only. Shows the athlete's tabs on this phone; tap Back to Coach at the top to return.")
+                    }
                 }
 
                 Section {
