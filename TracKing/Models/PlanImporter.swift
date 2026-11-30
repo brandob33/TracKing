@@ -403,8 +403,8 @@ enum PlanImporter {
     }
 
     /// Pages per request when reading a booklet. Each request has to finish within the SDK's
-    /// time limit, and a whole booklet in one request doesn't.
-    static let booklet = (pagesPerBatch: 6, overlap: 1, atOnce: 3)
+    /// time limit, and dense pages can hold dozens of routines, so batches stay small.
+    static let booklet = (pagesPerBatch: 3, overlap: 1, atOnce: 4)
 
     /// The page ranges a booklet is read in. Each starts one page before the last ended, so a
     /// routine that runs across a page break is whole in at least one batch.
@@ -466,26 +466,18 @@ enum PlanImporter {
         return ImportedRoutines(routines: merge(ranges.indices.flatMap { found[$0] ?? [] }))
     }
 
+    /// What to ask for each batch of a booklet. Kept general on purpose: every coach's booklet
+    /// is laid out differently, and the coach's reading guide and note (in the context) are where
+    /// their own layout and names are explained.
     private static func routinesTask(range: Range<Int>, of total: Int) -> String {
         let pages = total > range.count ? " These are pages \(range.lowerBound + 1)-\(range.upperBound) of \(total)." : ""
         return """
-            This is a booklet of named routines (warm-ups, cool-downs, drill series, mobility circuits), \
-            often laid out as cards, with a card title and a column for each routine.\(pages)
-            List every routine column on these pages. Don't skip any, even short ones.
-            Names must be unique across the whole booklet, because many cards reuse "Series A", "Series B". \
-            Name each routine with the card's short name plus the column's name, using the coach's own \
-            abbreviation when the card title gives one in parentheses: a "SERIES A" column on the card \
-            "JOG MOBILITY CIRCUIT (JOG MOB)" is "Jog Mob A"; on "DYNAMIC FLEXIBILITY" it's "Dyn Flex A"; on \
-            "FENCE DRILLS" it's "Fence Drill A"; on "SPRINT DRILLS (SPR. DRILLS)" it's "Spr Drill A"; on \
-            "HURDLE MOBILITY (HM)" it's "HM A"; on a warm-up combo card it's "WU Series A". A column with its \
-            own full name, like "Short Warmup" or "Lunge Complex", keeps that name.
-            Some routines are made of other routines: each line names another one, e.g. "Jog Mob A", \
-            "Dyn Flex A x10", "Fence Drill B x10", "Spr Drill A". These are the main warm-ups; list them like \
-            any other routine, with each line as a drill, written with the same short names, and keep counts \
-            like x10 or x20m at the end of the line.
-            Keep reps, distances, and cues with each drill. Skip pages that aren't routines, and skip a \
-            routine whose name isn't on these pages. A warm-up made of other routines is kind warmUp; \
-            jog mobility, dynamic flexibility, and fence drills are mobility or drills.
+            This is a booklet of named routines: warm-ups, cool-downs, drill series, mobility circuits.\(pages) \
+            List every routine on these pages, with its name as the coach wrote it, its kind, and its drills \
+            in order. Keep reps, distances, and cues with each drill. A routine can be made of other routines \
+            (each line names one); list those too, with each line as written. If several sections reuse the \
+            same routine names, add the section's name so each routine's name is unique. Skip pages that \
+            aren't routines.
             """
     }
 
