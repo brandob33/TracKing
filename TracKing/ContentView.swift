@@ -31,8 +31,8 @@ struct ContentView: View {
     @State private var auth = AuthModel()
     /// Every group's clock and rest, kept here so timing carries on across tabs.
     @State private var board = TrackBoardModel()
-    /// Light or dark, from Profile. Always used, whatever the phone is set to.
-    @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .light
+    /// Automatic, light, or dark, from Profile.
+    @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .automatic
     @State private var chats = ChatStore()
     @State private var isShowingSplash = true
     @AppStorage(AthletePreview.key) private var isPreviewingAsAthlete = false

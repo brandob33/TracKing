@@ -105,11 +105,11 @@ private struct FocusLane: View {
             HStack(spacing: 10) {
                 LaneBadge(colorIndex: colorIndex, size: 28)
                 Text(repTitle(rep))
-                    .capsLabel()
+                    .keyLabel()
                 Spacer()
                 if let rep {
                     Text("\(lane.splits.count) of \(session.athletes(for: rep.set).count) in")
-                        .capsLabel()
+                        .keyLabel()
                         .monospacedDigit()
                 }
             }

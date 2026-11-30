@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Light or dark, picked in Profile. The whole app uses it no matter what the phone's own
-/// appearance is set to.
+/// Automatic, light, or dark, picked in Profile. Automatic follows the phone; Light is handy
+/// in bright sun even when the phone is in dark mode.
 enum AppAppearance: String, CaseIterable, Identifiable {
+    case automatic
     case light
     case dark
 
@@ -13,13 +14,16 @@ enum AppAppearance: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .automatic: "Automatic"
         case .light: "Light"
         case .dark: "Dark"
         }
     }
 
-    var colorScheme: ColorScheme {
+    /// `nil` follows the phone's setting.
+    var colorScheme: ColorScheme? {
         switch self {
+        case .automatic: nil
         case .light: .light
         case .dark: .dark
         }
@@ -28,7 +32,7 @@ enum AppAppearance: String, CaseIterable, Identifiable {
 
 /// The Appearance section for the coach's and the athlete's Profile.
 struct AppearanceSection: View {
-    @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .light
+    @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .automatic
 
     var body: some View {
         Section {
@@ -43,7 +47,7 @@ struct AppearanceSection: View {
         } header: {
             Text("Appearance")
         } footer: {
-            Text("The app always uses this, whatever your phone is set to.")
+            Text("Automatic matches your phone. Light is easier to read in bright sun.")
         }
     }
 }

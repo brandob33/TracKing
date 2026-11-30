@@ -156,7 +156,7 @@ struct LaneCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     RunningClock(startDate: lane.startDate ?? .now, size: 48)
                     Text("\(lane.splits.count) of \(runners) in")
-                        .capsLabel()
+                        .keyLabel()
                     if let goal = session.goalText(for: rep.set) {
                         Text(goal)
                             .font(.subheadline.weight(.semibold))
@@ -169,19 +169,16 @@ struct LaneCard: View {
                 .frame(width: 130)
             }
             SplitList(splits: lane.splits, goal: session.sharedGoal(for: rep.set))
-            // Plain text buttons, so GO and Finish stay the only big targets on the card.
-            HStack(spacing: 20) {
+            // Quiet buttons, so GO and Finish stay the loud ones, but still full-size targets:
+            // Undo gets tapped in a hurry right after a mis-tap.
+            HStack(spacing: Theme.grid) {
                 Button("Undo", systemImage: "arrow.uturn.backward") { board.undoSplit(session) }
                     .disabled(lane.splits.isEmpty)
                 Button("Tie", systemImage: "equal") { board.tie(session) }
                     .disabled(lane.splits.isEmpty)
-                Spacer()
                 Button("End Rep") { board.finish(session) }
-                    .foregroundStyle(.secondary)
             }
-            .buttonStyle(.borderless)
-            .font(.subheadline.weight(.semibold))
-            .frame(minHeight: 36)
+            .buttonStyle(QuietButtonStyle())
         }
     }
 }
@@ -225,7 +222,7 @@ private struct LaneHeader: View {
                             }
                         }
                         Text(subtitle)
-                            .capsLabel()
+                            .keyLabel()
                             .lineLimit(1)
                     }
                     Spacer(minLength: 4)
@@ -233,8 +230,10 @@ private struct LaneHeader: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .disabled(session.isPersonal)
-            .accessibilityHint("Opens this group full screen")
+            // Not `.disabled`, which would dim the name. Someone timing themselves has no
+            // other groups to focus between.
+            .allowsHitTesting(!session.isPersonal)
+            .accessibilityHint(session.isPersonal ? "" : "Opens this group full screen")
             StatusPill(lane: lane, isDone: rep == nil)
             menu
         }

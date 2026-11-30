@@ -424,6 +424,8 @@ final class TrackBoardModel {
     /// Call it when a timing screen appears.
     func timingScreenAppeared(_ sessions: [GroupSession], eventGroupNames: [String: String]) {
         visibleSessions = sessions
+        // Ready the haptic motors so the first GO buzzes right on the tap.
+        Haptics.prepare()
         for session in sessions where labels[session.id] == nil {
             labels[session.id] = session.label(colorIndex: session.colorIndex, eventGroupNames: eventGroupNames)
         }

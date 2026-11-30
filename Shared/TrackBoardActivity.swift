@@ -43,13 +43,15 @@ extension TrackBoardActivityAttributes: ActivityAttributes {}
 
 /// The color for each group's card, rest bar, and lock-screen row, by its place on the board.
 nonisolated enum LaneColor {
+    /// Each has a lighter dark-mode version, so the lane number reads at 4.5:1 or better on its
+    /// tinted badge against the card, in both light and dark.
     static let colors: [Color] = [
-        Color(hex: 0x0064A4),  // UCI blue
-        Color(hex: 0xB83A25),  // track red
-        Color(hex: 0x2E7D4F),  // infield green
-        Color(red: 0.55, green: 0.32, blue: 0.70),  // purple
-        Color(red: 0.05, green: 0.55, blue: 0.60),  // teal
-        Color(red: 0.62, green: 0.42, blue: 0.20),  // bronze
+        Color(light: 0x0064A4, dark: 0x5CB0F2),  // UCI blue
+        Color(light: 0xB83A25, dark: 0xF07A64),  // track red
+        Color(light: 0x2A7448, dark: 0x4CC27E),  // infield green
+        Color(light: 0x8C52B3, dark: 0xC08FE6),  // purple
+        Color(light: 0x08707B, dark: 0x3CC4CF),  // teal
+        Color(light: 0x8A5D2B, dark: 0xD9A066),  // bronze
     ]
 
     static func color(_ index: Int) -> Color {

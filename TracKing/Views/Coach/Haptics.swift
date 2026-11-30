@@ -4,20 +4,32 @@ import UIKit
 /// looking: a firm hit for GO, a short crisp tick for each finish, a soft double tap for a tie,
 /// a warning buzz for undo, light ticks at 3, 2, 1 seconds of rest, and a success pattern when
 /// rest is over.
+///
+/// The motors take a moment to spin up, so timing screens call `prepare()` when they appear,
+/// and each tap readies the motor for the next one, keeping every buzz right on the tap.
 enum Haptics {
     private static let rigid = UIImpactFeedbackGenerator(style: .rigid)
     private static let soft = UIImpactFeedbackGenerator(style: .soft)
     private static let light = UIImpactFeedbackGenerator(style: .light)
     private static let notification = UINotificationFeedbackGenerator()
 
+    /// Readies the motors before GO. They stay ready for a few seconds.
+    static func prepare() {
+        rigid.prepare()
+        notification.prepare()
+    }
+
     /// The group is off.
     static func go() {
         rigid.impactOccurred(intensity: 1)
+        // Finishes come next.
+        rigid.prepare()
     }
 
     /// One athlete across the line. Short and crisp, so five finishes in two seconds stay distinct.
     static func finish() {
         rigid.impactOccurred(intensity: 0.6)
+        rigid.prepare()
     }
 
     /// Two athletes across together.

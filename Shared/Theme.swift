@@ -61,7 +61,9 @@ nonisolated enum Theme {
 // MARK: - Type
 
 /// The app's type scale. Use these instead of one-off font sizes so every screen matches.
-/// They're built on the system text styles, so they still grow with the phone's text size.
+/// The text styles are built on the system ones, so they grow with the phone's text size.
+/// `clock` and `action` take a fixed size on purpose: clocks and GO/Finish are already huge and
+/// sized to fit their cards, so they shrink to fit rather than grow.
 nonisolated extension Font {
     /// Big clock and countdown numbers: heavy, slightly narrow, every digit the same width.
     static func clock(_ size: CGFloat) -> Font {
@@ -76,8 +78,10 @@ nonisolated extension Font {
     static let metric = Font.title3.weight(.bold).width(.condensed).monospacedDigit()
     /// Regular text.
     static let bodyText = Font.subheadline
-    /// Small uppercase labels like "REP 3 OF 6 · 150M". Use with `.capsLabel()`.
+    /// Small uppercase labels for secondary details. Use with `.capsLabel()`.
     static let label = Font.caption.weight(.bold)
+    /// Uppercase labels a coach reads at a glance, like "REP 3 OF 6 · 150M". Use with `.keyLabel()`.
+    static let keyLabel = Font.footnote.weight(.bold)
     /// Big button titles like GO and Finish.
     static func action(_ size: CGFloat) -> Font {
         .system(size: size, weight: .heavy).width(.condensed)
@@ -91,6 +95,15 @@ extension View {
             .textCase(.uppercase)
             .tracking(0.6)
             .foregroundStyle(color.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary))
+    }
+
+    /// The uppercase label style for what matters mid-workout: a size up from `capsLabel`, in
+    /// the primary color, so it stays readable outdoors.
+    func keyLabel() -> some View {
+        font(.keyLabel)
+            .textCase(.uppercase)
+            .tracking(0.6)
+            .foregroundStyle(.primary)
     }
 
     /// A card: padding, the card color, rounded corners, and a hairline edge. No shadow.
@@ -125,7 +138,8 @@ struct QuietButtonStyle: ButtonStyle {
             configuration.label
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.primary))
-                .frame(maxWidth: .infinity, minHeight: 40)
+                // 44pt, Apple's minimum tap size, since these get hit in a hurry at the track.
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .padding(.horizontal, 10)
                 .background((tint?.opacity(0.14) ?? Theme.quietFill), in: .rect(cornerRadius: Theme.buttonRadius))
                 .opacity(isEnabled ? (configuration.isPressed ? 0.6 : 1) : 0.4)

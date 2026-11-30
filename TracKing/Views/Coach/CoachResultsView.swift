@@ -10,6 +10,8 @@ struct CoachResultsView: View {
     @Query(sort: \Workout.date) private var workouts: [Workout]
     @Query(sort: \EventGroup.order) private var groups: [EventGroup]
     @Query(sort: \Athlete.name) private var athletes: [Athlete]
+    /// Every logged time, to spot new training bests.
+    @Query private var results: [RepResult]
     @Environment(\.eventGroupNames) private var eventGroupNames
     @Environment(\.teamAccess) private var access
 
@@ -29,6 +31,7 @@ struct CoachResultsView: View {
     var body: some View {
         let sessions = workout.map { GroupSession.all(in: $0, groups: groups, athletes: athletes) } ?? []
         let timedSessions = sessions.filter { !$0.repSequence.isEmpty }
+        let histories = histories(for: timedSessions)
 
         NavigationStack {
             VStack(spacing: 0) {
@@ -55,7 +58,7 @@ struct CoachResultsView: View {
                         LazyVStack(alignment: .leading, spacing: 14) {
                             ResultsLegend()
                             ForEach(timedSessions) { session in
-                                GroupResultsCard(session: session) { cell in
+                                GroupResultsCard(session: session, histories: histories) { cell in
                                     // Fixing times is for coaches who time.
                                     if access.can(.timing) { editing = cell }
                                 }
@@ -82,6 +85,16 @@ struct CoachResultsView: View {
                 RepTimesSheet(workoutSet: cell.workoutSet, repNumber: cell.repNumber, athletes: cell.athletes)
             }
         }
+    }
+
+    /// Each runner's history, built once for the whole screen rather than once per set, since
+    /// it goes through every time they've logged.
+    private func histories(for sessions: [GroupSession]) -> [String: AthleteHistory] {
+        let runnerIDs = Set(sessions.flatMap { session in session.sets.flatMap { session.athletes(for: $0).map(\.athleteID) } })
+        let byAthlete = Dictionary(grouping: results.filter { runnerIDs.contains($0.athleteID) }, by: \.athleteID)
+        return Dictionary(uniqueKeysWithValues: runnerIDs.map { id in
+            (id, AthleteHistory(results: byAthlete[id] ?? [], athleteID: id))
+        })
     }
 
     /// The session's results as plain text, ready to paste into a message to the team.
@@ -146,6 +159,7 @@ private struct ResultsLegend: View {
 /// One group's results: a grid for each set the group ran.
 private struct GroupResultsCard: View {
     let session: GroupSession
+    let histories: [String: AthleteHistory]
     let onEdit: (ResultCell) -> Void
 
     @Environment(\.eventGroupNames) private var eventGroupNames
@@ -169,7 +183,8 @@ private struct GroupResultsCard: View {
                     SetResultsGrid(
                         workoutSet: workoutSet,
                         athletes: runners,
-                        goalText: session.goalText(for: workoutSet)
+                        goalText: session.goalText(for: workoutSet),
+                        histories: histories
                     ) { repNumber in
                         onEdit(ResultCell(workoutSet: workoutSet, repNumber: repNumber, athletes: runners))
                     }
@@ -188,20 +203,14 @@ private struct SetResultsGrid: View {
     let workoutSet: WorkoutSet
     let athletes: [Athlete]
     let goalText: String?
+    /// Each runner's history, to spot a new training best.
+    let histories: [String: AthleteHistory]
     let onEdit: (Int) -> Void
-
-    /// Every logged time, to spot a new training best.
-    @Query private var allResults: [RepResult]
 
     private let headerHeight: CGFloat = 22
     private let rowHeight: CGFloat = 36
 
     var body: some View {
-        let histories = Dictionary(
-            athletes.map { ($0.athleteID, AthleteHistory(results: allResults, athleteID: $0.athleteID)) },
-            uniquingKeysWith: { first, _ in first }
-        )
-
         VStack(alignment: .leading, spacing: 6) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(workoutSet.summary)
