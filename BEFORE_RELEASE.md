@@ -27,6 +27,7 @@ Import from PDF sends the coach's PDF (page images and text) to Google's Gemini 
 
 - [x] **Rules for the reading guide deployed** (2026-11-30).
 - [ ] **Try real sheets:** a warm-up booklet first, then two or three weekly plans in different formats. Check that warm-ups link to the booklet, notes land in the right section, and odd items come back as questions. Tune the instructions in `PlanImporter.geminiInstructions` from what goes wrong.
+- [ ] **Later: Excel (.xlsx) import.** Read the cells directly and send them through the same reading guide, questions, and review steps as PDFs.
 - [ ] **The on-device fallback** (no internet) doesn't use the reading guide or ask questions yet; it fits only a short prompt.
 
 ## Coaches and joining
