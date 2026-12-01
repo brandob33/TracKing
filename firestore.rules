@@ -256,6 +256,13 @@ service cloud.firestore {
         allow read, update, delete: if can(team, 'chats');
       }
 
+      // notices/{id}: the server's notes on what it already announced (e.g. a week's plan), so
+      // each is sent once. Only the server writes them; the head coach removes them with the team.
+      match /notices/{notice} {
+        allow read, create, update: if false;
+        allow delete: if isHeadCoach(team);
+      }
+
       // The coaches' reading guide for imports: how their sheets are laid out, for the AI.
       match /importGuide/{doc} {
         allow read: if isCoach(team);

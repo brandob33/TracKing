@@ -110,6 +110,11 @@ struct ContentView: View {
         .onChange(of: NotificationRouter.shared.pendingChatID) { _, chatID in
             if chatID != nil { selectedTab = .chat }
         }
+        .onChange(of: NotificationRouter.shared.opensToday) { _, opens in
+            guard opens else { return }
+            if showsAthleteTabs { selectedTab = .today }
+            NotificationRouter.shared.opensToday = false
+        }
         .onChange(of: syncKey, initial: true) { startOrStopSync() }
         .task {
             auth.start()

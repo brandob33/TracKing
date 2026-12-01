@@ -36,17 +36,24 @@ final class AppDelegate: NSObject, UIApplicationDelegate, MessagingDelegate, UNU
         PushTokenStore.shared.saveIfPossible()
     }
 
-    /// While the app is open: show a chat message unless that chat is already on screen.
-    /// Rest alerts stay hidden, since the Track Board already shows and beeps for them.
+    /// While the app is open: show a chat message unless that chat is already on screen, and a
+    /// new week's plan. Rest alerts stay hidden, since the Track Board already shows and beeps for them.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        guard let chatID = notification.request.content.userInfo["chatID"] as? String else { return [] }
+        let info = notification.request.content.userInfo
+        if info["type"] as? String == "week" { return [.banner, .list, .sound] }
+        guard let chatID = info["chatID"] as? String else { return [] }
         let isOpen = await MainActor.run { NotificationRouter.shared.visibleChatID == chatID }
         return isOpen ? [] : [.banner, .list, .sound]
     }
 
-    /// Tapping a chat notification opens that chat.
+    /// Tapping a chat notification opens that chat; a new week's plan opens Today.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        guard let chatID = response.notification.request.content.userInfo["chatID"] as? String else { return }
+        let info = response.notification.request.content.userInfo
+        if info["type"] as? String == "week" {
+            await MainActor.run { NotificationRouter.shared.opensToday = true }
+            return
+        }
+        guard let chatID = info["chatID"] as? String else { return }
         await MainActor.run { NotificationRouter.shared.pendingChatID = chatID }
     }
 }
@@ -86,6 +93,8 @@ enum NotificationPermission {
 final class NotificationRouter {
     static let shared = NotificationRouter()
     var pendingChatID: String?
+    /// A tapped "new week" notification: switch to the athlete's Today tab.
+    var opensToday = false
     @ObservationIgnored var visibleChatID: String?
     private init() {}
 }
