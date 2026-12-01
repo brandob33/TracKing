@@ -82,30 +82,6 @@ struct DeleteAccountButton: View {
 
     /// Clears the team's plan, Library, roster, and times from this phone, leaving it like a new install.
     private func eraseLocalData() {
-        func deleteAll<T: PersistentModel>(_ type: T.Type) {
-            for model in (try? modelContext.fetch(FetchDescriptor<T>())) ?? [] {
-                modelContext.delete(model)
-            }
-        }
-        deleteAll(RepResult.self)
-        deleteAll(WorkoutSet.self)
-        deleteAll(WorkoutUnit.self)
-        deleteAll(Workout.self)
-        deleteAll(TrainingWeek.self)
-        deleteAll(RoutineSeries.self)
-        deleteAll(WorkoutTemplate.self)
-        deleteAll(WeekTemplate.self)
-        deleteAll(EventGroup.self)
-        for athlete in (try? modelContext.fetch(FetchDescriptor<Athlete>())) ?? [] {
-            if athlete.isDeviceUser {
-                athlete.name = ""
-                athlete.athleteID = UUID().uuidString
-                athlete.personalRecords = []
-            } else {
-                modelContext.delete(athlete)
-            }
-        }
-        EventGroup.defaults().forEach { modelContext.insert($0) }
-        try? modelContext.save()
+        LocalTeamData.erase(in: modelContext, forgetDeviceAthlete: true)
     }
 }

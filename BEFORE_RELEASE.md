@@ -36,6 +36,7 @@ Import from PDF sends the coach's PDF (page images and text) to Google's Gemini 
 - [ ] **Privacy and safety review of joining.** Anyone with the team code can join while "Let Athletes Join Automatically" is on, and see the plan, teammates' names, and team chats. Recommend approval on for teams with minors, and say so in onboarding. Check: codes shared in public places, removed athletes (they lose access right away), what a pending athlete can see (only their own request and the team name), and that coach invites can't be reused or used by athlete accounts.
 - [ ] **Two coaches editing at once.** Sync saves a whole session at a time, so if two coaches change the same session at the same moment, the last save wins. Fine for timing different groups; before teams rely on several plan coaches, sync session changes at a finer level (per unit or set) or warn when someone else is editing.
 - [ ] **Test with two coach phones:** invite an assistant with only Time & Log; they see only Workout (timing), Results, Chat, and Profile; turn on Edit the Plan and their Library appears without reopening the app; remove them and they lose the team.
+- [x] **Removed members' phones are cleared.** Leaving or being removed from a team, or signing out of a team account, stops sync and clears the plan, Library, roster, routines, times, timing board, and chat read state from the phone (LocalTeamData). Signing back in or rejoining brings it back from Firestore.
 - [ ] **Later: group-limited coaches**, e.g. a hurdles coach who only sees and times hurdlers.
 
 ## Chat

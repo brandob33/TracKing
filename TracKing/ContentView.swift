@@ -104,6 +104,9 @@ struct ContentView: View {
         .onChange(of: auth.account) { linkDeviceAthlete() }
         .onChange(of: syncKey, initial: true) { selectedTab = firstTab }
         .onChange(of: isPreviewingAsAthlete) { selectedTab = firstTab }
+        .onChange(of: TeamIdentity(uid: auth.uid, teamID: auth.account?.teamID)) { old, new in
+            clearOldTeam(from: old, to: new)
+        }
         .onChange(of: NotificationRouter.shared.pendingChatID) { _, chatID in
             if chatID != nil { selectedTab = .chat }
         }
@@ -126,6 +129,23 @@ struct ContentView: View {
                 isShowingSplash = false
             }
         }
+    }
+
+    /// Who's signed in and their team, to notice leaving one.
+    private struct TeamIdentity: Equatable {
+        let uid: String?
+        let teamID: String?
+    }
+
+    /// Clears the old team's data from this phone when someone leaves or is removed from it, or
+    /// signs out of a team account. Sync stops first, so none of these deletions reach the team.
+    private func clearOldTeam(from old: TeamIdentity, to new: TeamIdentity) {
+        guard let oldTeam = old.teamID, oldTeam != new.teamID else { return }
+        TeamSync.shared.stop()
+        chats.stop()
+        chats.forgetReadState()
+        board.clearAll()
+        LocalTeamData.erase(in: modelContext, forgetDeviceAthlete: old.uid != new.uid)
     }
 
     /// Ties this phone's athlete to the signed-in account, so times they log are saved under

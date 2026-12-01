@@ -477,6 +477,18 @@ final class TrackBoardModel {
         }
     }
 
+    /// Stops every clock and rest and forgets the board, e.g. after leaving a team, so none of
+    /// the old team's timing carries over.
+    func clearAll() {
+        for id in Array(lanes.keys) { cancelRest(id) }
+        lanes = [:]
+        labels = [:]
+        nextRepNames = [:]
+        runningRepNames = [:]
+        UserDefaults.standard.removeObject(forKey: Self.snapshotKey)
+        refreshLiveActivity()
+    }
+
     // MARK: Saved state
 
     private static let snapshotKey = "trackBoard.snapshot"

@@ -127,6 +127,12 @@ final class ChatStore {
         return last > (lastOpened[chat.id] ?? .distantPast)
     }
 
+    /// Forgets which chats were read, e.g. after leaving a team.
+    func forgetReadState() {
+        lastOpened = [:]
+        UserDefaults.standard.removeObject(forKey: Self.lastOpenedKey)
+    }
+
     func markOpened(_ chat: Chat) {
         lastOpened[chat.id] = max(chat.lastMessageAt ?? .now, .now)
         UserDefaults.standard.set(lastOpened, forKey: Self.lastOpenedKey)
