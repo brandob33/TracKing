@@ -15,7 +15,7 @@ Import from PDF sends the coach's PDF (page images and text) to Google's Gemini 
 ## Account, data, and rules
 
 - [x] **Firestore rules deployed** (2026-11-29, with chat). Redeploy after any change to `firestore.rules`: `firebase deploy --only firestore:rules`.
-- [x] **Rules tests** pass (44/44). Rerun after rule changes: `cd firestore-tests && PATH=/opt/homebrew/opt/openjdk/bin:$PATH npm test`.
+- [x] **Rules tests** pass (45/45). Rerun after rule changes: `cd firestore-tests && PATH=/opt/homebrew/opt/openjdk/bin:$PATH npm test`.
 - [ ] **Test team sync on two phones** (demo mode off): a session the coach adds shows up for the athlete; times the coach logs show in the athlete's History; times the athlete logs show in the coach's Results; it all catches up after airplane mode. Known limit: one coach phone per team; if two phones edit the same session, the last save wins.
 - [ ] **Test Delete Account** with throwaway Apple, Google, and email accounts, as both a coach and an athlete.
 - [ ] **Privacy policy:** fill in `docs/PRIVACY_POLICY.md`, host it, and add the URL in App Store Connect. App Privacy answers should match `TracKing/PrivacyInfo.xcprivacy`: name, email, user ID, fitness (workout times), other user content (imported PDFs); all linked to the account, used for app functionality, no tracking.

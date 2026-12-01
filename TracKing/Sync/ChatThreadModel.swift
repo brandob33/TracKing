@@ -131,7 +131,7 @@ final class ChatThreadModel {
     }
 
     func canDelete(_ message: ChatMessage) -> Bool {
-        store.canManageChats || message.senderID == store.uid
+        store.canDeleteMessage(from: message.senderID)
     }
 
     func delete(_ message: ChatMessage) {

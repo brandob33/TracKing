@@ -248,6 +248,24 @@ describe('chats', () => {
     await assertSucceeds(deleteDoc(doc(as('coach'), `teams/${TEAM}/chats/men/messages/m1`)));
   });
 
+  test("any coach deletes athletes' messages; only the head coach deletes another coach's", async () => {
+    await env.withSecurityRulesDisabled(async (c) => {
+      const db = c.firestore();
+      await setDoc(doc(db, `teams/${TEAM}/chats/men/messages/fromAthlete`), { text: 'Hi', senderID: 'athlete', senderName: 'Athlete' });
+      await setDoc(doc(db, `teams/${TEAM}/chats/men/messages/fromHead`), { text: 'Hi', senderID: 'coach', senderName: 'Coach' });
+      await setDoc(doc(db, `teams/${TEAM}/chats/men/messages/fromAsst`), { text: 'Hi', senderID: 'asst', senderName: 'Asst' });
+      await setDoc(doc(db, `teams/${TEAM}/chats/men/messages/fromGone`), { text: 'Hi', senderID: 'formerAthlete', senderName: 'Gone' });
+      await setDoc(doc(db, `teams/${TEAM}/chats/men/messages/fromAsst2`), { text: 'Hi', senderID: 'asst', senderName: 'Asst' });
+    });
+    // The assistant only has timing permission, not chats: still deletes athletes' messages.
+    await assertSucceeds(deleteDoc(doc(as('asst'), `teams/${TEAM}/chats/men/messages/fromAthlete`)));
+    await assertSucceeds(deleteDoc(doc(as('asst'), `teams/${TEAM}/chats/men/messages/fromGone`)));
+    await assertFails(deleteDoc(doc(as('asst'), `teams/${TEAM}/chats/men/messages/fromHead`)));
+    await assertFails(deleteDoc(doc(as('athlete2'), `teams/${TEAM}/chats/men/messages/fromAsst`)));
+    await assertSucceeds(deleteDoc(doc(as('coach'), `teams/${TEAM}/chats/men/messages/fromAsst`)));
+    await assertSucceeds(deleteDoc(doc(as('asst'), `teams/${TEAM}/chats/men/messages/fromAsst2`)));
+  });
+
   test('people mark only their own reads, and members see everyone\'s', async () => {
     await assertSucceeds(setDoc(doc(as('athlete'), `teams/${TEAM}/chats/men/reads/athlete`), { name: 'Athlete', readAt: new Date() }));
     await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/chats/men/reads/coach`), { name: 'Coach', readAt: new Date() }));

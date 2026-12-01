@@ -75,6 +75,12 @@ service cloud.firestore {
       return isCoach(team) || (isMember(team) && chat.audience.hasAny(chatTokens(team)));
     }
 
+    // Whether a message's sender is one of the team's coaches. Someone no longer on the team counts
+    // as not a coach.
+    function senderIsCoach(team, senderID) {
+      return exists(memberPath(team, senderID)) && get(memberPath(team, senderID)).data.role == 'coach';
+    }
+
     // Announcement chats are coach-only; everyone in an open chat can post.
     function canPostIn(team, chat) {
       return isCoach(team) || (canSeeChat(team, chat) && chat.isAnnouncement == false);
@@ -218,7 +224,8 @@ service cloud.firestore {
           && request.resource.data.lastSenderID == request.auth.uid
         );
 
-        // Messages can't be edited. Senders and chat coaches can delete them.
+        // Messages can't be edited. Anyone deletes their own; any coach deletes athletes'
+        // messages; only the head coach deletes another coach's.
         match /messages/{message} {
           allow read: if canSeeChat(team, chatData(team, chat));
           allow create: if canPostIn(team, chatData(team, chat))
@@ -227,7 +234,9 @@ service cloud.firestore {
             && request.resource.data.text.size() > 0
             && request.resource.data.text.size() <= 2000;
           allow update: if false;
-          allow delete: if can(team, 'chats') || resource.data.senderID == request.auth.uid;
+          allow delete: if resource.data.senderID == request.auth.uid
+            || isHeadCoach(team)
+            || (isCoach(team) && !senderIsCoach(team, resource.data.senderID));
         }
 
         // reads/{uid}: when each person last opened the chat, for read receipts.

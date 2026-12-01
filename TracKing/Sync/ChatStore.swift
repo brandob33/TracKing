@@ -111,8 +111,15 @@ final class ChatStore {
     private var db: Firestore { Firestore.firestore() }
 
     var isCoach: Bool { role == .coach }
-    /// Coaches with chat permission make, edit, and delete chats, and delete any message.
+    /// Coaches with chat permission make, edit, and delete chats, and review reports.
     var canManageChats: Bool { access.can(.chats) }
+
+    /// Who can delete a message: its sender, the head coach, or any coach if an athlete sent it.
+    /// The security rules check the same.
+    func canDeleteMessage(from senderID: String) -> Bool {
+        if senderID == uid || access.isHeadCoach { return true }
+        return isCoach && members[senderID]?.role != .coach
+    }
     var me: ChatMember? { uid.flatMap { members[$0] } }
 
     /// Chats with the newest message first.
