@@ -97,6 +97,9 @@ struct TemplateDocument: Codable, Equatable {
     var notes: String
     /// One day for a workout, seven (Monday first) for a week.
     var days: [PlannedDay]
+    /// The Library folder. Missing on plans saved before folders existed.
+    var folder: String?
+    var lastScheduled: Date?
 }
 
 struct ResultDocument: Codable, Equatable {
@@ -418,6 +421,8 @@ final class TeamSync {
                     return template
                 }()
                 if template.name != document.name { template.name = document.name }
+                if template.folder != document.folder ?? "" { template.folder = document.folder ?? "" }
+                if template.lastScheduled != document.lastScheduled { template.lastScheduled = document.lastScheduled }
                 if let day = document.days.first, template.day != day { template.day = day }
             case (.added, .week), (.modified, .week):
                 let template = fetchOne(#Predicate<WeekTemplate> { $0.syncID == id }) ?? {
@@ -427,6 +432,8 @@ final class TeamSync {
                     return template
                 }()
                 if template.name != document.name { template.name = document.name }
+                if template.folder != document.folder ?? "" { template.folder = document.folder ?? "" }
+                if template.lastScheduled != document.lastScheduled { template.lastScheduled = document.lastScheduled }
                 if template.phase != document.phase { template.phase = document.phase }
                 if template.focus != document.focus { template.focus = document.focus }
                 if template.notes != document.notes { template.notes = document.notes }
@@ -781,13 +788,13 @@ final class TeamSync {
 
     private func push(_ template: WorkoutTemplate) {
         guard access.can(.plan), let teamRef else { return }
-        let document = TemplateDocument(kind: .workout, name: template.name, createdAt: template.createdAt, phase: "", focus: "", notes: "", days: [template.day])
+        let document = TemplateDocument(kind: .workout, name: template.name, createdAt: template.createdAt, phase: "", focus: "", notes: "", days: [template.day], folder: template.folder, lastScheduled: template.lastScheduled)
         write(document, to: teamRef.collection("templates").document(template.syncID))
     }
 
     private func push(_ template: WeekTemplate) {
         guard access.can(.plan), let teamRef else { return }
-        let document = TemplateDocument(kind: .week, name: template.name, createdAt: template.createdAt, phase: template.phase, focus: template.focus, notes: template.notes, days: template.days)
+        let document = TemplateDocument(kind: .week, name: template.name, createdAt: template.createdAt, phase: template.phase, focus: template.focus, notes: template.notes, days: template.days, folder: template.folder, lastScheduled: template.lastScheduled)
         write(document, to: teamRef.collection("templates").document(template.syncID))
     }
 

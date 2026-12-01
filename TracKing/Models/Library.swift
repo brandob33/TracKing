@@ -144,6 +144,10 @@ final class WorkoutTemplate {
     var syncID: String = UUID().uuidString
     var name: String
     var createdAt: Date
+    /// The Library folder it's filed in, e.g. "November 2026". Empty means not filed.
+    var folder: String = ""
+    /// When it was last put on the calendar, so a folder can be repeated a year later.
+    var lastScheduled: Date?
     /// The day, stored as JSON so the whole plan is one value.
     var dayData: Data
 
@@ -169,6 +173,10 @@ final class WeekTemplate {
     var phase: String
     var focus: String
     var notes: String
+    /// The Library folder it's filed in, e.g. "November 2026". Empty means not filed.
+    var folder: String = ""
+    /// The Monday it was last put on the calendar, so a folder can be repeated a year later.
+    var lastScheduled: Date?
     /// Seven days, Monday first, stored as JSON.
     var daysData: Data
 
@@ -228,6 +236,7 @@ enum PlanScheduler {
         workout.week = week
         workout.sourceTemplateID = templateID
         context.insert(workout)
+        markScheduled(templateID, on: date, in: context, calendar: calendar)
     }
 
     /// Puts a week's plan on the calendar starting that Monday. Empty days are left as rest days
@@ -258,6 +267,59 @@ enum PlanScheduler {
             workout.sourceTemplateID = templateID
             context.insert(workout)
         }
+        markScheduled(templateID, on: monday, in: context, calendar: calendar)
+    }
+
+    /// Notes when a Library plan was last used, and files it in that month's folder if it isn't
+    /// in one yet, e.g. "November 2026".
+    @MainActor
+    private static func markScheduled(_ templateID: String?, on date: Date, in context: ModelContext, calendar: Calendar) {
+        guard let templateID else { return }
+        let folder = monthFolder(for: date, calendar: calendar)
+        if let week = try? context.fetch(FetchDescriptor<WeekTemplate>(predicate: #Predicate { $0.syncID == templateID })).first {
+            week.lastScheduled = calendar.startOfDay(for: date)
+            if week.folder.isEmpty { week.folder = folder }
+        } else if let workout = try? context.fetch(FetchDescriptor<WorkoutTemplate>(predicate: #Predicate { $0.syncID == templateID })).first {
+            workout.lastScheduled = calendar.startOfDay(for: date)
+            if workout.folder.isEmpty { workout.folder = folder }
+        }
+    }
+
+    /// A month's folder name, e.g. "November 2026".
+    static func monthFolder(for date: Date, calendar: Calendar = .current) -> String {
+        date.formatted(.dateTime.month(.wide).year())
+    }
+
+    /// Puts plans back on the calendar `weeks` weeks after they were last used, which keeps
+    /// each day on the same weekday. Plans never put on the calendar are skipped. Returns how
+    /// many were scheduled.
+    @MainActor
+    @discardableResult
+    static func repeatLater(weeks plans: [WeekTemplate], workouts: [WorkoutTemplate], byWeeks weeks: Int = 52, in context: ModelContext, calendar: Calendar = .current) -> Int {
+        var count = 0
+        for week in plans {
+            guard let last = week.lastScheduled, let monday = calendar.date(byAdding: .weekOfYear, value: weeks, to: last) else { continue }
+            schedule(days: week.days, phase: week.phase, focus: week.focus, notes: week.notes, weekOf: calendar.monday(onOrBefore: monday), from: week.syncID, in: context, calendar: calendar)
+            count += 1
+        }
+        for workout in workouts {
+            guard let last = workout.lastScheduled, let date = calendar.date(byAdding: .weekOfYear, value: weeks, to: last) else { continue }
+            schedule(workout.day, on: date, from: workout.syncID, in: context, calendar: calendar)
+            count += 1
+        }
+        return count
+    }
+
+    /// The days repeating these plans would fill, for warning about what they'd replace.
+    static func repeatDates(weeks plans: [WeekTemplate], workouts: [WorkoutTemplate], byWeeks weeks: Int = 52, calendar: Calendar = .current) -> [Date] {
+        let weekDates = plans.flatMap { week -> [Date] in
+            guard let last = week.lastScheduled, let monday = calendar.date(byAdding: .weekOfYear, value: weeks, to: last) else { return [] }
+            return plannedDates(for: week.days, weekOf: calendar.monday(onOrBefore: monday), calendar: calendar)
+        }
+        let workoutDates = workouts.compactMap { workout in
+            workout.lastScheduled.flatMap { calendar.date(byAdding: .weekOfYear, value: weeks, to: $0) }
+        }
+        return weekDates + workoutDates
     }
 
     /// Sessions on the calendar scheduled from these Library plans, by template syncID.

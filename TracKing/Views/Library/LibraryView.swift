@@ -15,13 +15,34 @@ struct LibraryView: View {
     @State private var editMode = EditMode.inactive
     @State private var selection = Set<PersistentIdentifier>()
     /// What's waiting on the delete confirmation, from a swipe, Edit, or Delete Library.
-    @State private var pendingDelete: PendingDelete?
+    @State private var pendingDelete: LibraryDeletion?
+    @State private var newFolder: NewFolderRequest?
+
+    /// Plans not in a folder; filed ones are inside their folder.
+    private var unfiledWeeks: [WeekTemplate] { weeks.inFolder("") }
+    private var unfiledWorkouts: [WorkoutTemplate] { workouts.inFolder("") }
+    private var folders: [String] { libraryFolders(weeks: weeks, workouts: workouts) }
 
     var body: some View {
         NavigationStack {
             List(selection: $selection) {
+                if !folders.isEmpty {
+                    Section {
+                        ForEach(folders, id: \.self) { name in
+                            let count = weeks.inFolder(name).count + workouts.inFolder(name).count
+                            NavigationLink(value: LibraryFolder(name: name)) {
+                                LibraryRow(title: name, detail: count == 1 ? "1 plan" : "\(count) plans", systemImage: "folder.fill", showsChevron: false)
+                            }
+                        }
+                    } header: {
+                        Text("Folders")
+                    } footer: {
+                        Text("Plans are filed by the month you put them on the calendar. Open a folder to repeat it next season.")
+                    }
+                }
+
                 Section {
-                    ForEach(weeks) { week in
+                    ForEach(unfiledWeeks) { week in
                         Button {
                             sheet = .week(week)
                         } label: {
@@ -33,18 +54,23 @@ struct LibraryView: View {
                         }
                         .tint(.primary)
                         .tag(week.persistentModelID)
+                        .contextMenu {
+                            MoveToFolderMenu(currentFolder: week.folder, folders: folders, onMove: { week.folder = $0 }) {
+                                newFolder = NewFolderRequest(weeks: [week])
+                            }
+                        }
                     }
-                    .onDelete { offsets in confirmDelete(weeks: offsets.map { weeks[$0] }) }
+                    .onDelete { offsets in confirmDelete(weeks: offsets.map { unfiledWeeks[$0] }) }
                 } header: {
                     Text("Week Plans")
                 } footer: {
-                    if weeks.isEmpty {
+                    if unfiledWeeks.isEmpty {
                         Text("A week plan fills Monday through Sunday. Leave any day empty for rest.")
                     }
                 }
 
                 Section {
-                    ForEach(workouts) { workout in
+                    ForEach(unfiledWorkouts) { workout in
                         Button {
                             sheet = .workout(workout)
                         } label: {
@@ -56,12 +82,17 @@ struct LibraryView: View {
                         }
                         .tint(.primary)
                         .tag(workout.persistentModelID)
+                        .contextMenu {
+                            MoveToFolderMenu(currentFolder: workout.folder, folders: folders, onMove: { workout.folder = $0 }) {
+                                newFolder = NewFolderRequest(workouts: [workout])
+                            }
+                        }
                     }
-                    .onDelete { offsets in confirmDelete(workouts: offsets.map { workouts[$0] }) }
+                    .onDelete { offsets in confirmDelete(workouts: offsets.map { unfiledWorkouts[$0] }) }
                 } header: {
                     Text("Workouts")
                 } footer: {
-                    if workouts.isEmpty {
+                    if unfiledWorkouts.isEmpty {
                         Text("A single day you can put on any date.")
                     }
                 }
@@ -108,6 +139,9 @@ struct LibraryView: View {
                 }
             }
             .navigationTitle("Library")
+            .navigationDestination(for: LibraryFolder.self) { folder in
+                LibraryFolderView(folder: folder)
+            }
             .environment(\.editMode, $editMode)
             .onChange(of: editMode.isEditing) { if !editMode.isEditing { selection = [] } }
             .toolbar {
@@ -118,9 +152,24 @@ struct LibraryView: View {
                 }
                 if editMode.isEditing {
                     ToolbarItemGroup(placement: .bottomBar) {
-                        Button(selection.count == itemCount ? "Deselect All" : "Select All") {
-                            selection = selection.count == itemCount ? [] : allIDs
+                        Button(selection.count == allIDs.count ? "Deselect All" : "Select All") {
+                            selection = selection.count == allIDs.count ? [] : allIDs
                         }
+                        Spacer()
+                        Menu("Move", systemImage: "folder") {
+                            ForEach(folders, id: \.self) { folder in
+                                Button(folder, systemImage: "folder") {
+                                    selectedPlans.weeks.forEach { $0.folder = folder }
+                                    selectedPlans.workouts.forEach { $0.folder = folder }
+                                    editMode = .inactive
+                                }
+                            }
+                            Button("New Folder…", systemImage: "folder.badge.plus") {
+                                newFolder = NewFolderRequest(weeks: selectedPlans.weeks, workouts: selectedPlans.workouts)
+                                editMode = .inactive
+                            }
+                        }
+                        .disabled(selectedPlans.weeks.isEmpty && selectedPlans.workouts.isEmpty)
                         Spacer()
                         Button("Delete \(selection.count)", role: .destructive) {
                             confirmDelete(
@@ -146,28 +195,11 @@ struct LibraryView: View {
                     }
                 }
             }
-            .confirmationDialog(
-                pendingDelete?.title ?? "Delete?",
-                isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
-                titleVisibility: .visible,
-                presenting: pendingDelete
-            ) { pending in
-                if pending.sessionCount > 0 {
-                    Button("Delete and Remove \(pending.sessionCount == 1 ? "1 Session" : "\(pending.sessionCount) Sessions")", role: .destructive) {
-                        delete(pending, removingSessions: true)
-                    }
-                    Button("Delete, Keep Sessions", role: .destructive) {
-                        delete(pending, removingSessions: false)
-                    }
-                } else {
-                    Button("Delete", role: .destructive) { delete(pending, removingSessions: false) }
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: { pending in
-                Text(pending.sessionCount > 0
-                    ? "These plans are on the calendar. Removing their sessions takes them off the Workout tab for everyone. Sessions with logged times stay, so athletes keep their history. This can't be undone."
-                    : "This removes them for every coach on your team and can't be undone.")
+            .libraryDeleteConfirmation($pendingDelete) {
+                selection = []
+                editMode = .inactive
             }
+            .newFolderAlert($newFolder)
             .confirmationDialog("Delete from the Library?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
                 if !routines.isEmpty {
                     Button("Delete All Routines (\(routines.count))", role: .destructive) {
@@ -209,42 +241,19 @@ extension LibraryView {
         return order.compactMap { kind in byKind[kind].map { (kind, $0) } }
     }
 
-    /// Every item's ID, for Select All.
+    /// Every item shown at the top level (not inside a folder), for Select All.
     fileprivate var allIDs: Set<PersistentIdentifier> {
-        Set(weeks.map(\.persistentModelID) + workouts.map(\.persistentModelID) + routines.map(\.persistentModelID))
+        Set(unfiledWeeks.map(\.persistentModelID) + unfiledWorkouts.map(\.persistentModelID) + routines.map(\.persistentModelID))
     }
 
-    /// Items to delete, and how many calendar sessions the plans among them put there.
-    fileprivate struct PendingDelete {
-        var weeks: [WeekTemplate] = []
-        var workouts: [WorkoutTemplate] = []
-        var routines: [RoutineSeries] = []
-        var sessionCount = 0
-
-        var count: Int { weeks.count + workouts.count + routines.count }
-        var templateIDs: Set<String> { Set(weeks.map(\.syncID) + workouts.map(\.syncID)) }
-        var title: String { count == 1 ? "Delete 1 item?" : "Delete \(count) items?" }
+    /// The week plans and workouts picked in edit mode (routines don't go in folders).
+    fileprivate var selectedPlans: (weeks: [WeekTemplate], workouts: [WorkoutTemplate]) {
+        (weeks.filter { selection.contains($0.persistentModelID) }, workouts.filter { selection.contains($0.persistentModelID) })
     }
 
     /// Asks before deleting, counting the sessions scheduled from any plans being deleted.
     fileprivate func confirmDelete(weeks: [WeekTemplate] = [], workouts: [WorkoutTemplate] = [], routines: [RoutineSeries] = []) {
-        var pending = PendingDelete(weeks: weeks, workouts: workouts, routines: routines)
-        guard pending.count > 0 else { return }
-        pending.sessionCount = PlanScheduler.scheduledSessions(from: pending.templateIDs, in: modelContext).count
-        pendingDelete = pending
-    }
-
-    /// Deletes the items, and the sessions their plans scheduled if asked, then leaves edit mode.
-    fileprivate func delete(_ pending: PendingDelete, removingSessions: Bool) {
-        if removingSessions {
-            PlanScheduler.removeSessions(from: pending.templateIDs, in: modelContext)
-        }
-        pending.weeks.forEach(modelContext.delete)
-        pending.workouts.forEach(modelContext.delete)
-        pending.routines.forEach(modelContext.delete)
-        pendingDelete = nil
-        selection = []
-        editMode = .inactive
+        pendingDelete = LibraryDeletion.make(weeks: weeks, workouts: workouts, routines: routines, in: modelContext)
     }
 
     /// Everything saved in the Library: week plans, workouts, and routines.
@@ -279,10 +288,12 @@ enum LibrarySheet: Identifiable {
     }
 }
 
-private struct LibraryRow: View {
+struct LibraryRow: View {
     let title: String
     let detail: String
     let systemImage: String
+    /// Off inside a NavigationLink, which draws its own chevron.
+    var showsChevron = true
 
     var body: some View {
         HStack(spacing: 12) {
@@ -299,10 +310,12 @@ private struct LibraryRow: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
-                .accessibilityHidden(true)
+            if showsChevron {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
         }
         .contentShape(.rect)
     }
