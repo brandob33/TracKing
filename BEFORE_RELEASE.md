@@ -15,7 +15,7 @@ Import from PDF sends the coach's PDF (page images and text) to Google's Gemini 
 ## Account, data, and rules
 
 - [x] **Firestore rules deployed** (2026-11-29, with chat). Redeploy after any change to `firestore.rules`: `firebase deploy --only firestore:rules`.
-- [x] **Rules tests** pass (43/43). Rerun after rule changes: `cd firestore-tests && PATH=/opt/homebrew/opt/openjdk/bin:$PATH npm test`.
+- [x] **Rules tests** pass (44/44). Rerun after rule changes: `cd firestore-tests && PATH=/opt/homebrew/opt/openjdk/bin:$PATH npm test`.
 - [ ] **Test team sync on two phones** (demo mode off): a session the coach adds shows up for the athlete; times the coach logs show in the athlete's History; times the athlete logs show in the coach's Results; it all catches up after airplane mode. Known limit: one coach phone per team; if two phones edit the same session, the last save wins.
 - [ ] **Test Delete Account** with throwaway Apple, Google, and email accounts, as both a coach and an athlete.
 - [ ] **Privacy policy:** fill in `docs/PRIVACY_POLICY.md`, host it, and add the URL in App Store Connect. App Privacy answers should match `TracKing/PrivacyInfo.xcprivacy`: name, email, user ID, fitness (workout times), other user content (imported PDFs); all linked to the account, used for app functionality, no tracking.
@@ -40,7 +40,9 @@ Import from PDF sends the coach's PDF (page images and text) to Google's Gemini 
 
 ## Chat
 
-- [ ] **Push notifications for new messages.** Not built yet; chat only shows unread dots and a tab badge while the app is open. Needs the Push Notifications capability, an APNs key uploaded to Firebase (Project settings > Cloud Messaging), Firebase Cloud Messaging in the app to save each phone's token, and a Cloud Function (Blaze plan) that sends a notification to everyone in the chat when a message is added. Skip the sender, and don't notify people who have the chat open.
+- [x] **Push notifications for chat (code).** FirebaseMessaging + Push Notifications capability in the app; the `notifyOnChatMessage` Cloud Function (functions/index.js, deployed 2026-11-30) pushes each message to everyone in the chat except the sender and anyone who blocked them. Image cleanup policy set (1 day).
+- [ ] **APNs key for push.** Apple Developer > Keys > create a key with Apple Push Notifications service (APNs), then Firebase console > Project settings > Cloud Messaging > Apple app configuration > upload the .p8 with its Key ID and your Team ID. Without it, no notifications arrive. Test on a real iPhone (the Simulator can't get remote pushes reliably).
+- [ ] **Release builds:** the app's push entitlement is `development`; Xcode switches it to production when archiving for the App Store. Check that TestFlight builds get notifications.
 - [x] **Reporting and blocking in the app (App Review 1.2).** Long-press a message to Report (reason + note) or Block. Blocked people's messages are hidden everywhere for the blocker. Chat coaches see open reports (Chat tab > ⋯ > Reports) and can delete the message or dismiss. Rules tests 43/43.
 - [ ] **Rest of App Review 1.2:** terms of use that say abusive content isn't allowed (shown or linked at sign-up), a support email in the app and on the App Store page, and a way for you to see reports too (e.g. a Firestore console query on `reports` where status == open, or a Cloud Function that emails you) so you can act within 24 hours if a team's coaches don't.
 - [ ] **Test chat on two phones:** a chat the coach makes for a group shows up only for athletes in it; moving an athlete to another group adds or removes them; athletes can't post in announcement chats; Seen by updates when the other phone opens the chat.
