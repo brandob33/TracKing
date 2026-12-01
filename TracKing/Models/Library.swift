@@ -217,7 +217,7 @@ enum PlanScheduler {
 
     /// Puts one day's plan on the calendar, replacing anything already on that date.
     @MainActor
-    static func schedule(_ day: PlannedDay, on date: Date, in context: ModelContext, calendar: Calendar = .current) {
+    static func schedule(_ day: PlannedDay, on date: Date, from templateID: String? = nil, in context: ModelContext, calendar: Calendar = .current) {
         for workout in existingWorkouts(on: [date], in: context, calendar: calendar) {
             context.delete(workout)
         }
@@ -226,6 +226,7 @@ enum PlanScheduler {
         let sessionNumber = calendar.dateComponents([.day], from: monday, to: calendar.startOfDay(for: date)).day.map { $0 + 1 } ?? 1
         let workout = day.makeWorkout(on: date, sessionNumber: sessionNumber, calendar: calendar)
         workout.week = week
+        workout.sourceTemplateID = templateID
         context.insert(workout)
     }
 
@@ -238,6 +239,7 @@ enum PlanScheduler {
         focus: String,
         notes: String,
         weekOf monday: Date,
+        from templateID: String? = nil,
         in context: ModelContext,
         calendar: Calendar = .current
     ) {
@@ -253,8 +255,33 @@ enum PlanScheduler {
             }
             let workout = day.makeWorkout(on: date, sessionNumber: offset + 1, calendar: calendar)
             workout.week = week
+            workout.sourceTemplateID = templateID
             context.insert(workout)
         }
+    }
+
+    /// Sessions on the calendar scheduled from these Library plans, by template syncID.
+    @MainActor
+    static func scheduledSessions(from templateIDs: Set<String>, in context: ModelContext) -> [Workout] {
+        guard !templateIDs.isEmpty else { return [] }
+        let all = (try? context.fetch(FetchDescriptor<Workout>())) ?? []
+        return all.filter { $0.sourceTemplateID.map(templateIDs.contains) ?? false }
+    }
+
+    /// Takes a deleted plan's sessions off the calendar. Sessions with logged times stay, so
+    /// athletes keep their history. Returns how many stayed.
+    @MainActor
+    @discardableResult
+    static func removeSessions(from templateIDs: Set<String>, in context: ModelContext) -> Int {
+        var kept = 0
+        for workout in scheduledSessions(from: templateIDs, in: context) {
+            if workout.hasLoggedTimes {
+                kept += 1
+            } else {
+                context.delete(workout)
+            }
+        }
+        return kept
     }
 
     /// The dates a week plan would fill, for warning about what it replaces.

@@ -14,7 +14,8 @@ struct LibraryView: View {
     /// Edit mode: pick several items, then delete them together.
     @State private var editMode = EditMode.inactive
     @State private var selection = Set<PersistentIdentifier>()
-    @State private var isConfirmingDeleteSelected = false
+    /// What's waiting on the delete confirmation, from a swipe, Edit, or Delete Library.
+    @State private var pendingDelete: PendingDelete?
 
     var body: some View {
         NavigationStack {
@@ -33,7 +34,7 @@ struct LibraryView: View {
                         .tint(.primary)
                         .tag(week.persistentModelID)
                     }
-                    .onDelete { offsets in offsets.forEach { modelContext.delete(weeks[$0]) } }
+                    .onDelete { offsets in confirmDelete(weeks: offsets.map { weeks[$0] }) }
                 } header: {
                     Text("Week Plans")
                 } footer: {
@@ -56,7 +57,7 @@ struct LibraryView: View {
                         .tint(.primary)
                         .tag(workout.persistentModelID)
                     }
-                    .onDelete { offsets in offsets.forEach { modelContext.delete(workouts[$0]) } }
+                    .onDelete { offsets in confirmDelete(workouts: offsets.map { workouts[$0] }) }
                 } header: {
                     Text("Workouts")
                 } footer: {
@@ -121,8 +122,14 @@ struct LibraryView: View {
                             selection = selection.count == itemCount ? [] : allIDs
                         }
                         Spacer()
-                        Button("Delete \(selection.count)", role: .destructive) { isConfirmingDeleteSelected = true }
-                            .disabled(selection.isEmpty)
+                        Button("Delete \(selection.count)", role: .destructive) {
+                            confirmDelete(
+                                weeks: weeks.filter { selection.contains($0.persistentModelID) },
+                                workouts: workouts.filter { selection.contains($0.persistentModelID) },
+                                routines: routines.filter { selection.contains($0.persistentModelID) }
+                            )
+                        }
+                        .disabled(selection.isEmpty)
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {
@@ -140,14 +147,26 @@ struct LibraryView: View {
                 }
             }
             .confirmationDialog(
-                selection.count == 1 ? "Delete 1 item?" : "Delete \(selection.count) items?",
-                isPresented: $isConfirmingDeleteSelected,
-                titleVisibility: .visible
-            ) {
-                Button("Delete \(selection.count)", role: .destructive, action: deleteSelected)
+                pendingDelete?.title ?? "Delete?",
+                isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+                titleVisibility: .visible,
+                presenting: pendingDelete
+            ) { pending in
+                if pending.sessionCount > 0 {
+                    Button("Delete and Remove \(pending.sessionCount == 1 ? "1 Session" : "\(pending.sessionCount) Sessions")", role: .destructive) {
+                        delete(pending, removingSessions: true)
+                    }
+                    Button("Delete, Keep Sessions", role: .destructive) {
+                        delete(pending, removingSessions: false)
+                    }
+                } else {
+                    Button("Delete", role: .destructive) { delete(pending, removingSessions: false) }
+                }
                 Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("This removes them for every coach on your team and can't be undone. Sessions already on the calendar stay.")
+            } message: { pending in
+                Text(pending.sessionCount > 0
+                    ? "These plans are on the calendar. Removing their sessions takes them off the Workout tab for everyone. Sessions with logged times stay, so athletes keep their history. This can't be undone."
+                    : "This removes them for every coach on your team and can't be undone.")
             }
             .confirmationDialog("Delete from the Library?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
                 if !routines.isEmpty {
@@ -155,14 +174,17 @@ struct LibraryView: View {
                         routines.forEach(modelContext.delete)
                     }
                 }
-                Button("Delete Everything (\(itemCount))", role: .destructive) {
-                    weeks.forEach(modelContext.delete)
-                    workouts.forEach(modelContext.delete)
-                    routines.forEach(modelContext.delete)
+                Button("Delete Everything (\(itemCount))…", role: .destructive) {
+                    // Asks next whether to take the plans' sessions off the calendar too, once
+                    // this dialog has closed.
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(400))
+                        confirmDelete(weeks: weeks, workouts: workouts, routines: routines)
+                    }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This removes them for every coach on your team and can't be undone. Sessions already on the calendar stay.")
+                Text("This removes them for every coach on your team and can't be undone.")
             }
             .sheet(item: $sheet) { sheet in
                 switch sheet {
@@ -192,11 +214,35 @@ extension LibraryView {
         Set(weeks.map(\.persistentModelID) + workouts.map(\.persistentModelID) + routines.map(\.persistentModelID))
     }
 
-    /// Deletes the items picked in edit mode, then leaves edit mode.
-    fileprivate func deleteSelected() {
-        weeks.filter { selection.contains($0.persistentModelID) }.forEach(modelContext.delete)
-        workouts.filter { selection.contains($0.persistentModelID) }.forEach(modelContext.delete)
-        routines.filter { selection.contains($0.persistentModelID) }.forEach(modelContext.delete)
+    /// Items to delete, and how many calendar sessions the plans among them put there.
+    fileprivate struct PendingDelete {
+        var weeks: [WeekTemplate] = []
+        var workouts: [WorkoutTemplate] = []
+        var routines: [RoutineSeries] = []
+        var sessionCount = 0
+
+        var count: Int { weeks.count + workouts.count + routines.count }
+        var templateIDs: Set<String> { Set(weeks.map(\.syncID) + workouts.map(\.syncID)) }
+        var title: String { count == 1 ? "Delete 1 item?" : "Delete \(count) items?" }
+    }
+
+    /// Asks before deleting, counting the sessions scheduled from any plans being deleted.
+    fileprivate func confirmDelete(weeks: [WeekTemplate] = [], workouts: [WorkoutTemplate] = [], routines: [RoutineSeries] = []) {
+        var pending = PendingDelete(weeks: weeks, workouts: workouts, routines: routines)
+        guard pending.count > 0 else { return }
+        pending.sessionCount = PlanScheduler.scheduledSessions(from: pending.templateIDs, in: modelContext).count
+        pendingDelete = pending
+    }
+
+    /// Deletes the items, and the sessions their plans scheduled if asked, then leaves edit mode.
+    fileprivate func delete(_ pending: PendingDelete, removingSessions: Bool) {
+        if removingSessions {
+            PlanScheduler.removeSessions(from: pending.templateIDs, in: modelContext)
+        }
+        pending.weeks.forEach(modelContext.delete)
+        pending.workouts.forEach(modelContext.delete)
+        pending.routines.forEach(modelContext.delete)
+        pendingDelete = nil
         selection = []
         editMode = .inactive
     }

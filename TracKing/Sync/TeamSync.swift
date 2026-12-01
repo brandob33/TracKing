@@ -67,6 +67,8 @@ struct WorkoutDocument: Codable, Equatable {
     var dayGroups: [DayGroup]
     var weekID: String?
     var units: [UnitDocument]
+    /// The Library plan it was scheduled from. Missing on sessions made before this existed.
+    var sourceTemplateID: String?
 }
 
 struct EventGroupDocument: Codable, Equatable {
@@ -536,6 +538,7 @@ final class TeamSync {
         workout.location = document.location
         workout.groupCombinations = document.groupCombinations
         workout.dayGroups = document.dayGroups
+        if workout.sourceTemplateID != document.sourceTemplateID { workout.sourceTemplateID = document.sourceTemplateID }
 
         if let weekID = document.weekID {
             if let week = fetchOne(#Predicate<TrainingWeek> { $0.syncID == weekID }) {
@@ -743,7 +746,8 @@ final class TeamSync {
                         )
                     }
                 )
-            }
+            },
+            sourceTemplateID: workout.sourceTemplateID
         )
         write(document, to: teamRef.collection("workouts").document(workout.syncID))
     }

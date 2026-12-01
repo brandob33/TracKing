@@ -29,6 +29,8 @@ struct WeekPlanEditor: View {
     @State private var notes: String
     @State private var days: [PlannedDay]
     @State private var isScheduling = false
+    /// The new Library plan's ID once saved, so sessions scheduled from it remember where they came from.
+    @State private var savedTemplateID: String?
     /// After saving an import, the coach picks its week; the editor closes once that's done.
     @State private var closesAfterScheduling = false
     /// An imported week goes on the calendar when it's saved, starting on the week the sheet says.
@@ -111,7 +113,7 @@ struct WeekPlanEditor: View {
                 ScheduleSheet(kind: .week, initialDate: importedMonday, plannedDates: { monday in
                     PlanScheduler.plannedDates(for: days, weekOf: monday)
                 }) { monday in
-                    PlanScheduler.schedule(days: days, phase: phase, focus: focus, notes: notes, weekOf: monday, in: modelContext)
+                    PlanScheduler.schedule(days: days, phase: phase, focus: focus, notes: notes, weekOf: monday, from: savedTemplateID ?? template?.syncID, in: modelContext)
                 }
             }
         }
@@ -131,7 +133,9 @@ struct WeekPlanEditor: View {
             template.notes = notes
             template.days = days
         } else {
-            modelContext.insert(WeekTemplate(name: trimmedName, days: days, phase: phase, focus: focus, notes: notes))
+            let saved = WeekTemplate(name: trimmedName, days: days, phase: phase, focus: focus, notes: notes)
+            modelContext.insert(saved)
+            savedTemplateID = saved.syncID
         }
     }
 }
@@ -147,6 +151,8 @@ struct WorkoutPlanEditor: View {
 
     @State private var day: PlannedDay
     @State private var isScheduling = false
+    /// The new Library plan's ID once saved, so sessions scheduled from it remember where they came from.
+    @State private var savedTemplateID: String?
     @State private var closesAfterScheduling = false
     private let isImport: Bool
 
@@ -191,7 +197,7 @@ struct WorkoutPlanEditor: View {
                     if closesAfterScheduling { dismiss() }
                 }) {
                     ScheduleSheet(kind: .day, plannedDates: { [$0] }) { date in
-                        PlanScheduler.schedule(day, on: date, in: modelContext)
+                        PlanScheduler.schedule(day, on: date, from: savedTemplateID ?? template?.syncID, in: modelContext)
                     }
                 }
         }
@@ -202,7 +208,9 @@ struct WorkoutPlanEditor: View {
             template.name = trimmedTitle
             template.day = day
         } else {
-            modelContext.insert(WorkoutTemplate(name: trimmedTitle, day: day))
+            let saved = WorkoutTemplate(name: trimmedTitle, day: day)
+            modelContext.insert(saved)
+            savedTemplateID = saved.syncID
         }
     }
 }

@@ -76,6 +76,9 @@ final class Workout {
     /// Athletes the coach is timing apart from their group for this session only (see `PracticeGroups.swift`).
     var dayGroups: [DayGroup] = []
     var week: TrainingWeek?
+    /// The Library plan (`WeekTemplate` or `WorkoutTemplate` syncID) this session was scheduled
+    /// from, so deleting the plan can take its sessions off the calendar too.
+    var sourceTemplateID: String?
 
     @Relationship(deleteRule: .cascade, inverse: \WorkoutUnit.workout)
     var units: [WorkoutUnit] = []
@@ -117,6 +120,11 @@ final class Workout {
     }
 
     /// Number of reps with a logged time among this athlete's sets.
+    /// Whether anyone has logged a time in this session.
+    var hasLoggedTimes: Bool {
+        units.contains { unit in unit.sets.contains { !$0.results.isEmpty } }
+    }
+
     func loggedRepCount(for profile: AthleteProfile) -> Int {
         visibleSets(for: profile).reduce(0) { $0 + $1.results(forAthlete: profile.athleteID).count }
     }
