@@ -326,6 +326,14 @@ describe('coaches', () => {
   });
 });
 
+describe('push tokens', () => {
+  test('only the owner reads or writes their push tokens', async () => {
+    await assertSucceeds(setDoc(doc(as('athlete'), 'users/athlete/private/push'), { fcmTokens: ['t1'] }));
+    await assertFails(getDoc(doc(as('coach'), 'users/athlete/private/push')));
+    await assertFails(setDoc(doc(as('coach'), 'users/athlete/private/push'), { fcmTokens: ['x'] }));
+  });
+});
+
 describe('chat reports', () => {
   const report = (uid, chatID) => ({ chatID, messageID: 'm1', messageText: 'Hi', senderID: 'coach', reporterID: uid, reason: 'Harassment', status: 'open' });
 

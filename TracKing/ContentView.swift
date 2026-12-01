@@ -22,6 +22,11 @@ enum AthletePreview {
     }
 }
 
+/// The tabs, so the app can switch to one, e.g. Chat when a notification is tapped.
+enum AppTab: Hashable {
+    case workout, results, analytics, chat, library, team, profile, today, history
+}
+
 /// The app's root: sign in, set up the account the first time, then the tabs for that
 /// account type.
 struct ContentView: View {
@@ -36,6 +41,8 @@ struct ContentView: View {
     @State private var chats = ChatStore()
     @State private var isShowingSplash = true
     @AppStorage(AthletePreview.key) private var isPreviewingAsAthlete = false
+    /// The open tab, so a tapped chat notification can switch to Chat.
+    @State private var selectedTab: AppTab = .workout
 
     /// The athlete using this device, as opposed to teammates on the coach's roster.
     private var deviceAthlete: Athlete? {
@@ -95,6 +102,11 @@ struct ContentView: View {
         .environment(\.teamAccess, auth.access)
         .environment(\.eventGroupNames, Dictionary(eventGroups.map { ($0.groupID, $0.name) }, uniquingKeysWith: { first, _ in first }))
         .onChange(of: auth.account) { linkDeviceAthlete() }
+        .onChange(of: syncKey, initial: true) { selectedTab = firstTab }
+        .onChange(of: isPreviewingAsAthlete) { selectedTab = firstTab }
+        .onChange(of: NotificationRouter.shared.pendingChatID) { _, chatID in
+            if chatID != nil { selectedTab = .chat }
+        }
         .onChange(of: syncKey, initial: true) { startOrStopSync() }
         .task {
             auth.start()
@@ -128,6 +140,21 @@ struct ContentView: View {
         }
     }
 
+    /// Whether the athlete's tabs are showing: an athlete, or a coach trying the athlete view.
+    private var showsAthleteTabs: Bool {
+        auth.account?.role == .athlete || (AthletePreview.isAvailable && isPreviewingAsAthlete)
+    }
+
+    /// The first tab this person has: Today for athletes, and for coaches the first their
+    /// permissions show.
+    private var firstTab: AppTab {
+        if showsAthleteTabs { return .today }
+        let access = auth.access
+        if access.can(.timing) || access.can(.plan) { return .workout }
+        if access.can(.results) { return .results }
+        return .chat
+    }
+
     /// What team sync depends on: who's signed in, their team, what they can do there, and
     /// whether they're still waiting to be approved.
     private var syncKey: String {
@@ -154,37 +181,37 @@ struct ContentView: View {
     /// The coach's tabs, limited to what the head coach lets them do.
     private var coachTabs: some View {
         let access = auth.access
-        return TabView {
+        return TabView(selection: $selectedTab) {
             if access.can(.timing) || access.can(.plan) {
-                Tab("Workout", systemImage: "stopwatch.fill") {
+                Tab("Workout", systemImage: "stopwatch.fill", value: AppTab.workout) {
                     CoachWorkoutView()
                 }
             }
             if access.can(.timing) || access.can(.results) {
-                Tab("Results", systemImage: "list.number") {
+                Tab("Results", systemImage: "list.number", value: AppTab.results) {
                     CoachResultsView()
                 }
             }
             if access.can(.results) {
-                Tab("Analytics", systemImage: "chart.xyaxis.line") {
+                Tab("Analytics", systemImage: "chart.xyaxis.line", value: AppTab.analytics) {
                     CoachAnalyticsView()
                 }
             }
-            Tab("Chat", systemImage: "bubble.left.and.bubble.right.fill") {
+            Tab("Chat", systemImage: "bubble.left.and.bubble.right.fill", value: AppTab.chat) {
                 ChatListView()
             }
             .badge(chats.unreadCount)
             if access.can(.plan) {
-                Tab("Library", systemImage: "books.vertical.fill") {
+                Tab("Library", systemImage: "books.vertical.fill", value: AppTab.library) {
                     LibraryView()
                 }
             }
             if access.can(.roster) || access.can(.plan) {
-                Tab("Team", systemImage: "person.3.fill") {
+                Tab("Team", systemImage: "person.3.fill", value: AppTab.team) {
                     CoachView()
                 }
             }
-            Tab("Profile", systemImage: "person.crop.circle.fill") {
+            Tab("Profile", systemImage: "person.crop.circle.fill", value: AppTab.profile) {
                 CoachProfileView()
             }
         }
@@ -207,21 +234,21 @@ struct ContentView: View {
     }
 
     private var athleteTabs: some View {
-        TabView {
-            Tab("Today", systemImage: "figure.run") {
+        TabView(selection: $selectedTab) {
+            Tab("Today", systemImage: "figure.run", value: AppTab.today) {
                 DashboardView()
             }
-            Tab("History", systemImage: "clock.arrow.circlepath") {
+            Tab("History", systemImage: "clock.arrow.circlepath", value: AppTab.history) {
                 PastWorkoutsView()
             }
-            Tab("Analytics", systemImage: "chart.xyaxis.line") {
+            Tab("Analytics", systemImage: "chart.xyaxis.line", value: AppTab.analytics) {
                 AnalyticsView()
             }
-            Tab("Chat", systemImage: "bubble.left.and.bubble.right.fill") {
+            Tab("Chat", systemImage: "bubble.left.and.bubble.right.fill", value: AppTab.chat) {
                 ChatListView()
             }
             .badge(chats.unreadCount)
-            Tab("Profile", systemImage: "person.crop.circle.fill") {
+            Tab("Profile", systemImage: "person.crop.circle.fill", value: AppTab.profile) {
                 if let deviceAthlete {
                     ProfileView(athlete: deviceAthlete)
                 }

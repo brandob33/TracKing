@@ -5,6 +5,9 @@ import FirebaseAppCheck
 import GoogleSignIn
 
 @main struct MyApp: App {
+    /// Push notifications for chat: Apple's device token, Firebase Messaging, and taps.
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+
     init() {
         // App Check proves requests come from the real app, so no one else can spend the
         // Gemini budget. It has to be set before Firebase starts.

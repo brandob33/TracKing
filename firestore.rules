@@ -99,6 +99,12 @@ service cloud.firestore {
         && request.resource.data.role == resource.data.role;
       // Deleting the account in the app removes this document.
       allow delete: if signedIn() && request.auth.uid == uid;
+
+      // users/{uid}/private/push: this person's phones' push tokens. Only they (and the
+      // server, which ignores rules) can read or change them.
+      match /private/{doc} {
+        allow read, write: if signedIn() && request.auth.uid == uid;
+      }
     }
 
     // joinCodes/{code}: points the athletes' team code at its team. Anyone signed in can look

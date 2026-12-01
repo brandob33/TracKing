@@ -325,6 +325,8 @@ final class AuthModel {
             return
         }
         self.uid = uid
+        // Lets chat notifications reach this phone for this account.
+        PushTokenStore.shared.saveIfPossible()
         await loadAccount()
     }
 
@@ -491,6 +493,8 @@ final class AuthModel {
     }
 
     func signOut() {
+        // Stop this phone getting the account's chat notifications.
+        if let uid { PushTokenStore.shared.removeToken(for: uid) }
         try? Auth.auth().signOut()
         GIDSignIn.sharedInstance.signOut()
     }
@@ -660,6 +664,7 @@ final class AuthModel {
                 try await leaveTeam(teamID, uid: uid)
             }
         }
+        try? await db.collection("users").document(uid).collection("private").document("push").delete()
         try await db.collection("users").document(uid).delete()
 
         // Apple asks apps to revoke the token so the app no longer shows under the person's

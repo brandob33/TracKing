@@ -7,6 +7,7 @@ struct ChatListView: View {
     @Environment(AuthModel.self) private var auth
     @Environment(\.eventGroupNames) private var eventGroupNames
     @State private var isAddingChat = false
+    @State private var path = NavigationPath()
     /// Open message reports, watched for coaches who manage chats.
     @State private var reports: ChatReportsModel?
 
@@ -17,7 +18,7 @@ struct ChatListView: View {
     private var openReportCount: Int { reports?.reports.count ?? 0 }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List(store.sortedChats) { chat in
                 NavigationLink(value: chat.id) {
                     ChatRow(
@@ -82,6 +83,16 @@ struct ChatListView: View {
                         Button("New Chat", systemImage: "square.and.pencil") { isAddingChat = true }
                     }
                 }
+            }
+            .task {
+                // Ask for notifications the first time chat is opened, when they mean something.
+                if store.isActive { await NotificationPermission.requestIfNeeded() }
+            }
+            .onChange(of: NotificationRouter.shared.pendingChatID, initial: true) { _, chatID in
+                // A tapped notification opens its chat.
+                guard let chatID else { return }
+                path = NavigationPath([chatID])
+                NotificationRouter.shared.pendingChatID = nil
             }
             .onAppear {
                 guard reports == nil, store.canManageChats, let teamID = store.teamID else { return }

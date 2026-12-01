@@ -39,8 +39,15 @@ struct ChatThreadView: View {
                 model = ChatThreadModel(chatID: chatID, store: store)
             }
             model?.start()
+            // This chat's own messages shouldn't pop up as banners while it's open.
+            NotificationRouter.shared.visibleChatID = chatID
         }
-        .onDisappear { model?.stop() }
+        .onDisappear {
+            model?.stop()
+            if NotificationRouter.shared.visibleChatID == chatID {
+                NotificationRouter.shared.visibleChatID = nil
+            }
+        }
     }
 
     private func thread(model: ChatThreadModel, chat: Chat) -> some View {
