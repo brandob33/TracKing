@@ -2,19 +2,20 @@ import SwiftUI
 import SwiftData
 
 /// An athlete's own workout for the day, e.g. over the summer or when training alone.
-/// **Timing** is a Track Board card for just them: GO, Finish, and rest starts by itself, with
-/// each time saved straight to their account. **Plan** is the full workout with every rep's time.
+/// **Plan** comes first, since the warm-up is the first thing they look at. **Timing** is a
+/// Track Board card for just them: GO, Finish, and rest starts by itself, with each time saved
+/// straight to their account.
 struct AthleteWorkoutView: View {
     let workout: Workout
 
     @Query private var athletes: [Athlete]
     @Environment(\.athleteProfile) private var profile
     @Environment(TrackBoardModel.self) private var board
-    @State private var mode = Mode.timing
+    @State private var mode = Mode.plan
 
     enum Mode: String, CaseIterable {
-        case timing = "Timing"
         case plan = "Plan"
+        case timing = "Timing"
     }
 
     /// The athlete using this device. Timing is only ever for them.
@@ -46,7 +47,16 @@ struct AthleteWorkoutView: View {
         .background(Color.screenBackground)
         .navigationTitle("Session \(workout.sessionNumber)")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { board.workoutTitle = workout.title }
+        .onAppear {
+            board.workoutTitle = workout.title
+            // Coming back mid-rep or mid-rest: open on the clock instead of the plan.
+            if let athlete {
+                let lane = board.lane(GroupSession(workout: workout, personalAthlete: athlete).id)
+                if lane.isRunning || lane.rest != nil {
+                    mode = .timing
+                }
+            }
+        }
     }
 }
 

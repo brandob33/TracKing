@@ -84,11 +84,18 @@ struct GroupSession: Identifiable {
     /// Set when an athlete is timing themselves: the session covers only them.
     let personalAthlete: Athlete?
 
-    /// Stable for the day, e.g. "shortSprint+shortHurdles", "day.<id>" for a day group,
-    /// or "self.<athleteID>" for an athlete timing themselves.
+    /// Stable for the day and unique to this workout, e.g. "<workoutID>/shortSprint+shortHurdles",
+    /// "<workoutID>/day.<id>" for a day group, or "<workoutID>/self.<athleteID>" for an athlete
+    /// timing themselves. The workout is part of it so the same group on another day gets its
+    /// own lane: a rest started Monday doesn't show up on Tuesday.
     var id: String {
-        if let personalAthlete { return "self.\(personalAthlete.athleteID)" }
-        return dayGroup.map { "day.\($0.id)" } ?? groupIDs.joined(separator: "+")
+        let lane: String
+        if let personalAthlete {
+            lane = "self.\(personalAthlete.athleteID)"
+        } else {
+            lane = dayGroup.map { "day.\($0.id)" } ?? groupIDs.joined(separator: "+")
+        }
+        return "\(workout.syncID)/\(lane)"
     }
 
     /// Whether this is one athlete timing themselves, rather than a coach timing a group.
