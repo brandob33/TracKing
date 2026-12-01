@@ -55,6 +55,9 @@ struct LibraryView: View {
                         .tint(.primary)
                         .tag(week.persistentModelID)
                         .contextMenu {
+                            Button(week.lastScheduled == nil ? "Schedule…" : "Schedule Again…", systemImage: "calendar.badge.plus") {
+                                sheet = .scheduleWeek(week)
+                            }
                             MoveToFolderMenu(currentFolder: week.folder, folders: folders, onMove: { week.folder = $0 }) {
                                 newFolder = NewFolderRequest(weeks: [week])
                             }
@@ -83,6 +86,9 @@ struct LibraryView: View {
                         .tint(.primary)
                         .tag(workout.persistentModelID)
                         .contextMenu {
+                            Button(workout.lastScheduled == nil ? "Schedule…" : "Schedule Again…", systemImage: "calendar.badge.plus") {
+                                sheet = .scheduleWorkout(workout)
+                            }
                             MoveToFolderMenu(currentFolder: workout.folder, folders: folders, onMove: { workout.folder = $0 }) {
                                 newFolder = NewFolderRequest(workouts: [workout])
                             }
@@ -227,6 +233,8 @@ struct LibraryView: View {
                 case .newRoutine: RoutineEditor(routine: nil)
                 case .routine(let routine): RoutineEditor(routine: routine)
                 case .importPDF: PlanImportView()
+                case .scheduleWeek(let week): WeekPlanEditor(template: week, schedulesOnSave: true)
+                case .scheduleWorkout(let workout): WorkoutPlanEditor(template: workout, schedulesOnSave: true)
                 }
             }
         }
@@ -274,6 +282,9 @@ enum LibrarySheet: Identifiable {
     case newRoutine
     case routine(RoutineSeries)
     case importPDF
+    /// Edit a plan, then put it back on the calendar.
+    case scheduleWeek(WeekTemplate)
+    case scheduleWorkout(WorkoutTemplate)
 
     var id: String {
         switch self {
@@ -284,6 +295,8 @@ enum LibrarySheet: Identifiable {
         case .newRoutine: "newRoutine"
         case .routine(let routine): "routine-\(routine.persistentModelID.hashValue)"
         case .importPDF: "import"
+        case .scheduleWeek(let week): "schedule-week-\(week.persistentModelID.hashValue)"
+        case .scheduleWorkout(let workout): "schedule-workout-\(workout.persistentModelID.hashValue)"
         }
     }
 }

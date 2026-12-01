@@ -210,6 +210,9 @@ struct LibraryFolderView: View {
                             sheet = .week(week)
                         }
                         .contextMenu {
+                            Button(week.lastScheduled == nil ? "Schedule…" : "Schedule Again…", systemImage: "calendar.badge.plus") {
+                                sheet = .scheduleWeek(week)
+                            }
                             MoveToFolderMenu(currentFolder: week.folder, folders: folders, onMove: { week.folder = $0 }) {
                                 newFolder = NewFolderRequest(weeks: [week])
                             }
@@ -227,6 +230,9 @@ struct LibraryFolderView: View {
                             sheet = .workout(workout)
                         }
                         .contextMenu {
+                            Button(workout.lastScheduled == nil ? "Schedule…" : "Schedule Again…", systemImage: "calendar.badge.plus") {
+                                sheet = .scheduleWorkout(workout)
+                            }
                             MoveToFolderMenu(currentFolder: workout.folder, folders: folders, onMove: { workout.folder = $0 }) {
                                 newFolder = NewFolderRequest(workouts: [workout])
                             }
@@ -248,7 +254,7 @@ struct LibraryFolderView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu("Folder", systemImage: "ellipsis.circle") {
-                    Button("Repeat 52 Weeks Later…", systemImage: "arrow.clockwise") { isConfirmingRepeat = true }
+                    Button("Schedule Folder…", systemImage: "calendar.badge.plus") { isConfirmingRepeat = true }
                         .disabled(repeatable.weeks.isEmpty && repeatable.workouts.isEmpty)
                     Button("Rename Folder…", systemImage: "pencil") {
                         newName = folder.name
@@ -262,14 +268,10 @@ struct LibraryFolderView: View {
                 }
             }
         }
-        .confirmationDialog("Repeat this folder 52 weeks later?", isPresented: $isConfirmingRepeat, titleVisibility: .visible) {
-            Button("Add to Calendar") {
-                let plans = repeatable
-                repeatedCount = PlanScheduler.repeatLater(weeks: plans.weeks, workouts: plans.workouts, in: modelContext)
+        .sheet(isPresented: $isConfirmingRepeat) {
+            FolderScheduleSheet(weeks: repeatable.weeks, workouts: repeatable.workouts) { count in
+                repeatedCount = count
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(repeatMessage)
         }
         .alert("Rename Folder", isPresented: $isRenaming) {
             TextField("Name", text: $newName)
@@ -288,23 +290,11 @@ struct LibraryFolderView: View {
             switch sheet {
             case .week(let week): WeekPlanEditor(template: week)
             case .workout(let workout): WorkoutPlanEditor(template: workout)
+            case .scheduleWeek(let week): WeekPlanEditor(template: week, schedulesOnSave: true)
+            case .scheduleWorkout(let workout): WorkoutPlanEditor(template: workout, schedulesOnSave: true)
             default: EmptyView()
             }
         }
-    }
-
-    /// What repeating will do: how many plans, starting when, and what it would replace.
-    private var repeatMessage: String {
-        let plans = repeatable
-        let dates = PlanScheduler.repeatDates(weeks: plans.weeks, workouts: plans.workouts).sorted()
-        let count = plans.weeks.count + plans.workouts.count
-        guard let first = dates.first else { return "None of these plans has been on the calendar yet." }
-        let replaced = PlanScheduler.existingWorkouts(on: dates, in: modelContext).count
-        var text = "\(count == 1 ? "1 plan" : "\(count) plans") will go on the calendar starting \(first.formatted(date: .abbreviated, time: .omitted)), on the same weekdays as last time."
-        if replaced > 0 {
-            text += " This replaces \(replaced == 1 ? "1 session" : "\(replaced) sessions") already on those days."
-        }
-        return text
     }
 
     private func detail(_ base: String, _ lastScheduled: Date?) -> String {
@@ -317,5 +307,85 @@ struct LibraryFolderView: View {
             LibraryRow(title: title, detail: detail, systemImage: systemImage)
         }
         .tint(.primary)
+    }
+}
+
+/// Puts a whole folder back on the calendar starting the week the coach picks (52 weeks after it
+/// was first used, by default). Every plan keeps its place relative to the first, on the same
+/// weekdays. To change a plan first, use Schedule Again on it instead.
+private struct FolderScheduleSheet: View {
+    let weeks: [WeekTemplate]
+    let workouts: [WorkoutTemplate]
+    let onScheduled: (Int) -> Void
+
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+    @State private var start: Date
+
+    private let calendar = Calendar.current
+    /// The Monday of the earliest plan, as it was last used.
+    private let firstMonday: Date?
+
+    init(weeks: [WeekTemplate], workouts: [WorkoutTemplate], onScheduled: @escaping (Int) -> Void) {
+        self.weeks = weeks
+        self.workouts = workouts
+        self.onScheduled = onScheduled
+        let earliest = (weeks.compactMap(\.lastScheduled) + workouts.compactMap(\.lastScheduled)).min()
+        let monday = earliest.map { Calendar.current.monday(onOrBefore: $0) }
+        firstMonday = monday
+        _start = State(initialValue: PlanScheduler.suggestedDate(after: monday) ?? .now)
+    }
+
+    /// Whole weeks from where the folder was to where it's going.
+    private var shift: Int {
+        guard let firstMonday else { return 0 }
+        let target = calendar.monday(onOrBefore: start)
+        return calendar.dateComponents([.weekOfYear], from: firstMonday, to: target).weekOfYear ?? 0
+    }
+
+    var body: some View {
+        let dates = PlanScheduler.repeatDates(weeks: weeks, workouts: workouts, byWeeks: shift).sorted()
+        let replacing = PlanScheduler.existingWorkouts(on: dates, in: modelContext).count
+        let count = weeks.count + workouts.count
+
+        NavigationStack {
+            Form {
+                Section {
+                    DatePicker("First week", selection: $start, displayedComponents: .date)
+                        .datePickerStyle(.graphical)
+                } footer: {
+                    if let first = dates.first, let last = dates.last {
+                        Text("\(count == 1 ? "1 plan goes" : "\(count) plans go") on the calendar \(first.formatted(.dateTime.month(.abbreviated).day().year())) to \(last.formatted(.dateTime.month(.abbreviated).day().year())), on the same weekdays and spacing as last time.")
+                    } else {
+                        Text("None of these plans has been on the calendar yet. Use Schedule on each one.")
+                    }
+                }
+                if replacing > 0 {
+                    Section {
+                        Label(replacing == 1 ? "Replaces 1 session already on those days." : "Replaces \(replacing) sessions already on those days.", systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(Theme.rest)
+                    }
+                }
+                Section {
+                    Text("To change a workout or move a day first, close this and long-press the plan, then choose Schedule Again.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("Schedule Folder")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", role: .cancel) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Schedule") {
+                        onScheduled(PlanScheduler.repeatLater(weeks: weeks, workouts: workouts, byWeeks: shift, in: modelContext))
+                        dismiss()
+                    }
+                    .disabled(dates.isEmpty)
+                }
+            }
+        }
     }
 }

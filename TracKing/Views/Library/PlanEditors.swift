@@ -36,11 +36,16 @@ struct WeekPlanEditor: View {
     /// An imported week goes on the calendar when it's saved, starting on the week the sheet says.
     private let importedMonday: Date?
     private let isImport: Bool
+    /// Opened with Schedule Again: Save puts it back on the calendar, after any changes.
+    private let schedulesOnSave: Bool
 
-    init(template: WeekTemplate?, imported: WeekImport? = nil) {
+    /// - Parameter schedulesOnSave: Save also puts the week on the calendar, suggesting 52 weeks
+    ///   after it was last used.
+    init(template: WeekTemplate?, imported: WeekImport? = nil, schedulesOnSave: Bool = false) {
         self.template = template
-        self.importedMonday = imported?.startDate
+        self.importedMonday = imported?.startDate ?? PlanScheduler.suggestedDate(after: template?.lastScheduled)
         self.isImport = imported != nil
+        self.schedulesOnSave = schedulesOnSave
         _name = State(initialValue: imported?.name ?? template?.name ?? "")
         _phase = State(initialValue: imported?.phase ?? template?.phase ?? "")
         _focus = State(initialValue: imported?.focus ?? template?.focus ?? "")
@@ -94,9 +99,9 @@ struct WeekPlanEditor: View {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
+                    Button(schedulesOnSave ? "Save & Schedule" : "Save") {
                         save()
-                        if isImport {
+                        if isImport || schedulesOnSave {
                             // Saved to the Library; now put it on the calendar so it shows on the Workout tab.
                             closesAfterScheduling = true
                             isScheduling = true
@@ -155,10 +160,15 @@ struct WorkoutPlanEditor: View {
     @State private var savedTemplateID: String?
     @State private var closesAfterScheduling = false
     private let isImport: Bool
+    /// Opened with Schedule Again: Save puts it back on the calendar, after any changes.
+    private let schedulesOnSave: Bool
 
-    init(template: WorkoutTemplate?, imported: PlannedDay? = nil) {
+    /// - Parameter schedulesOnSave: Save also puts the workout on the calendar, suggesting 52
+    ///   weeks after it was last used.
+    init(template: WorkoutTemplate?, imported: PlannedDay? = nil, schedulesOnSave: Bool = false) {
         self.template = template
         self.isImport = imported != nil
+        self.schedulesOnSave = schedulesOnSave
         _day = State(initialValue: imported ?? template?.day ?? PlannedDay())
     }
 
@@ -174,9 +184,9 @@ struct WorkoutPlanEditor: View {
                         Button("Cancel") { dismiss() }
                     }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Save") {
+                        Button(schedulesOnSave ? "Save & Schedule" : "Save") {
                             save()
-                            if isImport {
+                            if isImport || schedulesOnSave {
                                 // Saved to the Library; now pick its date so it shows on the Workout tab.
                                 closesAfterScheduling = true
                                 isScheduling = true
@@ -196,7 +206,7 @@ struct WorkoutPlanEditor: View {
                 .sheet(isPresented: $isScheduling, onDismiss: {
                     if closesAfterScheduling { dismiss() }
                 }) {
-                    ScheduleSheet(kind: .day, plannedDates: { [$0] }) { date in
+                    ScheduleSheet(kind: .day, initialDate: PlanScheduler.suggestedDate(after: template?.lastScheduled), plannedDates: { [$0] }) { date in
                         PlanScheduler.schedule(day, on: date, from: savedTemplateID ?? template?.syncID, in: modelContext)
                     }
                 }

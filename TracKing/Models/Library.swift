@@ -285,6 +285,12 @@ enum PlanScheduler {
         }
     }
 
+    /// Where to suggest scheduling a plan again: 52 weeks after it was last used (same weekday),
+    /// or `nil` if it's never been on the calendar.
+    static func suggestedDate(after lastScheduled: Date?, calendar: Calendar = .current) -> Date? {
+        lastScheduled.flatMap { calendar.date(byAdding: .weekOfYear, value: 52, to: $0) }
+    }
+
     /// A month's folder name, e.g. "November 2026".
     static func monthFolder(for date: Date, calendar: Calendar = .current) -> String {
         date.formatted(.dateTime.month(.wide).year())
