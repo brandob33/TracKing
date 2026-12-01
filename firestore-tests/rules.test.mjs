@@ -326,6 +326,25 @@ describe('coaches', () => {
   });
 });
 
+describe('chat reports', () => {
+  const report = (uid, chatID) => ({ chatID, messageID: 'm1', messageText: 'Hi', senderID: 'coach', reporterID: uid, reason: 'Harassment', status: 'open' });
+
+  test('members report messages in chats they are in, as themselves', async () => {
+    await assertSucceeds(setDoc(doc(as('athlete'), `teams/${TEAM}/reports/r1`), report('athlete', 'men')));
+    await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/reports/r2`), report('athlete2', 'men')));
+    await assertFails(setDoc(doc(as('athlete2'), `teams/${TEAM}/reports/r3`), report('athlete2', 'men')));
+    await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/reports/r4`), { ...report('athlete', 'men'), status: 'resolved' }));
+  });
+
+  test('only chat coaches read and resolve reports', async () => {
+    await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), `teams/${TEAM}/reports/r1`), report('athlete', 'men')));
+    await assertFails(getDoc(doc(as('athlete'), `teams/${TEAM}/reports/r1`)));
+    await assertFails(getDoc(doc(as('asst'), `teams/${TEAM}/reports/r1`)));
+    await assertSucceeds(getDocs(collection(as('coach'), `teams/${TEAM}/reports`)));
+    await assertSucceeds(updateDoc(doc(as('coach'), `teams/${TEAM}/reports/r1`), { status: 'resolved' }));
+  });
+});
+
 describe('import guide', () => {
   test('coaches read it, plan coaches write it, athletes neither', async () => {
     await assertSucceeds(setDoc(doc(as('coach'), `teams/${TEAM}/importGuide/main`), { text: 'B = bands' }));

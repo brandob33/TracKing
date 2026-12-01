@@ -232,6 +232,15 @@ service cloud.firestore {
         }
       }
 
+      // Reports of chat messages. Anyone in the chat can report a message as themselves; coaches
+      // with chat permission read and resolve them. Reporters can't read others' reports.
+      match /reports/{report} {
+        allow create: if canSeeChat(team, chatData(team, request.resource.data.chatID))
+          && request.resource.data.reporterID == request.auth.uid
+          && request.resource.data.status == 'open';
+        allow read, update, delete: if can(team, 'chats');
+      }
+
       // The coaches' reading guide for imports: how their sheets are laid out, for the AI.
       match /importGuide/{doc} {
         allow read: if isCoach(team);

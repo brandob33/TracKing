@@ -18,6 +18,8 @@ struct UserAccount: Codable, Equatable {
     /// The team they coach or belong to, once they've created or joined one.
     var teamID: String?
     var createdAt: Date = .now
+    /// People this person blocked in chat, by account ID. Their messages are hidden from them.
+    var blockedIDs: [String]?
 }
 
 /// `teams/{teamID}`: a team, and the code athletes type to join it.
@@ -574,6 +576,22 @@ final class AuthModel {
         await loadTeam()
     }
 
+    /// People this person has blocked in chat.
+    var blockedIDs: Set<String> {
+        Set(account?.blockedIDs ?? [])
+    }
+
+    /// Blocks or unblocks someone in chat. Saved on the account, so it follows them to any phone.
+    func setBlocked(_ personID: String, _ isBlocked: Bool) async throws {
+        guard let uid, account != nil, personID != uid else { return }
+        try await db.collection("users").document(uid).updateData([
+            "blockedIDs": isBlocked ? FieldValue.arrayUnion([personID]) : FieldValue.arrayRemove([personID]),
+        ])
+        var blocked = blockedIDs
+        if isBlocked { blocked.insert(personID) } else { blocked.remove(personID) }
+        account?.blockedIDs = blocked.sorted()
+    }
+
     /// Changes the account's name, and the name the team sees.
     func updateName(_ name: String) async throws {
         guard let uid, account != nil else { throw AccountError.notSignedIn }
@@ -657,7 +675,7 @@ final class AuthModel {
     private func deleteTeam(_ teamID: String) async throws {
         let teamRef = db.collection("teams").document(teamID)
         // Members last, since the rules check the coach's member document for every other delete.
-        for collection in ["results", "workouts", "weeks", "eventGroups", "series", "templates", "importGuide"] {
+        for collection in ["results", "workouts", "weeks", "eventGroups", "series", "templates", "importGuide", "reports"] {
             try await deleteAll(try await teamRef.collection(collection).getDocuments().documents.map(\.reference))
         }
         for chat in try await teamRef.collection("chats").getDocuments().documents {

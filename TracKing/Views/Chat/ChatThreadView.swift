@@ -4,10 +4,13 @@ import SwiftUI
 /// athlete). Your own messages show who's seen them; tap that for the full list.
 struct ChatThreadView: View {
     @Environment(ChatStore.self) private var store
+    @Environment(AuthModel.self) private var auth
     @State private var model: ChatThreadModel?
     @State private var draft = ""
     @State private var infoMessage: ChatMessage?
     @State private var isShowingMembers = false
+    @State private var reporting: ChatMessage?
+    @State private var blocking: ChatMessage?
     private let chatID: String
 
     init(chatID: String) {
@@ -42,17 +45,27 @@ struct ChatThreadView: View {
 
     private func thread(model: ChatThreadModel, chat: Chat) -> some View {
         let lastMineID = model.messages.last(where: model.isMine)?.id
+        // Messages from people this person blocked are hidden, everywhere.
+        let blocked = auth.blockedIDs
+        let messages = model.messages.filter { !blocked.contains($0.senderID) }
+        let hiddenCount = model.messages.count - messages.count
 
         return ScrollView {
             LazyVStack(spacing: 2) {
-                if model.messages.isEmpty {
+                if hiddenCount > 0 {
+                    Label(hiddenCount == 1 ? "1 message from someone you blocked is hidden" : "\(hiddenCount) messages from people you blocked are hidden", systemImage: "eye.slash")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 8)
+                }
+                if messages.isEmpty {
                     Text(model.canPost ? "No messages yet. Say hi." : "No announcements yet.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .padding(.top, 40)
                 }
-                ForEach(Array(model.messages.enumerated()), id: \.element.id) { index, message in
-                    let previous = index > 0 ? model.messages[index - 1] : nil
+                ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
+                    let previous = index > 0 ? messages[index - 1] : nil
                     if previous.map({ !Calendar.current.isDate($0.sentAt, inSameDayAs: message.sentAt) }) ?? true {
                         Text(message.sentAt, format: .dateTime.weekday(.wide).month(.abbreviated).day())
                             .font(.caption.weight(.semibold))
@@ -65,7 +78,9 @@ struct ChatThreadView: View {
                         showsSender: !model.isMine(message) && previous?.senderID != message.senderID,
                         canDelete: model.canDelete(message),
                         onInfo: { infoMessage = message },
-                        onDelete: { model.delete(message) }
+                        onDelete: { model.delete(message) },
+                        onReport: { reporting = message },
+                        onBlock: { blocking = message }
                     )
                     .padding(.top, previous?.senderID == message.senderID ? 0 : 6)
                     if message.id == lastMineID {
@@ -105,6 +120,26 @@ struct ChatThreadView: View {
         .sheet(isPresented: $isShowingMembers) {
             ChatMembersView(chat: chat)
         }
+        .sheet(item: $reporting) { message in
+            ReportMessageView(message: message, chatID: chat.id)
+        }
+        .confirmationDialog(
+            "Block \(blocking?.senderName.isEmpty == false ? blocking!.senderName : "this person")?",
+            isPresented: Binding(get: { blocking != nil }, set: { if !$0 { blocking = nil } }),
+            titleVisibility: .visible,
+            presenting: blocking
+        ) { message in
+            Button("Block", role: .destructive) {
+                Task { try? await auth.setBlocked(message.senderID, true) }
+            }
+            Button("Block and Report…", role: .destructive) {
+                Task { try? await auth.setBlocked(message.senderID, true) }
+                reporting = message
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("You won't see their messages in any chat. They aren't told. You can unblock them from Blocked People in the Chat tab.")
+        }
     }
 
     private func composer(model: ChatThreadModel) -> some View {
@@ -139,6 +174,8 @@ private struct MessageBubble: View {
     let canDelete: Bool
     let onInfo: () -> Void
     let onDelete: () -> Void
+    let onReport: () -> Void
+    let onBlock: () -> Void
 
     var body: some View {
         HStack {
@@ -162,6 +199,11 @@ private struct MessageBubble: View {
                         Button("Info", systemImage: "info.circle", action: onInfo)
                         if canDelete {
                             Button("Delete", systemImage: "trash", role: .destructive, action: onDelete)
+                        }
+                        if !isMine {
+                            Divider()
+                            Button("Report…", systemImage: "exclamationmark.bubble", action: onReport)
+                            Button("Block \(message.senderName.isEmpty ? "Sender" : message.senderName)", systemImage: "hand.raised", role: .destructive, action: onBlock)
                         }
                     }
                     .accessibilityLabel("\(isMine ? "You" : message.senderName): \(message.text)")
@@ -204,6 +246,76 @@ private struct SeenCaption: View {
         }
         .padding(.top, 2)
         .padding(.horizontal, 4)
+    }
+}
+
+// MARK: - Reporting
+
+/// Reports a message to the team's chat coaches, with a reason and an optional note.
+private struct ReportMessageView: View {
+    let message: ChatMessage
+    let chatID: String
+    @Environment(ChatStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var reason = ReportReason.harassment
+    @State private var note = ""
+    @State private var isSending = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(message.senderName.isEmpty ? "Unnamed" : message.senderName)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Text(message.text)
+                    }
+                    .padding(.vertical, 2)
+                }
+                Section("Why are you reporting it?") {
+                    Picker("Reason", selection: $reason) {
+                        ForEach(ReportReason.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                }
+                Section {
+                    TextField("Anything else (optional)", text: $note, axis: .vertical)
+                        .lineLimit(2...5)
+                } footer: {
+                    if let errorMessage {
+                        Text(errorMessage).foregroundStyle(.red)
+                    } else {
+                        Text("Your team's coaches see the report and who sent it. The person you report isn't told. If someone is in danger, contact emergency services.")
+                    }
+                }
+            }
+            .navigationTitle("Report Message")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", role: .cancel) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Send", action: send).disabled(isSending)
+                }
+            }
+        }
+    }
+
+    private func send() {
+        isSending = true
+        Task {
+            do {
+                try await store.report(message, in: chatID, reason: reason, note: note)
+                dismiss()
+            } catch {
+                errorMessage = error.localizedDescription
+                isSending = false
+            }
+        }
     }
 }
 
@@ -329,6 +441,7 @@ private struct ChatMembersView: View {
         ChatThreadView(model: .preview(store: store))
     }
     .environment(store)
+    .environment(AuthModel())
 }
 
 #Preview("Message Info") {
@@ -338,4 +451,5 @@ private struct ChatMembersView: View {
         MessageInfoView(message: model.messages[3], model: model)
     }
     .environment(store)
+    .environment(AuthModel())
 }

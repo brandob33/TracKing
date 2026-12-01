@@ -4,14 +4,28 @@ import SwiftData
 /// The Chat tab: every chat this person is in, newest message first. Coaches add chats here.
 struct ChatListView: View {
     @Environment(ChatStore.self) private var store
+    @Environment(AuthModel.self) private var auth
     @Environment(\.eventGroupNames) private var eventGroupNames
     @State private var isAddingChat = false
+    /// Open message reports, watched for coaches who manage chats.
+    @State private var reports: ChatReportsModel?
+
+    private enum Destination: Hashable {
+        case reports, blocked
+    }
+
+    private var openReportCount: Int { reports?.reports.count ?? 0 }
 
     var body: some View {
         NavigationStack {
             List(store.sortedChats) { chat in
                 NavigationLink(value: chat.id) {
-                    ChatRow(chat: chat, isUnread: store.isUnread(chat), summary: chat.audienceSummary(eventGroupNames: eventGroupNames))
+                    ChatRow(
+                        chat: chat,
+                        isUnread: store.isUnread(chat) && !(chat.lastSenderID.map(auth.blockedIDs.contains) ?? false),
+                        summary: chat.audienceSummary(eventGroupNames: eventGroupNames),
+                        isFromBlocked: chat.lastSenderID.map(auth.blockedIDs.contains) ?? false
+                    )
                 }
             }
             .overlay {
@@ -35,12 +49,45 @@ struct ChatListView: View {
             .navigationDestination(for: String.self) { chatID in
                 ChatThreadView(chatID: chatID)
             }
+            .navigationDestination(for: Destination.self) { destination in
+                switch destination {
+                case .reports:
+                    if let reports { ChatReportsView(model: reports) }
+                case .blocked:
+                    BlockedPeopleView()
+                }
+            }
             .toolbar {
+                if store.isActive {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Menu {
+                            if store.canManageChats {
+                                NavigationLink(value: Destination.reports) {
+                                    Label(openReportCount > 0 ? "Reports (\(openReportCount))" : "Reports", systemImage: "exclamationmark.bubble")
+                                }
+                            }
+                            NavigationLink(value: Destination.blocked) {
+                                Label("Blocked People", systemImage: "hand.raised")
+                            }
+                        } label: {
+                            Image(systemName: openReportCount > 0 ? "exclamationmark.bubble.fill" : "ellipsis.circle")
+                                .symbolRenderingMode(.hierarchical)
+                                .foregroundStyle(openReportCount > 0 ? Theme.rest : Theme.blue)
+                        }
+                        .accessibilityLabel(openReportCount > 0 ? "Chat options, \(openReportCount) open reports" : "Chat options")
+                    }
+                }
                 if store.canManageChats && store.isActive {
                     ToolbarItem(placement: .primaryAction) {
                         Button("New Chat", systemImage: "square.and.pencil") { isAddingChat = true }
                     }
                 }
+            }
+            .onAppear {
+                guard reports == nil, store.canManageChats, let teamID = store.teamID else { return }
+                let model = ChatReportsModel(teamID: teamID)
+                model.start()
+                reports = model
             }
             .sheet(isPresented: $isAddingChat) {
                 ChatEditorView(chat: nil)
@@ -53,6 +100,8 @@ private struct ChatRow: View {
     let chat: Chat
     let isUnread: Bool
     let summary: String
+    /// The latest message is from someone this person blocked, so its text isn't shown.
+    var isFromBlocked = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -76,7 +125,10 @@ private struct ChatRow: View {
                 }
                 HStack(alignment: .top) {
                     Group {
-                        if let text = chat.lastMessageText {
+                        if isFromBlocked {
+                            Text("Message hidden")
+                                .italic()
+                        } else if let text = chat.lastMessageText {
                             Text("\(chat.lastSenderName ?? ""): \(text)")
                         } else {
                             Text(summary)
@@ -290,6 +342,7 @@ private struct CheckRow: View {
 #Preview("Chats") {
     ChatListView()
         .environment(ChatStore.preview())
+        .environment(AuthModel())
 }
 
 #Preview("New Chat") {
