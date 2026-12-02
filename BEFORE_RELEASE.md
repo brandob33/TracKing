@@ -43,7 +43,9 @@ Import from PDF sends the coach's PDF (page images and text) to Google's Gemini 
 ## Chat
 
 - [x] **Push notifications for chat (code).** FirebaseMessaging + Push Notifications capability in the app; the `notifyOnChatMessage` Cloud Function (functions/index.js, deployed 2026-11-30) pushes each message to everyone in the chat except the sender and anyone who blocked them. Image cleanup policy set (1 day).
-- [ ] **APNs key for push.** Apple Developer > Keys > create a key with Apple Push Notifications service (APNs), then Firebase console > Project settings > Cloud Messaging > Apple app configuration > upload the .p8 with its Key ID and your Team ID. Without it, no notifications arrive. Test on a real iPhone (the Simulator can't get remote pushes reliably).
+- [x] **"New week" notification for athletes.** The `notifyOnWeekPosted` Cloud Function (deployed 2026-12-02) tells a team's approved athletes once per week, when the first session of a week that isn't over yet goes on the calendar. Edits and later sessions that week don't notify. Markers live in `teams/{team}/notices`.
+- [ ] **Delete App Check debug tokens** when testing is done (Firebase console > App Check > Apps > Manage debug tokens): `2002FF5A-…` and `D3005F59-…`, plus any made since.
+- [x] **APNs key for push** uploaded (2026-11-30).
 - [ ] **Release builds:** the app's push entitlement is `development`; Xcode switches it to production when archiving for the App Store. Check that TestFlight builds get notifications.
 - [x] **Reporting and blocking in the app (App Review 1.2).** Long-press a message to Report (reason + note) or Block. Blocked people's messages are hidden everywhere for the blocker. Chat coaches see open reports (Chat tab > ⋯ > Reports) and can delete the message or dismiss. Rules tests 43/43.
 - [ ] **Rest of App Review 1.2:** terms of use that say abusive content isn't allowed (shown or linked at sign-up), a support email in the app and on the App Store page, and a way for you to see reports too (e.g. a Firestore console query on `reports` where status == open, or a Cloud Function that emails you) so you can act within 24 hours if a team's coaches don't.
