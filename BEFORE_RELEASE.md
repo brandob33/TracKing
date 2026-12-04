@@ -52,6 +52,11 @@ Import from PDF sends the coach's PDF (page images and text) to Google's Gemini 
 - [ ] **Test chat on two phones:** a chat the coach makes for a group shows up only for athletes in it; moving an athlete to another group adds or removes them; athletes can't post in announcement chats; Seen by updates when the other phone opens the chat.
 - [ ] **Privacy:** add chat messages (other user content) to the privacy policy and App Privacy answers. When an athlete deletes their account, their old messages stay in chats under their name; say so in the policy, or delete them on account deletion.
 
+## Analytics (later)
+
+- [ ] **Later: splits within a rep.** Let the coach (or athlete) tap splits during a rep, e.g. 100m marks in a 300m, so Analytics can show where the time went. Not needed for the first analytics release.
+- [ ] **Later: meet PRs in Analytics.** TracKing is practice-centered, so meet results stay out of the first analytics release. Talk through how (and whether) meet PRs should show before adding them.
+
 ## Demo data
 
 - [x] Demo data only loads in debug builds run with `-DemoData YES` (on in the shared TracKing scheme). TestFlight and App Store builds never load it, and team sync is paused while it's on.
