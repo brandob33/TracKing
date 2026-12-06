@@ -55,7 +55,7 @@ Import from PDF sends the coach's PDF (page images and text) to Google's Gemini 
 ## Demo data
 
 - [x] Demo data only loads in debug builds run with `-DemoData YES` (on in the shared TracKing scheme). TestFlight and App Store builds never load it, and team sync is paused while it's on.
-- [ ] Before testing sync on real phones, untick `-DemoData YES` in Edit Scheme > Run > Arguments and delete the app once, so the sample plan is gone.
+- [x] Before testing sync on real phones, untick `-DemoData YES` in Edit Scheme > Run > Arguments and delete the app once, so the sample plan is gone.
 
 ## Other
 
