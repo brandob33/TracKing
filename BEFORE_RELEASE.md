@@ -2,6 +2,33 @@
 
 Things to finish before TracKing goes to TestFlight or the App Store.
 
+## Where things stand (updated 2026-12-06)
+
+Built and live: coach-only times, Analytics, athlete view, team chat (read receipts, reporting, blocking, coach moderation), push notifications (chat messages, and a new week's plan for athletes), head and assistant coaches with permissions, coach invites, join approval and code expiry, AI PDF import (reading guide, questions, warm-up booklet linking, on Vertex AI), Library folders with Schedule Again and Schedule Folder, removing a deleted plan's sessions, and clearing a phone's team data when someone leaves. Firestore rules deployed, 45/45 rules tests pass.
+
+**Next, in order** (details in the sections below):
+
+1. **AI consent sheet** before the first import (App Review 5.1.2). Code.
+2. **Terms of use and a support email** in the app (App Review 1.2, chat). Code once there's a support address.
+3. **Privacy policy** filled in, hosted, and linked in App Store Connect: imported PDFs go to Google, chat messages, account data. Draft from `docs/PRIVACY_POLICY.md`.
+4. **App Check for release builds** (App Attest capability + Firebase console), or AI import fails in TestFlight and the App Store.
+5. **Age decision:** under-13 athletes need COPPA parental consent; otherwise rate the app 13+.
+6. **TestFlight round on real phones:** team sync, chat audiences and announcements, coach permissions, Delete Account, push notifications in a release build, and two or three real weekly plans through import.
+
+**Cleanup:**
+
+- [ ] Delete the App Check debug tokens (see Chat below).
+- [ ] Delete the stray local `empty-base` git branch (`git branch -D empty-base`). It's an empty orphan branch made by accident; `main` has everything.
+
+**Later or optional** (not needed for the first release):
+
+- Premium AI uploads through a Cloud Function, like CommunicAI (see Import).
+- Excel (.xlsx) import (see Import).
+- Tappable join links, which need a website domain (see Coaches and joining).
+- Safer editing when two coaches change the same session at once (see Coaches and joining).
+- Group-limited coaches, e.g. a hurdles coach who only sees hurdlers (see Coaches and joining).
+- The offline (on-device) import using the reading guide and questions (see Import).
+
 ## Privacy: PDF import sends documents to Google
 
 Import from PDF sends the coach's PDF (page images and text) to Google's Gemini through Firebase AI Logic. Coach plans often include names, phone numbers, emails, and athletes' names, so this counts as sharing personal data with a third-party AI.
