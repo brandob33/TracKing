@@ -6,6 +6,7 @@ struct WorkoutDetailView: View {
     let workout: Workout
 
     @Environment(\.athleteProfile) private var profile
+    @Query private var allResults: [RepResult]
     @FocusState private var focusedRep: RepKey?
     /// The one rest countdown currently running, if any.
     @State private var restTimer: RestTimer?
@@ -42,6 +43,7 @@ struct WorkoutDetailView: View {
             }
         }
         .restTimerCountdown($restTimer)
+        .environment(\.athleteHistory, AthleteHistory(results: allResults, athleteID: profile.athleteID))
     }
 }
 
@@ -312,14 +314,15 @@ private struct RepTimeRow: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.athleteProfile) private var profile
+    @Environment(\.athleteHistory) private var history
     @State private var text = ""
 
     private var key: RepKey {
         RepKey(setID: workoutSet.persistentModelID, repNumber: repNumber)
     }
 
-    private var target: GroupTarget? {
-        profile.bestMatch(in: workoutSet.targets, groupID: \.groupID)
+    private var target: RepGoal? {
+        workoutSet.goal(for: profile, history: history)
     }
 
     private var restSeconds: Int {
@@ -357,7 +360,7 @@ private struct RepTimeRow: View {
                     "\(workoutSet.repName) rep \(repNumber) time",
                     text: $text,
                     // With no goal from the coach, logging a time is optional.
-                    prompt: Text(target?.goalText ?? "Optional")
+                    prompt: Text(target?.text ?? "Optional")
                 )
                 .keyboardType(.numbersAndPunctuation)
                 .multilineTextAlignment(.center)
@@ -382,11 +385,14 @@ private struct RepTimeRow: View {
         }
     }
 
-    /// Set number for multi-set blocks, and the pace per 100m when the coach gave one.
+    /// Set number for multi-set blocks, the pace per 100m when the coach gave one, and where
+    /// an estimated goal came from.
     private var caption: String? {
         let parts = [
             workoutSet.setCount > 1 ? "Set \(workoutSet.setNumber(forRep: repNumber))" : nil,
             target?.pacePer100.map { "\(TimeFormatting.compact($0))/100m pace" },
+            target?.isEstimated == true ? "Goal \(target?.text ?? "") from your practice best" : nil,
+            workoutSet.isPRDay ? "PR day" : nil,
         ].compactMap(\.self)
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }

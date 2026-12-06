@@ -19,6 +19,9 @@ struct PlannedSet: Codable, Hashable, Identifiable {
     /// The event group (or athlete) this set is for; `nil` means everyone.
     var groupID: String?
     var targets: [GroupTarget] = []
+    /// Optional so plans saved before these existed still load.
+    var isPRDay: Bool?
+    var noEstimatedGoals: Bool?
 
     init() {}
 
@@ -34,10 +37,12 @@ struct PlannedSet: Codable, Hashable, Identifiable {
         notes = workoutSet.notes
         groupID = workoutSet.groupID
         targets = workoutSet.targets
+        isPRDay = workoutSet.isPRDay ? true : nil
+        noEstimatedGoals = workoutSet.noEstimatedGoals ? true : nil
     }
 
     func makeWorkoutSet(order: Int) -> WorkoutSet {
-        WorkoutSet(
+        let workoutSet = WorkoutSet(
             order: order,
             label: label,
             setCount: setCount,
@@ -51,6 +56,9 @@ struct PlannedSet: Codable, Hashable, Identifiable {
             groupID: groupID,
             targets: targets
         )
+        workoutSet.isPRDay = isPRDay ?? false
+        workoutSet.noEstimatedGoals = noEstimatedGoals ?? false
+        return workoutSet
     }
 
     /// The editor's draft for this set.

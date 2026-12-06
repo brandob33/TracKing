@@ -14,6 +14,8 @@ rules_version = '2';
 //   let athletes in automatically, they wait as "pending" until a coach approves them, and
 //   can see nothing but their own request.
 // - Logged times (results): coaches with timing write anyone's; athletes write only their own.
+// - Check-ins (how an athlete felt after a session): athletes write their own; coaches who see
+//   times read them.
 // - Chats: members read the chats they're in, and post unless it's announcements.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -208,6 +210,23 @@ service cloud.firestore {
         allow delete: if can(team, 'timing')
           || (isMember(team) && resource.data.athleteID == request.auth.uid
               && resource.data.loggedByCoach == false);
+      }
+
+      // How athletes felt after a session: a feel and a soreness score from 1 to 10, and an
+      // optional note to the coach. Athletes write only their own, filed under
+      // "<workoutID>_<their uid>"; coaches who see times read them.
+      match /checkIns/{checkIn} {
+        allow read: if can(team, 'results') || can(team, 'timing')
+          || (isMember(team) && resource.data.athleteID == request.auth.uid);
+        allow create, update: if isMember(team)
+          && request.resource.data.athleteID == request.auth.uid
+          && checkIn == request.resource.data.workoutID + '_' + request.auth.uid
+          && request.resource.data.keys().hasOnly(['workoutID', 'day', 'athleteID', 'feel', 'soreness', 'note', 'updatedAt'])
+          && request.resource.data.feel is int && request.resource.data.feel >= 1 && request.resource.data.feel <= 10
+          && request.resource.data.soreness is int && request.resource.data.soreness >= 1 && request.resource.data.soreness <= 10
+          && request.resource.data.note is string && request.resource.data.note.size() <= 1000;
+        allow delete: if isHeadCoach(team)
+          || (isMember(team) && resource.data.athleteID == request.auth.uid);
       }
 
       // Chats. Coaches with chat permission make them and pick who's in: the whole team, some

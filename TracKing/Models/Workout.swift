@@ -244,6 +244,9 @@ struct GroupTarget: Codable, Hashable {
     var goalSeconds: Double
     /// Upper end of the goal when the coach gives a range.
     var goalMaxSeconds: Double?
+    /// The coach's own on-target window, in seconds either side of the goal or range. When
+    /// it's missing, the standard window applies (see `RepGoal`).
+    var windowSeconds: Double?
 
     var goalText: String {
         if let goalMaxSeconds {
@@ -252,20 +255,15 @@ struct GroupTarget: Codable, Hashable {
         return TimeFormatting.entry(goalSeconds)
     }
 
-    /// Compares a logged time to this goal. Within a range, or within 0.05s of a single goal, is on target.
+    /// Compares a logged time to this goal, using the on-target window in `RepGoal`. Prefer
+    /// `WorkoutSet.goal(for:history:)`, which also knows about PR days and estimated goals.
     func compare(_ seconds: Double) -> GoalComparison {
-        let upper = goalMaxSeconds ?? goalSeconds
-        if seconds < goalSeconds - 0.05 {
-            return .faster(by: goalSeconds - seconds)
-        }
-        if seconds > upper + 0.05 {
-            return .slower(by: seconds - upper)
-        }
-        return .onTarget
+        RepGoal(target: self).compare(seconds)
     }
 }
 
-/// How a logged time compares to the coach's goal.
+/// How a logged time compares to the coach's goal. `faster` is ahead of pace, which counts
+/// as off pace just like `slower` unless the set is a PR day.
 enum GoalComparison: Equatable {
     case faster(by: Double)
     case onTarget
@@ -294,6 +292,10 @@ final class WorkoutSet {
     /// The group or athlete this set is for; `nil` means everyone.
     var groupID: String?
     var targets: [GroupTarget] = []
+    /// The coach wants all-out reps: faster than the goal counts as on target instead of off pace.
+    var isPRDay: Bool = false
+    /// The coach doesn't want goal times worked out from the intensity %.
+    var noEstimatedGoals: Bool = false
     var unit: WorkoutUnit?
 
     @Relationship(deleteRule: .cascade, inverse: \RepResult.set)
@@ -380,7 +382,7 @@ final class WorkoutSet {
     /// clearing the text removes the logged time; anything else (e.g. "1:") is ignored.
     func logTime(_ text: String, rep repNumber: Int, athleteID: String, byCoach: Bool, in context: ModelContext) {
         if let seconds = TimeFormatting.parse(text) {
-            logSeconds(seconds, rep: repNumber, athleteID: athleteID, byCoach: byCoach)
+            logSeconds(seconds, rep: repNumber, athleteID: athleteID, byCoach: byCoach, method: .typed)
         } else if text.trimmingCharacters(in: .whitespaces).isEmpty {
             clearResult(rep: repNumber, athleteID: athleteID, byCoach: byCoach, in: context)
         }
@@ -396,16 +398,20 @@ final class WorkoutSet {
     /// - Note: Once athletes have their own accounts, a coach-logged time saved here should
     ///   also show up in that athlete's account automatically (in Firestore, the result is
     ///   stored once under the team and read by both the coach and the athlete).
-    func logSeconds(_ seconds: Double, rep repNumber: Int, athleteID: String, byCoach: Bool) {
+    func logSeconds(_ seconds: Double, rep repNumber: Int, athleteID: String, byCoach: Bool, method: TimingMethod) {
         let rounded = (seconds * 100).rounded() / 100
         if let existing = result(forRep: repNumber, athleteID: athleteID) {
             // The coach's time stands; an athlete's own entry never replaces it.
             guard byCoach || !existing.loggedByCoach else { return }
+            // Typing over a stopwatch time with the same value (e.g. the field refreshing)
+            // keeps how it was timed.
+            guard existing.seconds != rounded || existing.loggedByCoach != byCoach || method != .typed else { return }
             existing.seconds = rounded
             existing.loggedAt = .now
             existing.loggedByCoach = byCoach
+            existing.timingMethod = method
         } else {
-            results.append(RepResult(repNumber: repNumber, seconds: rounded, athleteID: athleteID, loggedByCoach: byCoach))
+            results.append(RepResult(repNumber: repNumber, seconds: rounded, athleteID: athleteID, loggedByCoach: byCoach, timingMethod: method))
         }
     }
 
@@ -428,13 +434,16 @@ final class RepResult {
     var athleteID: String = ""
     /// Whether the coach entered this time rather than the athlete.
     var loggedByCoach: Bool = false
+    /// How the time was taken. Missing on times logged before this was kept.
+    var timingMethod: TimingMethod?
     var set: WorkoutSet?
 
-    init(repNumber: Int, seconds: Double, athleteID: String, loggedByCoach: Bool = false, loggedAt: Date = .now) {
+    init(repNumber: Int, seconds: Double, athleteID: String, loggedByCoach: Bool = false, timingMethod: TimingMethod? = nil, loggedAt: Date = .now) {
         self.repNumber = repNumber
         self.seconds = seconds
         self.athleteID = athleteID
         self.loggedByCoach = loggedByCoach
+        self.timingMethod = timingMethod
         self.loggedAt = loggedAt
     }
 }

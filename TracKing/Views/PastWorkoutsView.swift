@@ -137,10 +137,12 @@ struct PastWorkoutDetailView: View {
     let workout: Workout
 
     @Query private var allResults: [RepResult]
+    @Query private var checkIns: [WorkoutCheckIn]
     @Environment(\.athleteProfile) private var profile
 
     var body: some View {
         let sets = workout.visibleSets(for: profile)
+        let checkIn = checkIns.first { $0.workoutID == workout.syncID && $0.athleteID == profile.athleteID }
         let history = AthleteHistory(results: allResults, athleteID: profile.athleteID)
 
         List {
@@ -158,7 +160,13 @@ struct PastWorkoutDetailView: View {
                     Text("This session didn't have any timed reps.")
                         .foregroundStyle(.secondary)
                 } else {
-                    SummaryStats(sets: sets, profile: profile)
+                    SummaryStats(sets: sets, profile: profile, history: history)
+                }
+            }
+
+            if let checkIn {
+                Section("Check-In") {
+                    CheckInSummary(checkIn: checkIn)
                 }
             }
 
@@ -196,12 +204,14 @@ private struct EditTimesRoute: Hashable {
 private struct SummaryStats: View {
     let sets: [WorkoutSet]
     let profile: AthleteProfile
+    let history: AthleteHistory
 
     var body: some View {
         let totalReps = sets.reduce(0) { $0 + $1.totalReps }
         let comparisons = sets.flatMap { workoutSet in
-            workoutSet.results(forAthlete: profile.athleteID).compactMap { result in
-                profile.bestMatch(in: workoutSet.targets, groupID: \.groupID)?.compare(result.seconds)
+            let goal = workoutSet.goal(for: profile, history: history)
+            return workoutSet.results(forAthlete: profile.athleteID).compactMap { result in
+                goal?.compare(result.seconds)
             }
         }
         let loggedReps = sets.reduce(0) { $0 + $1.results(forAthlete: profile.athleteID).count }
@@ -209,8 +219,8 @@ private struct SummaryStats: View {
         HStack {
             StatTile(value: "\(loggedReps)/\(totalReps)", label: "Logged")
             StatTile(value: "\(comparisons.filter { $0 == .onTarget }.count)", label: "On Target", color: Theme.go)
-            StatTile(value: "\(comparisons.filter { if case .faster = $0 { true } else { false } }.count)", label: "Faster", color: Theme.blue)
-            StatTile(value: "\(comparisons.filter { if case .slower = $0 { true } else { false } }.count)", label: "Slower", color: Theme.rest)
+            StatTile(value: "\(comparisons.filter { if case .faster = $0 { true } else { false } }.count)", label: "Ahead", color: Theme.rest)
+            StatTile(value: "\(comparisons.filter { if case .slower = $0 { true } else { false } }.count)", label: "Behind", color: Theme.rest)
         }
     }
 }
@@ -244,7 +254,7 @@ private struct RepResultRow: View {
     @Environment(\.athleteProfile) private var profile
 
     var body: some View {
-        let target = profile.bestMatch(in: workoutSet.targets, groupID: \.groupID)
+        let target = workoutSet.goal(for: profile, history: history)
         let result = workoutSet.result(forRep: repNumber, athleteID: profile.athleteID)
 
         HStack {
@@ -254,6 +264,11 @@ private struct RepResultRow: View {
                 if workoutSet.setCount > 1 {
                     Text("Set \(workoutSet.setNumber(forRep: repNumber))")
                         .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if let method = result?.timingMethod {
+                    Label(method.label, systemImage: method.systemImage)
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -271,7 +286,7 @@ private struct RepResultRow: View {
                         .foregroundStyle(.tertiary)
                 }
                 if let target {
-                    Text("Goal \(target.goalText)")
+                    Text("Goal \(target.text)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -288,7 +303,7 @@ private struct ComparisonBadge: View {
 
     var body: some View {
         let (text, color): (String, Color) = switch comparison {
-        case .faster(let by): ("−" + TimeFormatting.compactDelta(by), Theme.blue)
+        case .faster(let by): ("−" + TimeFormatting.compactDelta(by), Theme.rest)
         case .onTarget: ("✓", Theme.go)
         case .slower(let by): ("+" + TimeFormatting.compactDelta(by), Theme.rest)
         }
@@ -305,9 +320,9 @@ private struct ComparisonBadge: View {
 
     private var accessibilityText: String {
         switch comparison {
-        case .faster(let by): "\(TimeFormatting.compactDelta(by)) seconds faster than goal"
+        case .faster(let by): "\(TimeFormatting.compactDelta(by)) seconds ahead of pace"
         case .onTarget: "On target"
-        case .slower(let by): "\(TimeFormatting.compactDelta(by)) seconds slower than goal"
+        case .slower(let by): "\(TimeFormatting.compactDelta(by)) seconds behind pace"
         }
     }
 }

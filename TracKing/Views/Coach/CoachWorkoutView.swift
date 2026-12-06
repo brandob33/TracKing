@@ -535,8 +535,8 @@ struct CoachTimeRow: View {
     @State private var text = ""
 
     /// The athlete's own goal, e.g. the men's or women's time.
-    private var target: GroupTarget? {
-        athlete.profile.bestMatch(in: workoutSet.targets, groupID: \.groupID)
+    private var target: RepGoal? {
+        workoutSet.goal(for: athlete.profile)
     }
 
     private var comparison: GoalComparison? {
@@ -550,7 +550,7 @@ struct CoachTimeRow: View {
                 Text(athlete.name.isEmpty ? "Unnamed Athlete" : athlete.name)
                     .fontWeight(.medium)
                 if let target {
-                    Text("Goal \(target.goalText)")
+                    Text("Goal \(target.text)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -562,7 +562,7 @@ struct CoachTimeRow: View {
             TextField(
                 "\(athlete.name) time",
                 text: $text,
-                prompt: Text(target?.goalText ?? "Time")
+                prompt: Text(target?.text ?? "Time")
             )
             .keyboardType(.numbersAndPunctuation)
             .submitLabel(nextFocusKey == nil ? .done : .next)
@@ -592,9 +592,10 @@ struct ComparisonIcon: View {
     var body: some View {
         switch comparison {
         case .faster:
+            // Ahead of pace is off pace, the same color as behind; the arrow points down.
             Image(systemName: "arrow.down.circle.fill")
-                .foregroundStyle(Theme.blue)
-                .accessibilityLabel("Faster than goal")
+                .foregroundStyle(Theme.rest)
+                .accessibilityLabel("Ahead of pace")
         case .onTarget:
             Image(systemName: "checkmark.circle.fill")
                 .foregroundStyle(Theme.go)
@@ -602,7 +603,7 @@ struct ComparisonIcon: View {
         case .slower:
             Image(systemName: "arrow.up.circle.fill")
                 .foregroundStyle(Theme.rest)
-                .accessibilityLabel("Slower than goal")
+                .accessibilityLabel("Behind pace")
         }
     }
 }

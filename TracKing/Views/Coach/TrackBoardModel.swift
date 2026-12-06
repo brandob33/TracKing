@@ -219,7 +219,7 @@ final class TrackBoardModel {
         let next = position(after: rep, in: session)
         let soloRunner = runners.count == 1 ? runners.first : nil
         if let soloRunner, let time = lane.splits.first {
-            rep.set.logSeconds(time, rep: rep.repNumber, athleteID: soloRunner.athleteID, byCoach: !session.isPersonal)
+            rep.set.logSeconds(time, rep: rep.repNumber, athleteID: soloRunner.athleteID, byCoach: !session.isPersonal, method: session.isPersonal ? .selfTimed : .coachStopwatch)
         }
         update(session.id) { lane in
             if let soloRunner, !lane.splits.isEmpty {
@@ -402,7 +402,7 @@ final class TrackBoardModel {
     func save(_ captured: CapturedRep, placements: [String?], for sessionID: String) {
         for (index, athleteID) in placements.enumerated() {
             guard let athleteID, captured.splits.indices.contains(index) else { continue }
-            captured.rep.set.logSeconds(captured.splits[index], rep: captured.rep.repNumber, athleteID: athleteID, byCoach: true)
+            captured.rep.set.logSeconds(captured.splits[index], rep: captured.rep.repNumber, athleteID: athleteID, byCoach: true, method: .coachStopwatch)
         }
         let placed = placements.compactMap(\.self)
         update(sessionID) { lane in

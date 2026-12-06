@@ -680,7 +680,7 @@ final class AuthModel {
     private func deleteTeam(_ teamID: String) async throws {
         let teamRef = db.collection("teams").document(teamID)
         // Members last, since the rules check the coach's member document for every other delete.
-        for collection in ["results", "workouts", "weeks", "eventGroups", "series", "templates", "importGuide", "reports", "notices"] {
+        for collection in ["results", "checkIns", "workouts", "weeks", "eventGroups", "series", "templates", "importGuide", "reports", "notices"] {
             try await deleteAll(try await teamRef.collection(collection).getDocuments().documents.map(\.reference))
         }
         for chat in try await teamRef.collection("chats").getDocuments().documents {
@@ -701,7 +701,7 @@ final class AuthModel {
         }
     }
 
-    /// Removes an athlete's own times and their place on the team.
+    /// Removes an athlete's own times, check-ins, and their place on the team.
     private func leaveTeam(_ teamID: String, uid: String) async throws {
         let teamRef = db.collection("teams").document(teamID)
         let ownTimes = try await teamRef.collection("results")
@@ -709,6 +709,10 @@ final class AuthModel {
             .whereField("loggedByCoach", isEqualTo: false)
             .getDocuments()
         try await deleteAll(ownTimes.documents.map(\.reference))
+        let ownCheckIns = try await teamRef.collection("checkIns")
+            .whereField("athleteID", isEqualTo: uid)
+            .getDocuments()
+        try await deleteAll(ownCheckIns.documents.map(\.reference))
         try await teamRef.collection("members").document(uid).delete()
     }
 

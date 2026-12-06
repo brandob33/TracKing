@@ -15,6 +15,7 @@ import FirebaseFirestore
 // - weeks/{syncID}       scheduled weeks
 // - workouts/{syncID}    one session, with its units and sets inside
 // - results/{id}         one logged time for one athlete's rep
+// - checkIns/{id}        how an athlete felt after a session
 
 struct WeekDocument: Codable, Equatable {
     var startDate: Date
@@ -42,6 +43,9 @@ struct SetDocument: Codable, Equatable {
     var notes: String
     var groupID: String?
     var targets: [GroupTarget]
+    /// Missing (rather than false) when off, so sessions saved before these existed match.
+    var isPRDay: Bool?
+    var noEstimatedGoals: Bool?
 }
 
 struct UnitDocument: Codable, Equatable {
@@ -110,11 +114,25 @@ struct ResultDocument: Codable, Equatable {
     var seconds: Double
     var loggedAt: Date
     var loggedByCoach: Bool
+    /// `TimingMethod` raw value. Missing on times logged before it was kept, and kept as text
+    /// so a method added later doesn't stop older phones from reading the time.
+    var timingMethod: String?
 
     /// One document per athlete per rep, so logging the same rep again replaces the time.
     var documentID: String {
         "\(workoutID)_\(setID)_\(repNumber)_\(athleteID)"
     }
+}
+
+/// How an athlete felt after a session. The document ID is `"<workoutID>_<athleteID>"`.
+struct CheckInDocument: Codable, Equatable {
+    var workoutID: String
+    var day: Date
+    var athleteID: String
+    var feel: Int
+    var soreness: Int
+    var note: String
+    var updatedAt: Date
 }
 
 // MARK: - Team sync
@@ -249,8 +267,10 @@ final class TeamSync {
         // everyone's if they time or view results.
         if access.can(.timing) || access.can(.results) {
             listen(to: teamRef.collection("results"), as: "results") { $0.applyResults($1) }
+            listen(to: teamRef.collection("checkIns"), as: "checkIns") { $0.applyCheckIns($1) }
         } else if !isCoach {
             listen(to: teamRef.collection("results").whereField("athleteID", isEqualTo: uid), as: "results") { $0.applyResults($1) }
+            listen(to: teamRef.collection("checkIns").whereField("athleteID", isEqualTo: uid), as: "checkIns") { $0.applyCheckIns($1) }
         }
     }
 
@@ -602,6 +622,8 @@ final class TeamSync {
                 workoutSet.notes = setDocument.notes
                 workoutSet.groupID = setDocument.groupID
                 workoutSet.targets = setDocument.targets
+                if workoutSet.isPRDay != (setDocument.isPRDay ?? false) { workoutSet.isPRDay = setDocument.isPRDay ?? false }
+                if workoutSet.noEstimatedGoals != (setDocument.noEstimatedGoals ?? false) { workoutSet.noEstimatedGoals = setDocument.noEstimatedGoals ?? false }
             }
             for workoutSet in Array(unit.sets) where !keptSets.contains(workoutSet.syncID) {
                 context.delete(workoutSet)
@@ -657,14 +679,63 @@ final class TeamSync {
             if existing.seconds != document.seconds { existing.seconds = document.seconds }
             if existing.loggedAt != document.loggedAt { existing.loggedAt = document.loggedAt }
             if existing.loggedByCoach != document.loggedByCoach { existing.loggedByCoach = document.loggedByCoach }
+            let method = document.timingMethod.flatMap(TimingMethod.init(rawValue:))
+            if existing.timingMethod != method { existing.timingMethod = method }
         } else {
             workoutSet.results.append(RepResult(
                 repNumber: document.repNumber,
                 seconds: document.seconds,
                 athleteID: document.athleteID,
                 loggedByCoach: document.loggedByCoach,
+                timingMethod: document.timingMethod.flatMap(TimingMethod.init(rawValue:)),
                 loggedAt: document.loggedAt
             ))
+        }
+    }
+
+    // MARK: Check-ins
+
+    private func applyCheckIns(_ snapshot: QuerySnapshot) {
+        guard let context, let uid else { return }
+        for (type, documentID, document) in remoteChanges(in: snapshot, as: CheckInDocument.self) {
+            let workoutID = document.workoutID
+            let athleteID = document.athleteID
+            let existing = fetchOne(#Predicate<WorkoutCheckIn> { $0.workoutID == workoutID && $0.athleteID == athleteID })
+            switch type {
+            case .added, .modified:
+                // Ignore anything not filed under its own ID.
+                guard documentID == "\(workoutID)_\(athleteID)" else { continue }
+                if let existing {
+                    if existing.day != document.day { existing.day = document.day }
+                    if existing.feel != document.feel { existing.feel = document.feel }
+                    if existing.soreness != document.soreness { existing.soreness = document.soreness }
+                    if existing.note != document.note { existing.note = document.note }
+                    if existing.updatedAt != document.updatedAt { existing.updatedAt = document.updatedAt }
+                } else {
+                    context.insert(WorkoutCheckIn(
+                        workoutID: workoutID,
+                        day: document.day,
+                        athleteID: athleteID,
+                        feel: document.feel,
+                        soreness: document.soreness,
+                        note: document.note,
+                        updatedAt: document.updatedAt
+                    ))
+                }
+            case .removed:
+                if let existing { context.delete(existing) }
+            @unknown default:
+                break
+            }
+        }
+
+        if isFirstServerAnswer(snapshot, collection: "checkIns") {
+            // Send up check-ins saved on this phone while offline or before joining.
+            let remote = Set(snapshot.documents.map(\.documentID))
+            for checkIn in (try? context.fetch(FetchDescriptor<WorkoutCheckIn>())) ?? []
+            where checkIn.athleteID == uid && !remote.contains(checkIn.documentID) {
+                push(checkIn)
+            }
         }
     }
 
@@ -677,6 +748,8 @@ final class TeamSync {
         for id in changed {
             if let result: RepResult = context.registeredModel(for: id) {
                 push(result)
+            } else if let checkIn: WorkoutCheckIn = context.registeredModel(for: id) {
+                push(checkIn)
             } else if let workoutSet: WorkoutSet = context.registeredModel(for: id) {
                 if let workout = workoutSet.unit?.workout { workoutsToSend[workout.syncID] = workout }
             } else if let unit: WorkoutUnit = context.registeredModel(for: id) {
@@ -749,7 +822,9 @@ final class TeamSync {
                             setRestSeconds: workoutSet.setRestSeconds,
                             notes: workoutSet.notes,
                             groupID: workoutSet.groupID,
-                            targets: workoutSet.targets
+                            targets: workoutSet.targets,
+                            isPRDay: workoutSet.isPRDay ? true : nil,
+                            noEstimatedGoals: workoutSet.noEstimatedGoals ? true : nil
                         )
                     }
                 )
@@ -805,6 +880,21 @@ final class TeamSync {
         write(document, to: teamRef.collection("results").document(document.documentID))
     }
 
+    /// Athletes send only their own check-ins; coaches read them.
+    private func push(_ checkIn: WorkoutCheckIn) {
+        guard let teamRef, let uid, checkIn.athleteID == uid else { return }
+        let document = CheckInDocument(
+            workoutID: checkIn.workoutID,
+            day: checkIn.day,
+            athleteID: checkIn.athleteID,
+            feel: checkIn.feel,
+            soreness: checkIn.soreness,
+            note: checkIn.note,
+            updatedAt: checkIn.updatedAt
+        )
+        write(document, to: teamRef.collection("checkIns").document(checkIn.documentID))
+    }
+
     /// The coach's group assignments go on the athlete's member document, where their phone reads them.
     private func pushAssignment(_ athlete: Athlete) {
         guard access.can(.roster), !athlete.isDeviceUser, let teamRef else { return }
@@ -826,7 +916,8 @@ final class TeamSync {
             repNumber: result.repNumber,
             seconds: result.seconds,
             loggedAt: result.loggedAt,
-            loggedByCoach: result.loggedByCoach
+            loggedByCoach: result.loggedByCoach,
+            timingMethod: result.timingMethod?.rawValue
         )
     }
 

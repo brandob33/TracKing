@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 
-/// Clears a team's data from this phone: the plan, Library, roster, routines, and logged times.
+/// Clears a team's data from this phone: the plan, Library, roster, routines, logged times, and check-ins.
 /// Used when someone leaves or is removed from a team, signs out of a team account, or deletes
 /// their account. Firestore still has everything, so rejoining or signing back in brings it back.
 ///
@@ -18,6 +18,7 @@ enum LocalTeamData {
             }
         }
         deleteAll(RepResult.self)
+        deleteAll(WorkoutCheckIn.self)
         deleteAll(WorkoutSet.self)
         deleteAll(WorkoutUnit.self)
         deleteAll(Workout.self)

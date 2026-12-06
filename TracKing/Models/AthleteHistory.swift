@@ -46,6 +46,14 @@ struct AthleteHistory {
         return result.seconds <= fastest
     }
 
+    /// The fastest rep at this distance from any session before `day`: the practice best that
+    /// intensity-% goals are worked out from. Meets aren't logged here, so this can be slower
+    /// than the athlete's real PR.
+    func best(at distance: Int, before day: Date, calendar: Calendar = .current) -> Double? {
+        let cutoff = calendar.startOfDay(for: day)
+        return entriesByDistance[distance]?.filter { $0.day < cutoff }.map(\.seconds).min()
+    }
+
     /// The fastest rep at this distance from the most recent session before `day`.
     func lastTime(at distance: Int?, before day: Date, calendar: Calendar = .current) -> Double? {
         guard let distance, let entries = entriesByDistance[distance] else { return nil }

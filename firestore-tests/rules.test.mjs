@@ -145,6 +145,36 @@ describe('logged times', () => {
   });
 });
 
+describe('check-ins', () => {
+  const checkIn = (athleteID, extra = {}) => ({
+    workoutID: 'w1', day: new Date(), athleteID, feel: 7, soreness: 4, note: '', updatedAt: new Date(), ...extra,
+  });
+
+  test('an athlete saves and reads only their own check-in', async () => {
+    await assertSucceeds(setDoc(doc(as('athlete'), `teams/${TEAM}/checkIns/w1_athlete`), checkIn('athlete')));
+    await assertSucceeds(getDoc(doc(as('athlete'), `teams/${TEAM}/checkIns/w1_athlete`)));
+    await assertSucceeds(getDocs(query(collection(as('athlete'), `teams/${TEAM}/checkIns`), where('athleteID', '==', 'athlete'))));
+    await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/checkIns/w1_athlete2`), checkIn('athlete2')));
+    await assertFails(getDoc(doc(as('athlete2'), `teams/${TEAM}/checkIns/w1_athlete`)));
+    await assertFails(getDocs(collection(as('athlete'), `teams/${TEAM}/checkIns`)));
+  });
+
+  test('check-ins are filed under their own ID, with scores from 1 to 10', async () => {
+    await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/checkIns/other`), checkIn('athlete')));
+    await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/checkIns/w1_athlete`), checkIn('athlete', { feel: 11 })));
+    await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/checkIns/w1_athlete`), checkIn('athlete', { soreness: 0 })));
+    await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/checkIns/w1_athlete`), checkIn('athlete', { extra: true })));
+  });
+
+  test("coaches who see times read check-ins but don't write them", async () => {
+    await env.withSecurityRulesDisabled((context) => setDoc(doc(context.firestore(), `teams/${TEAM}/checkIns/w1_athlete`), checkIn('athlete')));
+    await assertSucceeds(getDocs(collection(as('coach'), `teams/${TEAM}/checkIns`)));
+    await assertSucceeds(getDocs(collection(as('asst'), `teams/${TEAM}/checkIns`)));
+    await assertFails(setDoc(doc(as('coach'), `teams/${TEAM}/checkIns/w1_coach`), checkIn('athlete')));
+    await assertFails(getDocs(collection(as('otherCoach'), `teams/${TEAM}/checkIns`)));
+  });
+});
+
 describe('the plan and Library', () => {
   test("athletes read the plan but can't change it", async () => {
     await assertSucceeds(getDoc(doc(as('athlete'), `teams/${TEAM}/workouts/w1`)));
