@@ -4,7 +4,7 @@ Things to finish before TracKing goes to TestFlight or the App Store.
 
 ## Where things stand (updated 2026-12-06)
 
-Built and live: coach-only times, Analytics, athlete view, team chat (read receipts, reporting, blocking, coach moderation), push notifications (chat messages, and a new week's plan for athletes), head and assistant coaches with permissions, coach invites, join approval and code expiry, AI PDF import (reading guide, questions, warm-up booklet linking, on Vertex AI), Library folders with Schedule Again and Schedule Folder, removing a deleted plan's sessions, and clearing a phone's team data when someone leaves. Firestore rules deployed, 45/45 rules tests pass.
+Built and live: coach-only times, Analytics, athlete view, team chat (read receipts, reporting, blocking, coach moderation), push notifications (chat messages, and a new week's plan for athletes), head and assistant coaches with permissions, coach invites, join approval and code expiry, AI PDF import (reading guide, questions, warm-up booklet linking, on Vertex AI), Library folders with Schedule Again and Schedule Folder, removing a deleted plan's sessions, and clearing a phone's team data when someone leaves. Firestore rules deployed (2026-12-07, with check-ins), 48/48 rules tests pass.
 
 **Next, in order** (details in the sections below):
 
@@ -41,8 +41,8 @@ Import from PDF sends the coach's PDF (page images and text) to Google's Gemini 
 
 ## Account, data, and rules
 
-- [x] **Firestore rules deployed** (2026-11-29, with chat). Redeploy after any change to `firestore.rules`: `firebase deploy --only firestore:rules`.
-- [x] **Rules tests** pass (45/45). Rerun after rule changes: `cd firestore-tests && PATH=/opt/homebrew/opt/openjdk/bin:$PATH npm test`.
+- [x] **Firestore rules deployed** (2026-11-29 with chat; 2026-12-07 with check-ins). Redeploy after any change to `firestore.rules`: `firebase deploy --only firestore:rules`.
+- [x] **Rules tests** pass (48/48). Rerun after rule changes: `cd firestore-tests && PATH=/opt/homebrew/opt/openjdk/bin:$PATH npm test`.
 - [ ] **Test team sync on two phones** (demo mode off): a session the coach adds shows up for the athlete; times the coach logs show in the athlete's History; times the athlete logs show in the coach's Results; it all catches up after airplane mode. Known limit: one coach phone per team; if two phones edit the same session, the last save wins.
 - [ ] **Test Delete Account** with throwaway Apple, Google, and email accounts, as both a coach and an athlete.
 - [ ] **Privacy policy:** fill in `docs/PRIVACY_POLICY.md`, host it, and add the URL in App Store Connect. App Privacy answers should match `TracKing/PrivacyInfo.xcprivacy`: name, email, user ID, fitness (workout times), other user content (imported PDFs); all linked to the account, used for app functionality, no tracking.
@@ -86,7 +86,7 @@ Import from PDF sends the coach's PDF (page images and text) to Google's Gemini 
 
 ## Demo data
 
-- [x] Demo data only loads in debug builds run with `-DemoData YES` (on in the shared TracKing scheme). TestFlight and App Store builds never load it, and team sync is paused while it's on.
+- [x] Demo data only loads in debug builds run with `-DemoData YES` (on in the shared TracKing scheme). It includes four past weeks of practice times and check-ins for the sample roster, so Analytics and Results have something to show. TestFlight and App Store builds never load it, and team sync is paused while it's on.
 - [x] Before testing sync on real phones, untick `-DemoData YES` in Edit Scheme > Run > Arguments and delete the app once, so the sample plan is gone.
 
 ## Other

@@ -49,9 +49,18 @@ struct ContentView: View {
         athletes.first { $0.isDeviceUser }
     }
 
+    /// Who the athlete screens are for. In demo mode that's Brandon from the sample roster,
+    /// so the athlete view has practice history to show.
+    private var shownAthlete: Athlete? {
+        if SampleData.isDemo, let demoAthlete = athletes.first(where: { !$0.isDeviceUser && $0.name == SampleData.demoAthleteName }) {
+            return demoAthlete
+        }
+        return deviceAthlete
+    }
+
     /// Athlete screens show and log only this athlete's own sets and times.
     private var athleteProfile: AthleteProfile {
-        deviceAthlete?.profile ?? .sample
+        shownAthlete?.profile ?? .sample
     }
 
     var body: some View {
@@ -274,8 +283,8 @@ struct ContentView: View {
             }
             .badge(chats.unreadCount)
             Tab("Profile", systemImage: "person.crop.circle.fill", value: AppTab.profile) {
-                if let deviceAthlete {
-                    ProfileView(athlete: deviceAthlete)
+                if let shownAthlete {
+                    ProfileView(athlete: shownAthlete)
                 }
             }
         }

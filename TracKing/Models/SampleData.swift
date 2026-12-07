@@ -39,6 +39,7 @@ enum SampleData {
         let workoutCount = (try? context.fetchCount(FetchDescriptor<Workout>())) ?? 0
         if workoutCount == 0 {
             makeWeeks().forEach { context.insert($0) }
+            logPracticeHistory(in: context)
         }
     }
 
@@ -63,7 +64,11 @@ enum SampleData {
         roster().forEach { context.insert($0) }
         seriesLibrary().forEach { context.insert($0) }
         makeWeeks().forEach { context.insert($0) }
+        logPracticeHistory(in: context)
     }
+
+    /// The roster athlete the athlete view shows in demo mode.
+    static let demoAthleteName = "Brandon"
 
     /// Teammates for the coach to time, until athletes sign in with their own accounts.
     static func roster() -> [Athlete] {
@@ -84,14 +89,14 @@ enum SampleData {
 
     // MARK: - Weeks
 
-    /// The current week plus the weeks before and after, all using the same plan.
+    /// Four weeks back through next week, all using the same plan, so Analytics has history.
     static func makeWeeks(around referenceDate: Date = .now, calendar: Calendar = .current) -> [TrainingWeek] {
         let today = calendar.startOfDay(for: referenceDate)
         // Monday is weekday 2 in the Gregorian calendar.
         let daysSinceMonday = (calendar.component(.weekday, from: today) - 2 + 7) % 7
         guard let thisMonday = calendar.date(byAdding: .day, value: -daysSinceMonday, to: today) else { return [] }
 
-        return (-1...1).compactMap { weekOffset in
+        return (-4...1).compactMap { weekOffset in
             guard let monday = calendar.date(byAdding: .weekOfYear, value: weekOffset, to: thisMonday) else { return nil }
             let week = TrainingWeek(
                 startDate: monday,
@@ -105,6 +110,102 @@ enum SampleData {
             )
             week.workouts = makeSessions(startingOn: monday, calendar: calendar)
             return week
+        }
+    }
+
+    // MARK: - Practice history
+
+    /// Fills past sessions with times and check-ins for the sample roster, so Analytics and
+    /// Results have something to show. Athletes get a little faster each week and a little
+    /// slower each rep, with some day-to-day noise. Seeded, so previews look the same each run.
+    @MainActor
+    static func logPracticeHistory(in context: ModelContext, now: Date = .now) {
+        let athletes = ((try? context.fetch(FetchDescriptor<Athlete>())) ?? []).filter { !$0.isDeviceUser }
+        let workouts = ((try? context.fetch(FetchDescriptor<Workout>(sortBy: [SortDescriptor(\.date)]))) ?? [])
+            .filter { $0.date < now }
+        guard let firstDay = workouts.first?.date else { return }
+        var random = SeededRandom(seed: 26)
+        let methods: [TimingMethod] = [.coachStopwatch, .coachStopwatch, .coachStopwatch, .typed, .selfTimed]
+        let notes = ["Hamstring felt tight on the last rep.", "Felt fast today!", "Shins a little sore.", "Didn't sleep much.", ""]
+
+        for workout in workouts {
+            let weeksIn = workout.date.timeIntervalSince(firstDay) / (7 * 86_400)
+            for (index, athlete) in athletes.enumerated() {
+                let profile = athlete.profile
+                // Each athlete is a bit faster or slower than the goal, and improves about 0.6% a week.
+                let ability = 1 + Double(index % 5 - 2) * 0.015
+                let progress = 1 - weeksIn * 0.006
+                var loggedAny = false
+
+                for workoutSet in workout.visibleSets(for: profile) {
+                    guard let meters = workoutSet.distanceMeters else { continue }
+                    let base = baseSeconds(for: workoutSet, meters: meters, profile: profile)
+                    for rep in 1...workoutSet.totalReps {
+                        let fatigue = 1 + Double(rep - 1) * 0.004
+                        let noise = 1 + random.next(in: -0.02...0.02)
+                        let method = methods[random.nextInt(methods.count)]
+                        let result = RepResult(
+                            repNumber: rep,
+                            seconds: ((base * ability * progress * fatigue * noise) * 100).rounded() / 100,
+                            athleteID: athlete.athleteID,
+                            loggedByCoach: method == .coachStopwatch,
+                            timingMethod: method,
+                            loggedAt: workout.date.addingTimeInterval(Double(rep) * 240)
+                        )
+                        workoutSet.results.append(result)
+                        loggedAny = true
+                    }
+                }
+
+                // Most athletes check in after timed days, and some after the rest.
+                guard random.next(in: 0...1) < (loggedAny ? 0.85 : 0.4) else { continue }
+                let feel = min(10, max(1, 7 + random.nextInt(5) - 2 - (weeksIn > 3 ? 1 : 0)))
+                let soreness = min(10, max(1, (loggedAny ? 5 : 3) + random.nextInt(4) - 1))
+                let note = random.next(in: 0...1) < 0.25 ? notes[random.nextInt(notes.count)] : ""
+                context.insert(WorkoutCheckIn(
+                    workoutID: workout.syncID,
+                    day: workout.date,
+                    athleteID: athlete.athleteID,
+                    feel: feel,
+                    soreness: soreness,
+                    note: note,
+                    updatedAt: workout.date.addingTimeInterval(3 * 3600)
+                ))
+            }
+        }
+    }
+
+    /// The time a rep is aimed at: the middle of the coach's goal, or a typical time for the
+    /// distance when there's no goal.
+    private static func baseSeconds(for workoutSet: WorkoutSet, meters: Int, profile: AthleteProfile) -> Double {
+        if let goal = workoutSet.goal(for: profile) {
+            return (goal.low + goal.high) / 2
+        }
+        let isWoman = profile.groupIDs.contains(women)
+        let per100 = meters <= 60 ? (isWoman ? 14.6 : 13.2) : (isWoman ? 15.5 : 14.0)
+        return Double(meters) / 100 * per100
+    }
+
+    /// A small seeded random generator (SplitMix64).
+    private struct SeededRandom {
+        var state: UInt64
+        init(seed: UInt64) { state = seed }
+
+        mutating func nextRaw() -> UInt64 {
+            state &+= 0x9E3779B97F4A7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+            z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+            return z ^ (z >> 31)
+        }
+
+        mutating func next(in range: ClosedRange<Double>) -> Double {
+            let unit = Double(nextRaw() >> 11) / Double(1 << 53)
+            return range.lowerBound + unit * (range.upperBound - range.lowerBound)
+        }
+
+        mutating func nextInt(_ upperBound: Int) -> Int {
+            Int(nextRaw() % UInt64(upperBound))
         }
     }
 
