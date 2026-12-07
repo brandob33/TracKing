@@ -6,7 +6,7 @@ permalink: /tracking/privacy/
 
 # TracKing Privacy Policy
 
-**Effective date:** [EFFECTIVE DATE]
+**Effective date:** December 7, 2026
 
 TracKing helps track and field coaches plan workouts and time their athletes, and helps athletes see their plan and log their own training. This policy explains what TracKing collects, why, who can see it, and what you can do about it. TracKing is made by Brandon Burns, doing business as BurnsDev ("we," "us").
 

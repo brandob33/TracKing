@@ -6,7 +6,7 @@ permalink: /tracking/terms/
 
 # TracKing Terms of Use
 
-**Effective date:** [EFFECTIVE DATE]
+**Effective date:** December 7, 2026
 
 These Terms of Use ("Terms") are an agreement between you and Brandon Burns, a sole proprietor doing business as BurnsDev ("we," "us," "our"), and apply to the TracKing iOS app (the "App").
 
