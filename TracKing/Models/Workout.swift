@@ -256,7 +256,7 @@ struct GroupTarget: Codable, Hashable {
     }
 
     /// Compares a logged time to this goal, using the on-target window in `RepGoal`. Prefer
-    /// `WorkoutSet.goal(for:history:)`, which also knows about PR days and estimated goals.
+    /// `WorkoutSet.goal(for:)`, which also knows about PR days.
     func compare(_ seconds: Double) -> GoalComparison {
         RepGoal(target: self).compare(seconds)
     }
@@ -294,8 +294,6 @@ final class WorkoutSet {
     var targets: [GroupTarget] = []
     /// The coach wants all-out reps: faster than the goal counts as on target instead of off pace.
     var isPRDay: Bool = false
-    /// The coach doesn't want goal times worked out from the intensity %.
-    var noEstimatedGoals: Bool = false
     var unit: WorkoutUnit?
 
     @Relationship(deleteRule: .cascade, inverse: \RepResult.set)

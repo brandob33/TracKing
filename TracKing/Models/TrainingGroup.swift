@@ -77,7 +77,4 @@ extension EnvironmentValues {
     @Entry var eventGroupNames: [String: String] = [:]
     /// What the signed-in coach may do on their team. Full access by default, for previews.
     @Entry var teamAccess: TeamAccess = .headCoach
-    /// The athlete's logged times, for goals worked out from an intensity %. `nil` where a
-    /// screen doesn't need them.
-    @Entry var athleteHistory: AthleteHistory? = nil
 }

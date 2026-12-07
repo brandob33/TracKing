@@ -9,8 +9,8 @@ import Foundation
 /// - A single goal like "17.5" counts within 0.2 seconds either way: 17.30 to 17.70.
 /// - The coach can set their own window on a goal (`GroupTarget.windowSeconds`), which replaces
 ///   both rules: that many seconds either side of the goal or range.
-/// - With only an intensity %, the goal is that % of the athlete's fastest practice rep at the
-///   distance, from before that day. No practice time there yet means no goal.
+/// - A set with only an intensity % has no goal time: effort % isn't the same as time %, so
+///   the app doesn't guess one. Only goals the coach writes are used.
 /// - Faster than the window is off pace, the same as slower, unless the coach made the set a
 ///   PR day. A rep can still be the athlete's best on any day; it's just not on target.
 struct RepGoal: Hashable {
@@ -18,24 +18,21 @@ struct RepGoal: Hashable {
     var low: Double
     /// The slowest time that's still on target.
     var high: Double
-    /// What the athlete sees, e.g. "17–18", "17.5", or "~17.6" for an estimate.
+    /// What the athlete sees, e.g. "17–18" or "17.5".
     var text: String
     /// Pace per 100m in seconds, when the coach gave one.
     var pacePer100: Double?
-    /// Worked out from an intensity % and a practice best rather than set by the coach.
-    var isEstimated = false
     /// The coach wants all-out reps: faster than the goal is good, not off pace.
     var isPRDay = false
 
     /// The window either side of a single goal when the coach doesn't set one.
     static let defaultWindow = 0.2
 
-    init(low: Double, high: Double, text: String, pacePer100: Double? = nil, isEstimated: Bool = false, isPRDay: Bool = false) {
+    init(low: Double, high: Double, text: String, pacePer100: Double? = nil, isPRDay: Bool = false) {
         self.low = low
         self.high = high
         self.text = text
         self.pacePer100 = pacePer100
-        self.isEstimated = isEstimated
         self.isPRDay = isPRDay
     }
 
@@ -57,18 +54,6 @@ struct RepGoal: Hashable {
         }
         text = target.goalText
         pacePer100 = target.pacePer100
-        isEstimated = false
-        self.isPRDay = isPRDay
-    }
-
-    /// A goal worked out from an intensity %: e.g. 90% of a 16.0 practice best is 17.8.
-    init(practiceBest: Double, percent: Int, isPRDay: Bool = false) {
-        let goal = ((practiceBest / (Double(percent) / 100)) * 10).rounded() / 10
-        low = goal - Self.defaultWindow
-        high = goal + Self.defaultWindow
-        text = "~" + TimeFormatting.entry(goal)
-        pacePer100 = nil
-        isEstimated = true
         self.isPRDay = isPRDay
     }
 
@@ -98,27 +83,10 @@ struct RepGoal: Hashable {
 }
 
 extension WorkoutSet {
-    /// This athlete's goal for the set: the coach's goal for their group if there is one,
-    /// otherwise an estimate from the intensity % and their practice best (when `history` is
-    /// given and the coach hasn't turned estimates off). `nil` means the rep has no goal.
-    func goal(for profile: AthleteProfile, history: AthleteHistory? = nil) -> RepGoal? {
-        if let target = profile.bestMatch(in: targets, groupID: \.groupID) {
-            return RepGoal(target: target, isPRDay: isPRDay)
-        }
-        return estimatedGoal(history: history)
-    }
-
-    /// The goal from the intensity % and the athlete's fastest practice rep at this distance
-    /// from before this session, or `nil` if any of those is missing.
-    func estimatedGoal(history: AthleteHistory?) -> RepGoal? {
-        guard !noEstimatedGoals,
-              let history,
-              let percent = intensityPercent, (1...100).contains(percent),
-              let distance = distanceMeters,
-              let day = unit?.workout?.date,
-              let best = history.best(at: distance, before: day)
-        else { return nil }
-        return RepGoal(practiceBest: best, percent: percent, isPRDay: isPRDay)
+    /// This athlete's goal for the set: the coach's goal for their group, or `nil` if the coach
+    /// didn't set one.
+    func goal(for profile: AthleteProfile) -> RepGoal? {
+        profile.bestMatch(in: targets, groupID: \.groupID).map { RepGoal(target: $0, isPRDay: isPRDay) }
     }
 }
 

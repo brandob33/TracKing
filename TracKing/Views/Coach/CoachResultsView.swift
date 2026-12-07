@@ -304,7 +304,7 @@ private struct SetResultsGrid: View {
     private func timeCell(for athlete: Athlete, repNumber: Int, history: AthleteHistory?) -> some View {
         let result = workoutSet.result(forRep: repNumber, athleteID: athlete.athleteID)
         let isBest = result.map { history?.isBest($0) ?? false } ?? false
-        let target = workoutSet.goal(for: athlete.profile, history: history)
+        let target = workoutSet.goal(for: athlete.profile)
         let color: Color = {
             guard let result else { return Color.secondary }
             return target.map { $0.compare(result.seconds).color } ?? Color.primary

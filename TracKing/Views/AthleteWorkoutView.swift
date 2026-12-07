@@ -154,7 +154,7 @@ private struct YourReps: View {
             VStack(spacing: 0) {
                 ForEach(Array(session.repSequence.enumerated()), id: \.offset) { index, rep in
                     let result = rep.set.result(forRep: rep.repNumber, athleteID: athleteID)
-                    let target = rep.set.goal(for: session.profile, history: history)
+                    let target = rep.set.goal(for: session.profile)
 
                     Button {
                         board.choose(rep, for: session)
@@ -213,7 +213,7 @@ private struct YourReps: View {
         }
     }
 
-    /// e.g. "Goal 16.0 · Last time 16.4", or "Goal ~17.6" when worked out from the intensity %.
+    /// e.g. "Goal 16.0 · Last time 16.4"
     private func repCaption(target: RepGoal?, lastTime: Double?) -> String {
         let parts = [
             target.map { "Goal \($0.text)" },

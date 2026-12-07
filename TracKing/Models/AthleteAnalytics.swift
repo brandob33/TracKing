@@ -132,7 +132,7 @@ struct AthleteAnalytics {
 
         var reps: [Rep] = []
         var fastestByDay: [Int: [Date: Double]] = [:]
-        // Goals depend only on the set (and the athlete's earlier bests), so work each out once.
+        // Goals depend only on the set, so work each out once.
         var goals: [String: RepGoal?] = [:]
         for result in mine {
             guard let workoutSet = result.set, let unit = workoutSet.unit, let workout = unit.workout else { continue }
@@ -140,7 +140,7 @@ struct AthleteAnalytics {
             if let cached = goals[workoutSet.syncID] {
                 goal = cached
             } else {
-                goal = workoutSet.goal(for: profile, history: history)
+                goal = workoutSet.goal(for: profile)
                 goals[workoutSet.syncID] = goal
             }
             let day = calendar.startOfDay(for: workout.date)

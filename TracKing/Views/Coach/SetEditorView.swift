@@ -88,9 +88,7 @@ struct SetDraftSections: View {
 
             switch draft.goalMode {
             case .none:
-                if !draft.intensityText.isBlank {
-                    Toggle("Goals From Intensity %", isOn: $draft.estimatesGoals)
-                }
+                EmptyView()
             case .same:
                 TargetFields(target: $draft.everyone)
             case .separate:
@@ -148,12 +146,7 @@ extension SetDraft {
     var goalFooter: String {
         switch goalMode {
         case .none:
-            if intensityText.isBlank {
-                return goalMode.footer
-            }
-            return estimatesGoals
-                ? "Each athlete's goal is this % of their fastest practice rep at this distance. Athletes with no time at this distance yet get no goal."
-                : "No goal times. Athletes can still log times."
+            return goalMode.footer
         case .same, .separate:
             return goalMode.footer + " A range like 17–18 counts 17.00 to 18.99; a single goal counts within 0.2s. Set On Target ± to use your own window."
         }
@@ -221,8 +214,6 @@ struct SetDraft {
     var setRestText = ""
     var notes = ""
     var goalMode = GoalMode.none
-    /// With no goal times, work goals out from the intensity % and each athlete's practice best.
-    var estimatesGoals = true
     /// Faster than the goal counts as on target.
     var isPRDay = false
     var everyone = TargetDraft()
@@ -241,7 +232,6 @@ struct SetDraft {
         restText = workoutSet.restSeconds > 0 ? TimeFormatting.rest(workoutSet.restSeconds) : ""
         setRestText = workoutSet.setRestSeconds > 0 ? TimeFormatting.rest(workoutSet.setRestSeconds) : ""
         notes = workoutSet.notes
-        estimatesGoals = !workoutSet.noEstimatedGoals
         isPRDay = workoutSet.isPRDay
 
         let targets = workoutSet.targets
@@ -278,7 +268,6 @@ struct SetDraft {
         workoutSet.restSeconds = Self.seconds(restText)
         workoutSet.setRestSeconds = setCount > 1 ? Self.seconds(setRestText) : 0
         workoutSet.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
-        workoutSet.noEstimatedGoals = !estimatesGoals
         workoutSet.isPRDay = isPRDay
         workoutSet.targets = switch goalMode {
         case .none: []

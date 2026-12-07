@@ -43,9 +43,8 @@ struct SetDocument: Codable, Equatable {
     var notes: String
     var groupID: String?
     var targets: [GroupTarget]
-    /// Missing (rather than false) when off, so sessions saved before these existed match.
+    /// Missing (rather than false) when off, so sessions saved before it existed match.
     var isPRDay: Bool?
-    var noEstimatedGoals: Bool?
 }
 
 struct UnitDocument: Codable, Equatable {
@@ -623,7 +622,6 @@ final class TeamSync {
                 workoutSet.groupID = setDocument.groupID
                 workoutSet.targets = setDocument.targets
                 if workoutSet.isPRDay != (setDocument.isPRDay ?? false) { workoutSet.isPRDay = setDocument.isPRDay ?? false }
-                if workoutSet.noEstimatedGoals != (setDocument.noEstimatedGoals ?? false) { workoutSet.noEstimatedGoals = setDocument.noEstimatedGoals ?? false }
             }
             for workoutSet in Array(unit.sets) where !keptSets.contains(workoutSet.syncID) {
                 context.delete(workoutSet)
@@ -823,8 +821,7 @@ final class TeamSync {
                             notes: workoutSet.notes,
                             groupID: workoutSet.groupID,
                             targets: workoutSet.targets,
-                            isPRDay: workoutSet.isPRDay ? true : nil,
-                            noEstimatedGoals: workoutSet.noEstimatedGoals ? true : nil
+                            isPRDay: workoutSet.isPRDay ? true : nil
                         )
                     }
                 )

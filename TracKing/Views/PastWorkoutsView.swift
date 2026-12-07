@@ -160,7 +160,7 @@ struct PastWorkoutDetailView: View {
                     Text("This session didn't have any timed reps.")
                         .foregroundStyle(.secondary)
                 } else {
-                    SummaryStats(sets: sets, profile: profile, history: history)
+                    SummaryStats(sets: sets, profile: profile)
                 }
             }
 
@@ -204,12 +204,11 @@ private struct EditTimesRoute: Hashable {
 private struct SummaryStats: View {
     let sets: [WorkoutSet]
     let profile: AthleteProfile
-    let history: AthleteHistory
 
     var body: some View {
         let totalReps = sets.reduce(0) { $0 + $1.totalReps }
         let comparisons = sets.flatMap { workoutSet in
-            let goal = workoutSet.goal(for: profile, history: history)
+            let goal = workoutSet.goal(for: profile)
             return workoutSet.results(forAthlete: profile.athleteID).compactMap { result in
                 goal?.compare(result.seconds)
             }
@@ -254,7 +253,7 @@ private struct RepResultRow: View {
     @Environment(\.athleteProfile) private var profile
 
     var body: some View {
-        let target = workoutSet.goal(for: profile, history: history)
+        let target = workoutSet.goal(for: profile)
         let result = workoutSet.result(forRep: repNumber, athleteID: profile.athleteID)
 
         HStack {
