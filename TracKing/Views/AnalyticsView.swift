@@ -548,15 +548,18 @@ private struct ProgressPage: View {
 
     /// Which session was tightest, by spread between the fastest and slowest rep.
     private func matchingFooter(_ sessions: [AthleteAnalytics.Session]) -> String {
+        // The green band only shows when the coach set a goal for these reps.
+        let hasGoal = sessions.contains { session in session.reps.contains { $0.goal != nil } }
+        let band = hasGoal ? "The green band is the goal window." : "No goal was set for these reps, so there's no goal window."
         let spreads = sessions.compactMap { session -> (Date, Double)? in
             let times = session.reps.map(\.seconds)
             guard times.count > 1, let low = times.min(), let high = times.max() else { return nil }
             return (session.day, high - low)
         }
         guard let tightest = spreads.min(by: { $0.1 < $1.1 }), spreads.count > 1 else {
-            return "Every rep of this kind, whichever workout it came from. The green band is the goal window."
+            return "Every rep of this kind, whichever workout it came from. \(band)"
         }
-        return "The green band is the goal window. Tightest: \(tightest.0.formatted(.dateTime.month(.abbreviated).day())), with \(TimeFormatting.compactDelta(tightest.1))s between fastest and slowest."
+        return "\(band) Tightest: \(tightest.0.formatted(.dateTime.month(.abbreviated).day())), with \(TimeFormatting.compactDelta(tightest.1))s between fastest and slowest."
     }
 }
 

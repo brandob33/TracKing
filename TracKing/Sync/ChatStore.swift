@@ -163,7 +163,11 @@ final class ChatStore {
     // MARK: Start and stop
 
     func start(teamID: String, uid: String, access: TeamAccess) {
-        guard FirebaseApp.app() != nil, !SampleData.isDemo else { return }
+        if SampleData.isDemo {
+            startDemo(uid: uid, access: access)
+            return
+        }
+        guard FirebaseApp.app() != nil else { return }
         guard self.teamID != teamID || self.uid != uid || self.access != access else { return }
         stop()
         self.teamID = teamID
@@ -191,6 +195,73 @@ final class ChatStore {
         chats = []
         members = [:]
         isActive = false
+        isDemo = false
+        demoMessages = [:]
+    }
+
+    // MARK: Demo mode
+
+    /// Demo mode: a team chat kept on this phone only, with the sample roster as members.
+    /// Messages the coach sends stay here until the app closes; nothing reaches Firestore.
+    @ObservationIgnored private(set) var isDemo = false
+    @ObservationIgnored private var demoMessages: [String: [ChatMessage]] = [:]
+
+    private func startDemo(uid: String, access: TeamAccess) {
+        guard !isDemo || self.uid != uid || self.access != access else { return }
+        stop()
+        self.uid = uid
+        self.access = access
+        isDemo = true
+        isActive = true
+
+        var members = [uid: ChatMember(id: uid, name: "Coach", role: .coach)]
+        for athlete in SampleData.roster() {
+            let id = "demo.\(athlete.name.lowercased())"
+            members[id] = ChatMember(id: id, name: athlete.name, role: .athlete, eventGroupID: athlete.eventGroupID, genderGroupID: athlete.genderGroupID)
+        }
+        self.members = members
+
+        let start = Date.now.addingTimeInterval(-2 * 3600)
+        let messages = [
+            ChatMessage(id: "demo1", text: "Practice at 1:30 tomorrow. Bring spikes.", senderID: uid, senderName: "Coach", sentAt: start),
+            ChatMessage(id: "demo2", text: "Track or grass?", senderID: "demo.jordan", senderName: "Jordan", sentAt: start.addingTimeInterval(600)),
+            ChatMessage(id: "demo3", text: "Track. Meet at the far turn.", senderID: uid, senderName: "Coach", sentAt: start.addingTimeInterval(900)),
+            ChatMessage(id: "demo4", text: "👍", senderID: "demo.marcus", senderName: "Marcus", sentAt: start.addingTimeInterval(1200)),
+        ]
+        demoMessages = ["demo.team": messages]
+        var team = Chat(id: "demo.team", name: "Team")
+        setLastMessage(of: &team, to: messages.last)
+        chats = [team]
+    }
+
+    func demoMessages(in chatID: String) -> [ChatMessage] {
+        demoMessages[chatID] ?? []
+    }
+
+    /// Adds a message to a demo chat and returns the chat's messages.
+    func postDemoMessage(_ text: String, in chatID: String) -> [ChatMessage] {
+        guard let uid, let index = chats.firstIndex(where: { $0.id == chatID }) else { return demoMessages(in: chatID) }
+        let message = ChatMessage(id: UUID().uuidString, text: text, senderID: uid, senderName: me?.name ?? "", sentAt: .now)
+        demoMessages[chatID, default: []].append(message)
+        setLastMessage(of: &chats[index], to: message)
+        markOpened(chats[index])
+        return demoMessages(in: chatID)
+    }
+
+    /// Removes a message from a demo chat and returns the chat's messages.
+    func deleteDemoMessage(_ message: ChatMessage, in chatID: String) -> [ChatMessage] {
+        demoMessages[chatID]?.removeAll { $0.id == message.id }
+        if let index = chats.firstIndex(where: { $0.id == chatID }) {
+            setLastMessage(of: &chats[index], to: demoMessages[chatID]?.last)
+        }
+        return demoMessages(in: chatID)
+    }
+
+    private func setLastMessage(of chat: inout Chat, to message: ChatMessage?) {
+        chat.lastMessageText = message.map { String($0.text.prefix(200)) }
+        chat.lastSenderName = message?.senderName
+        chat.lastSenderID = message?.senderID
+        chat.lastMessageAt = message?.sentAt
     }
 
     private var teamRef: DocumentReference? {
@@ -233,6 +304,16 @@ final class ChatStore {
     // MARK: Coach edits
 
     func save(_ chat: Chat) async throws {
+        if isDemo, canManageChats {
+            if let index = chats.firstIndex(where: { $0.id == chat.id }) {
+                var updated = chat
+                setLastMessage(of: &updated, to: demoMessages[chat.id]?.last)
+                chats[index] = updated
+            } else {
+                chats.append(chat)
+            }
+            return
+        }
         guard canManageChats, let uid, let ref = teamRef?.collection("chats").document(chat.id) else { return }
         if chats.contains(where: { $0.id == chat.id }) {
             try await ref.updateData(chat.fields)
@@ -246,6 +327,11 @@ final class ChatStore {
 
     /// Deletes a chat with its messages and read receipts.
     func delete(_ chat: Chat) async throws {
+        if isDemo, canManageChats {
+            chats.removeAll { $0.id == chat.id }
+            demoMessages[chat.id] = nil
+            return
+        }
         guard canManageChats, let ref = teamRef?.collection("chats").document(chat.id) else { return }
         try await Self.deleteChat(ref)
     }

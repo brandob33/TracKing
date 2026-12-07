@@ -49,6 +49,11 @@ final class ChatThreadModel {
 
     func start() {
         isVisible = true
+        if store.isDemo {
+            messages = store.demoMessages(in: chatID)
+            if let chat { store.markOpened(chat) }
+            return
+        }
         guard listeners.isEmpty, let ref = store.chatReference(id: chatID) else { return }
         listeners.append(ref.collection("messages")
             .order(by: "sentAt")
@@ -111,8 +116,12 @@ final class ChatThreadModel {
 
     func send(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed.count <= Self.maxLength, canPost,
-              let uid = store.uid, let ref = store.chatReference(id: chatID) else { return }
+        guard !trimmed.isEmpty, trimmed.count <= Self.maxLength, canPost else { return }
+        if store.isDemo {
+            messages = store.postDemoMessage(trimmed, in: chatID)
+            return
+        }
+        guard let uid = store.uid, let ref = store.chatReference(id: chatID) else { return }
         let name = store.me?.name ?? ""
         let batch = ref.firestore.batch()
         batch.setData([
@@ -136,6 +145,10 @@ final class ChatThreadModel {
 
     func delete(_ message: ChatMessage) {
         guard canDelete(message) else { return }
+        if store.isDemo {
+            messages = store.deleteDemoMessage(message, in: chatID)
+            return
+        }
         store.chatReference(id: chatID)?.collection("messages").document(message.id).delete()
     }
 

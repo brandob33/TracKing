@@ -259,7 +259,13 @@ enum SampleData {
                 ],
                 sets: [
                     WorkoutSet(order: 0, label: "Accelerations", reps: 8),
-                    WorkoutSet(order: 1, reps: 4, distanceMeters: 35, restSeconds: 240),
+                    WorkoutSet(
+                        order: 1, reps: 4, distanceMeters: 35, restSeconds: 240,
+                        targets: [
+                            GroupTarget(groupID: men, goalSeconds: 4.5),
+                            GroupTarget(groupID: women, goalSeconds: 5.0),
+                        ]
+                    ),
                 ]
             ),
             WorkoutUnit(order: 2, kind: .coolDown, title: "Cool Down", seriesNames: ["Cool Down Series C"]),

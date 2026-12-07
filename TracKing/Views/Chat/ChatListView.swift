@@ -34,7 +34,7 @@ struct ChatListView: View {
                     ContentUnavailableView(
                         "Chat Is Off",
                         systemImage: "bubble.left.and.bubble.right",
-                        description: Text(SampleData.isDemo ? "Chat doesn't run in demo mode." : "Join a team to chat with your coach and teammates.")
+                        description: Text("Join a team to chat with your coach and teammates.")
                     )
                 } else if store.chats.isEmpty {
                     ContentUnavailableView(
