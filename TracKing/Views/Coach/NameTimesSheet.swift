@@ -60,7 +60,7 @@ struct NameTimesSheet: View {
                             place: index + 1,
                             seconds: captured.splits[index],
                             athlete: athlete,
-                            target: athlete.flatMap { $0.profile.bestMatch(in: captured.rep.set.targets, groupID: \.groupID) },
+                            target: athlete.flatMap { captured.rep.set.goal(for: $0.profile) },
                             isNext: index == nextOpenSlot
                         ) {
                             placements[index] = nil
@@ -158,7 +158,7 @@ private struct NamedTimeRow: View {
     let place: Int
     let seconds: TimeInterval
     let athlete: Athlete?
-    let target: GroupTarget?
+    let target: RepGoal?
     let isNext: Bool
     let onUnplace: () -> Void
 

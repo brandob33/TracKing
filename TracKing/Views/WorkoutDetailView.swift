@@ -318,8 +318,8 @@ private struct RepTimeRow: View {
         RepKey(setID: workoutSet.persistentModelID, repNumber: repNumber)
     }
 
-    private var target: GroupTarget? {
-        profile.bestMatch(in: workoutSet.targets, groupID: \.groupID)
+    private var target: RepGoal? {
+        workoutSet.goal(for: profile)
     }
 
     private var restSeconds: Int {
@@ -357,7 +357,7 @@ private struct RepTimeRow: View {
                     "\(workoutSet.repName) rep \(repNumber) time",
                     text: $text,
                     // With no goal from the coach, logging a time is optional.
-                    prompt: Text(target?.goalText ?? "Optional")
+                    prompt: Text(target?.text ?? "Optional")
                 )
                 .keyboardType(.numbersAndPunctuation)
                 .multilineTextAlignment(.center)
@@ -382,11 +382,12 @@ private struct RepTimeRow: View {
         }
     }
 
-    /// Set number for multi-set blocks, and the pace per 100m when the coach gave one.
+    /// Set number for multi-set blocks, the pace per 100m when the coach gave one, and PR days.
     private var caption: String? {
         let parts = [
             workoutSet.setCount > 1 ? "Set \(workoutSet.setNumber(forRep: repNumber))" : nil,
             target?.pacePer100.map { "\(TimeFormatting.compact($0))/100m pace" },
+            workoutSet.isPRDay ? "PR day" : nil,
         ].compactMap(\.self)
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }

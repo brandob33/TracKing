@@ -11,11 +11,17 @@ struct AthleteWorkoutView: View {
     @Query private var athletes: [Athlete]
     @Environment(\.athleteProfile) private var profile
     @Environment(TrackBoardModel.self) private var board
+    @Query private var checkIns: [WorkoutCheckIn]
     @State private var mode = Mode.plan
+    @State private var showsCheckIn = false
 
     enum Mode: String, CaseIterable {
         case plan = "Plan"
         case timing = "Timing"
+    }
+
+    private var hasCheckedIn: Bool {
+        checkIns.contains { $0.workoutID == workout.syncID && $0.athleteID == profile.athleteID }
     }
 
     /// The athlete using this device. Timing is only ever for them.
@@ -47,6 +53,24 @@ struct AthleteWorkoutView: View {
         .background(Color.screenBackground)
         .navigationTitle("Session \(workout.sessionNumber)")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    showsCheckIn = true
+                } label: {
+                    Label(hasCheckedIn ? "Edit Check-In" : "Check In", systemImage: hasCheckedIn ? "face.smiling.inverse" : "face.smiling")
+                }
+            }
+        }
+        .sheet(isPresented: $showsCheckIn) {
+            CheckInSheet(workout: workout, athleteID: profile.athleteID)
+        }
+        // Once the last rep has a time, ask how it went, unless they already said.
+        .onChange(of: workout.isFinished(by: profile)) { wasFinished, isFinished in
+            if !wasFinished, isFinished, !hasCheckedIn, !profile.athleteID.isEmpty {
+                showsCheckIn = true
+            }
+        }
         .onAppear {
             board.workoutTitle = workout.title
             // Coming back mid-rep or mid-rest: open on the clock instead of the plan.
@@ -130,7 +154,7 @@ private struct YourReps: View {
             VStack(spacing: 0) {
                 ForEach(Array(session.repSequence.enumerated()), id: \.offset) { index, rep in
                     let result = rep.set.result(forRep: rep.repNumber, athleteID: athleteID)
-                    let target = session.profile.bestMatch(in: rep.set.targets, groupID: \.groupID)
+                    let target = rep.set.goal(for: session.profile)
 
                     Button {
                         board.choose(rep, for: session)
@@ -190,9 +214,9 @@ private struct YourReps: View {
     }
 
     /// e.g. "Goal 16.0 · Last time 16.4"
-    private func repCaption(target: GroupTarget?, lastTime: Double?) -> String {
+    private func repCaption(target: RepGoal?, lastTime: Double?) -> String {
         let parts = [
-            target.map { "Goal \($0.goalText)" },
+            target.map { "Goal \($0.text)" },
             lastTime.map { "Last time \(TimeFormatting.entry($0))" },
         ].compactMap(\.self)
         return parts.isEmpty ? "No goal set" : parts.joined(separator: " · ")

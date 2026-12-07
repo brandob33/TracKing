@@ -98,7 +98,15 @@ struct SetDraftSections: View {
         } header: {
             Text("Goal Times")
         } footer: {
-            Text(draft.goalMode.footer)
+            Text(draft.goalFooter)
+        }
+
+        Section {
+            Toggle("PR Day", isOn: $draft.isPRDay)
+        } footer: {
+            Text(draft.isPRDay
+                ? "Reps faster than the goal count as on target."
+                : "Reps faster than the goal show as off pace. A rep can still set a best.")
         }
 
         Section("Notes") {
@@ -133,11 +141,25 @@ enum GoalMode: CaseIterable {
     }
 }
 
+extension SetDraft {
+    /// What the goal settings mean for athletes, including the on-target window.
+    var goalFooter: String {
+        switch goalMode {
+        case .none:
+            return goalMode.footer
+        case .same, .separate:
+            return goalMode.footer + " A range like 17–18 counts 17.00 to 18.99; a single goal counts within 0.2s. Set On Target ± to use your own window."
+        }
+    }
+}
+
 /// The text fields for one goal time. Times are typed the way athletes enter them, e.g. "16.0" or "1:08.4".
 struct TargetDraft: Equatable {
     var goalText = ""
     var maxText = ""
     var paceText = ""
+    /// The coach's own on-target window, in seconds either side. Blank uses the standard one.
+    var windowText = ""
 
     init() {}
 
@@ -146,18 +168,22 @@ struct TargetDraft: Equatable {
         goalText = TimeFormatting.compact(target.goalSeconds)
         maxText = target.goalMaxSeconds.map(TimeFormatting.compact) ?? ""
         paceText = target.pacePer100.map(TimeFormatting.compact) ?? ""
+        windowText = target.windowSeconds.map(TimeFormatting.entry) ?? ""
     }
 
     var isValid: Bool {
         guard !goalText.isBlank else {
-            // A range or pace without a goal doesn't mean anything.
-            return maxText.isBlank && paceText.isBlank
+            // A range, pace, or window without a goal doesn't mean anything.
+            return maxText.isBlank && paceText.isBlank && windowText.isBlank
         }
         guard let goal = TimeFormatting.parse(goalText) else { return false }
         if !maxText.isBlank {
             guard let max = TimeFormatting.parse(maxText), max > goal else { return false }
         }
         if !paceText.isBlank, TimeFormatting.parse(paceText) == nil {
+            return false
+        }
+        if !windowText.isBlank, TimeFormatting.parse(windowText) == nil {
             return false
         }
         return true
@@ -170,7 +196,8 @@ struct TargetDraft: Equatable {
             groupID: groupID,
             pacePer100: TimeFormatting.parse(paceText),
             goalSeconds: goal,
-            goalMaxSeconds: TimeFormatting.parse(maxText)
+            goalMaxSeconds: TimeFormatting.parse(maxText),
+            windowSeconds: TimeFormatting.parse(windowText)
         )
     }
 }
@@ -187,6 +214,8 @@ struct SetDraft {
     var setRestText = ""
     var notes = ""
     var goalMode = GoalMode.none
+    /// Faster than the goal counts as on target.
+    var isPRDay = false
     var everyone = TargetDraft()
     var men = TargetDraft()
     var women = TargetDraft()
@@ -203,6 +232,7 @@ struct SetDraft {
         restText = workoutSet.restSeconds > 0 ? TimeFormatting.rest(workoutSet.restSeconds) : ""
         setRestText = workoutSet.setRestSeconds > 0 ? TimeFormatting.rest(workoutSet.setRestSeconds) : ""
         notes = workoutSet.notes
+        isPRDay = workoutSet.isPRDay
 
         let targets = workoutSet.targets
         let menTarget = targets.first { $0.groupID == TrainingGroup.men.id }
@@ -238,6 +268,7 @@ struct SetDraft {
         workoutSet.restSeconds = Self.seconds(restText)
         workoutSet.setRestSeconds = setCount > 1 ? Self.seconds(setRestText) : 0
         workoutSet.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        workoutSet.isPRDay = isPRDay
         workoutSet.targets = switch goalMode {
         case .none: []
         case .same: [everyone.target(for: nil)].compactMap(\.self)
@@ -308,6 +339,7 @@ private struct TargetFields: View {
         TimeField(title: "Goal", prompt: "e.g. 16.0", text: $target.goalText)
         TimeField(title: "Up To (Range)", prompt: "Optional", text: $target.maxText)
         TimeField(title: "Pace /100m", prompt: "Optional", text: $target.paceText)
+        TimeField(title: "On Target ±", prompt: target.maxText.isBlank ? "0.2" : "Top second", text: $target.windowText)
     }
 }
 

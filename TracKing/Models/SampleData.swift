@@ -3,7 +3,7 @@ import SwiftData
 
 /// Sample data modeled on a real weekly plan, for previews and demo mode.
 enum SampleData {
-    static let modelTypes: [any PersistentModel.Type] = [TrainingWeek.self, Workout.self, RoutineSeries.self, Athlete.self, EventGroup.self, WorkoutTemplate.self, WeekTemplate.self]
+    static let modelTypes: [any PersistentModel.Type] = [TrainingWeek.self, Workout.self, RoutineSeries.self, Athlete.self, EventGroup.self, WorkoutTemplate.self, WeekTemplate.self, WorkoutCheckIn.self]
 
     /// Demo mode: the sample team, plan, and warm-ups, kept on this phone only. On in debug builds
     /// run with the launch argument `-DemoData YES` (Edit Scheme > Run > Arguments); always off in

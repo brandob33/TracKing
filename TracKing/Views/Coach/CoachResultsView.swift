@@ -12,6 +12,7 @@ struct CoachResultsView: View {
     @Query(sort: \Athlete.name) private var athletes: [Athlete]
     /// Every logged time, to spot new training bests.
     @Query private var results: [RepResult]
+    @Query(sort: \WorkoutCheckIn.updatedAt) private var checkIns: [WorkoutCheckIn]
     @Environment(\.eventGroupNames) private var eventGroupNames
     @Environment(\.teamAccess) private var access
 
@@ -62,6 +63,9 @@ struct CoachResultsView: View {
                                     // Fixing times is for coaches who time.
                                     if access.can(.timing) { editing = cell }
                                 }
+                            }
+                            if let workout {
+                                CheckInsCard(checkIns: checkIns.filter { $0.workoutID == workout.syncID }, athletes: athletes)
                             }
                         }
                         .padding(.horizontal)
@@ -134,13 +138,45 @@ struct ResultCell: Identifiable {
     }
 }
 
-/// What the three colors mean.
+/// How athletes felt after the session, from their end-of-workout check-ins.
+private struct CheckInsCard: View {
+    let checkIns: [WorkoutCheckIn]
+    let athletes: [Athlete]
+
+    var body: some View {
+        if !checkIns.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Check-Ins")
+                    .font(.cardTitle)
+                ForEach(checkIns) { checkIn in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(name(for: checkIn.athleteID))
+                            .font(.subheadline.weight(.semibold))
+                        CheckInSummary(checkIn: checkIn)
+                    }
+                    if checkIn.id != checkIns.last?.id {
+                        Divider()
+                    }
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .cardSurface()
+        }
+    }
+
+    private func name(for athleteID: String) -> String {
+        let name = athletes.first { $0.athleteID == athleteID }?.name ?? ""
+        return name.isEmpty ? "Unnamed" : name
+    }
+}
+
+/// What the colors mean. Ahead of the goal is off pace too, unless the set is a PR day.
 private struct ResultsLegend: View {
     var body: some View {
         HStack(spacing: 14) {
-            item("Faster", Theme.blue)
-            item("On goal", Theme.go)
-            item("Slower", Theme.rest)
+            item("On target", Theme.go)
+            item("Off pace (ahead or behind)", Theme.rest)
             Spacer()
             Text("Tap a time to fix it")
         }
@@ -268,7 +304,7 @@ private struct SetResultsGrid: View {
     private func timeCell(for athlete: Athlete, repNumber: Int, history: AthleteHistory?) -> some View {
         let result = workoutSet.result(forRep: repNumber, athleteID: athlete.athleteID)
         let isBest = result.map { history?.isBest($0) ?? false } ?? false
-        let target = athlete.profile.bestMatch(in: workoutSet.targets, groupID: \.groupID)
+        let target = workoutSet.goal(for: athlete.profile)
         let color: Color = {
             guard let result else { return Color.secondary }
             return target.map { $0.compare(result.seconds).color } ?? Color.primary

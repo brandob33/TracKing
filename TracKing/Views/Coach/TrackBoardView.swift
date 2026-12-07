@@ -496,10 +496,10 @@ struct RestBar: View {
 }
 
 /// Finish times so far, fastest first. When everyone running shares one goal, each time is
-/// colored against it: blue is faster, green is on target, orange is slower.
+/// colored against it: green is on target, orange is off pace (ahead or behind).
 struct SplitList: View {
     let splits: [TimeInterval]
-    var goal: GroupTarget?
+    var goal: RepGoal?
 
     var body: some View {
         if splits.isEmpty {
@@ -527,12 +527,21 @@ struct SplitList: View {
 }
 
 extension GoalComparison {
-    /// Blue is faster than the goal, green is on it, orange is slower.
+    /// Green is on target. Ahead and behind are both off pace, so both are orange; the arrow
+    /// in `ComparisonIcon` and the sign in front of the difference tell them apart.
     var color: Color {
         switch self {
-        case .faster: Theme.blue
+        case .faster, .slower: Theme.rest
         case .onTarget: Theme.go
-        case .slower: Theme.rest
+        }
+    }
+
+    /// e.g. "On target", "Ahead of pace", "Behind pace"
+    var label: String {
+        switch self {
+        case .faster: "Ahead of pace"
+        case .onTarget: "On target"
+        case .slower: "Behind pace"
         }
     }
 }
@@ -551,9 +560,9 @@ extension GroupSession {
 
     /// The goal when everyone running the set has the same one. Finish taps aren't matched
     /// to names yet, so times can only be colored when there's a single goal to compare to.
-    func sharedGoal(for workoutSet: WorkoutSet) -> GroupTarget? {
+    func sharedGoal(for workoutSet: WorkoutSet) -> RepGoal? {
         let all = goals(for: workoutSet)
-        return all.count == 1 ? all[0] : nil
+        return all.count == 1 ? RepGoal(target: all[0], isPRDay: workoutSet.isPRDay) : nil
     }
 
     /// "Goal 16.0", or "Goal M 16.0 · W 18.5" when the runners have different goals.
