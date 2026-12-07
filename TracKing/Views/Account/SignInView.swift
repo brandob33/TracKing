@@ -75,6 +75,8 @@ struct SignInView: View {
                 .font(.footnote)
                 .multilineTextAlignment(.center)
                 .frame(minHeight: 32)
+
+                LegalAgreementText()
             }
             .disabled(isWorking)
             .padding(.horizontal, 24)

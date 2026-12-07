@@ -108,6 +108,8 @@ struct ProfileView: View {
 
                 AppearanceSection()
 
+                LegalSupportSection()
+
                 Section("Account") {
                     if let team = auth.team {
                         LabeledContent("Team", value: team.name)

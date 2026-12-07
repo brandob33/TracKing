@@ -116,6 +116,8 @@ struct CoachProfileView: View {
                     }
                 }
 
+                LegalSupportSection()
+
                 Section {
                     Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
                         auth.signOut()

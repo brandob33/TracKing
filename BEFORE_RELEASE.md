@@ -8,11 +8,11 @@ Built and live: coach-only times, Analytics, athlete view, team chat (read recei
 
 **Next, in order** (details in the sections below):
 
-1. **AI consent sheet** before the first import (App Review 5.1.2). Code.
-2. **Terms of use and a support email** in the app (App Review 1.2, chat). Code once there's a support address.
-3. **Privacy policy** filled in, hosted, and linked in App Store Connect: imported PDFs go to Google, chat messages, account data. Draft from `docs/PRIVACY_POLICY.md`.
-4. **App Check for release builds** (App Attest capability + Firebase console), or AI import fails in TestFlight and the App Store.
-5. **Age decision:** under-13 athletes need COPPA parental consent; otherwise rate the app 13+.
+1. ~~AI consent sheet~~ done (2026-12-07).
+2. ~~Terms of use and support email in the app~~ done (2026-12-07): agreement line at sign-in, Legal & Support in both Profiles, support email brandonburnsdev@gmail.com.
+3. **Publish the legal pages.** `legal/tracking-terms-of-use.md`, `legal/tracking-privacy-policy.md`, and `legal/tracking-support.md` are written. Fill in `[EFFECTIVE DATE]`, publish them at `brandontburns.com/tracking/terms/`, `/privacy/`, and `/support/` (the links the app uses, in `LegalLinks.swift`), and add the privacy and support URLs in App Store Connect.
+4. **App Check for release builds:** the App Attest capability is in the entitlements (production). Still to do: register App Attest for the iOS app in Firebase console > App Check > Apps.
+5. **Age:** the terms and sign-in line say 13+, with a parent's or guardian's permission under 18. Rate the app 13+ (or higher) in App Store Connect. If under-13 athletes will use it, COPPA parental consent is needed first.
 6. **TestFlight round on real phones:** team sync, chat audiences and announcements, coach permissions, Delete Account, push notifications in a release build, and two or three real weekly plans through import.
 
 **Cleanup:**
@@ -33,11 +33,11 @@ Built and live: coach-only times, Analytics, athlete view, team chat (read recei
 
 Import from PDF sends the coach's PDF (page images and text) to Google's Gemini through Firebase AI Logic. Coach plans often include names, phone numbers, emails, and athletes' names, so this counts as sharing personal data with a third-party AI.
 
-- [ ] **Ask before sending.** App Review Guideline 5.1.2(i) requires telling people when personal data goes to a third-party AI and getting their permission first. Show a one-time sheet before the first import ("Your PDF is sent to Google's Gemini to read it...") with Allow / Not Now, and remember the answer. If they say no, read on the iPhone only.
-- [ ] **Privacy policy.** Say that imported documents are sent to Google (Gemini via Firebase) to be read, what's in them, and that they aren't kept by TracKing.
+- [x] **Ask before sending.** `AIConsentSheet` asks before the first import (Allow / Not Now, saved per phone); the import screen has a Read with Google's Gemini toggle after that. Not Now reads on the iPhone.
+- [x] **Privacy policy.** `legal/tracking-privacy-policy.md` says imported documents go to Google (Gemini via Firebase) to be read, what's in them, and that TracKing doesn't keep them. Still needs publishing.
 - [ ] **App Store privacy details ("nutrition label").** Under data collected, include what an imported PDF can contain (name, email, phone, other user content), marked as used for App Functionality.
 - [x] **Gemini on a paid backend.** Import uses Firebase AI Logic's Vertex AI backend (`.agentPlatform()` in `PlanImporter.respondWithGemini`), billed pay-as-you-go through Google Cloud on the Blaze plan, like CommunicAI. Vertex AI doesn't use prompts or documents to train Google's models. Needs Vertex AI turned on in Firebase console > AI Logic. Set a budget alert in Google Cloud Billing.
-- [ ] **App Check for release builds.** Debug builds use App Check's debug provider (a token registered in the Firebase console). Release builds use App Attest (`MyApp.init`), which needs: the App Attest capability in Xcode (Signing & Capabilities, environment `production`), and App Attest registered for the iOS app in Firebase console > App Check > Apps (needs the Apple Team ID). Without it, Gemini import fails in TestFlight/App Store builds. Then set a budget alert in Google Cloud.
+- [ ] **App Check for release builds.** Debug builds use App Check's debug provider (a token registered in the Firebase console). Release builds use App Attest (`MyApp.init`), which needs: the App Attest capability (added 2026-12-07 in `TracKing.entitlements`, environment `production`), and App Attest registered for the iOS app in Firebase console > App Check > Apps (needs the Apple Team ID). Without it, Gemini import fails in TestFlight/App Store builds. Then set a budget alert in Google Cloud.
 
 ## Account, data, and rules
 
@@ -45,7 +45,7 @@ Import from PDF sends the coach's PDF (page images and text) to Google's Gemini 
 - [x] **Rules tests** pass (48/48). Rerun after rule changes: `cd firestore-tests && PATH=/opt/homebrew/opt/openjdk/bin:$PATH npm test`.
 - [ ] **Test team sync on two phones** (demo mode off): a session the coach adds shows up for the athlete; times the coach logs show in the athlete's History; times the athlete logs show in the coach's Results; it all catches up after airplane mode. Known limit: one coach phone per team; if two phones edit the same session, the last save wins.
 - [ ] **Test Delete Account** with throwaway Apple, Google, and email accounts, as both a coach and an athlete.
-- [ ] **Privacy policy:** fill in `docs/PRIVACY_POLICY.md`, host it, and add the URL in App Store Connect. App Privacy answers should match `TracKing/PrivacyInfo.xcprivacy`: name, email, user ID, fitness (workout times), other user content (imported PDFs); all linked to the account, used for app functionality, no tracking.
+- [ ] **Privacy policy:** written in `legal/tracking-privacy-policy.md`; publish it (see Next above). App Privacy answers should match `TracKing/PrivacyInfo.xcprivacy`: name, email, user ID, fitness (workout times), health (check-in feel and soreness), other user content (imported PDFs, chat messages); all linked to the account, used for app functionality, no tracking.
 - [ ] **Age:** if athletes under 13 will use TracKing (e.g. middle school), COPPA requires parental consent. Otherwise, set the App Store age rating and say 13+ in the policy.
 
 ## Import
@@ -75,9 +75,9 @@ Import from PDF sends the coach's PDF (page images and text) to Google's Gemini 
 - [x] **APNs key for push** uploaded (2026-11-30).
 - [ ] **Release builds:** the app's push entitlement is `development`; Xcode switches it to production when archiving for the App Store. Check that TestFlight builds get notifications.
 - [x] **Reporting and blocking in the app (App Review 1.2).** Long-press a message to Report (reason + note) or Block. Blocked people's messages are hidden everywhere for the blocker. Chat coaches see open reports (Chat tab > ⋯ > Reports) and can delete the message or dismiss. Rules tests 43/43.
-- [ ] **Rest of App Review 1.2:** terms of use that say abusive content isn't allowed (shown or linked at sign-up), a support email in the app and on the App Store page, and a way for you to see reports too (e.g. a Firestore console query on `reports` where status == open, or a Cloud Function that emails you) so you can act within 24 hours if a team's coaches don't.
+- [ ] **Rest of App Review 1.2:** terms (done, linked at sign-in) and a support email in the app (done, Profile > Legal & Support). Still to do: the support URL on the App Store page, and a way for you to see reports too (e.g. a Firestore console query on `reports` where status == open, or a Cloud Function that emails you) so you can act within 24 hours if a team's coaches don't.
 - [ ] **Test chat on two phones:** a chat the coach makes for a group shows up only for athletes in it; moving an athlete to another group adds or removes them; athletes can't post in announcement chats; Seen by updates when the other phone opens the chat.
-- [ ] **Privacy:** add chat messages (other user content) to the privacy policy and App Privacy answers. When an athlete deletes their account, their old messages stay in chats under their name; say so in the policy, or delete them on account deletion.
+- [x] **Privacy:** the policy covers chat messages, and says a deleted account's old messages stay in chats under their name (they can delete their own first).
 
 ## Analytics (later)
 

@@ -27,6 +27,8 @@ struct PlanImportView: View {
     @State private var dayProgress: [DayProgress] = []
     @State private var message: String?
     @State private var result: ImportResult?
+    @AppStorage(AIImportConsent.storageKey) private var consent = AIImportConsent.undecided
+    @State private var isAskingConsent = false
 
     enum Kind: String, CaseIterable {
         case week = "Week Plan"
@@ -152,9 +154,26 @@ struct PlanImportView: View {
                     }
                 }
 
+                if consent != .undecided {
+                    Section {
+                        Toggle("Read with Google's Gemini", isOn: Binding(
+                            get: { consent == .allowed },
+                            set: { consent = $0 ? .allowed : .declined }
+                        ))
+                    } footer: {
+                        Text(consent == .allowed
+                            ? "PDFs are sent to Google's Gemini AI to read. Turn off to read on this iPhone only."
+                            : "PDFs are read on this iPhone only, which works best with simple sheets.")
+                    }
+                }
+
                 Section {
                     Button {
-                        Task { await read() }
+                        if consent == .undecided {
+                            isAskingConsent = true
+                        } else {
+                            Task { await read() }
+                        }
                     } label: {
                         HStack {
                             Spacer()
@@ -169,7 +188,7 @@ struct PlanImportView: View {
                     }
                     .disabled(document == nil || isReading)
                 } footer: {
-                    Text("The PDF is sent to Google's Gemini AI to read. It usually takes under a minute, and you'll check everything before it's saved.")
+                    Text("It usually takes under a minute, and you'll check everything before it's saved.")
                 }
             }
             .navigationTitle("Import from PDF")
@@ -209,7 +228,20 @@ struct PlanImportView: View {
                 }
             }
             .interactiveDismissDisabled(isReading)
+            .sheet(isPresented: $isAskingConsent) {
+                AIConsentSheet(
+                    onAllow: { decide(.allowed) },
+                    onDecline: { decide(.declined) }
+                )
+            }
         }
+    }
+
+    /// Saves the coach's answer, then reads the document they were about to read.
+    private func decide(_ answer: AIImportConsent) {
+        consent = answer
+        isAskingConsent = false
+        Task { await read() }
     }
 
     private var kindFooter: String {
@@ -227,9 +259,9 @@ struct PlanImportView: View {
         dayProgress = []
         defer { isReading = false }
 
-        // Gemini first: it handles any coach's layout.
+        // Gemini first, if the coach allowed it: it handles any coach's layout.
         var geminiError: (any Error)?
-        if let (read, questions) = await readWithGemini(document, error: &geminiError) {
+        if consent == .allowed, let (read, questions) = await readWithGemini(document, error: &geminiError) {
             if questions.isEmpty {
                 result = read
             } else {
@@ -255,9 +287,13 @@ struct PlanImportView: View {
                 result = .routines(found.routines.filter { !$0.name.isEmpty })
             }
         } catch {
-            // Say why Gemini failed first: that's usually the thing to fix.
-            let online = geminiError?.localizedDescription ?? "Couldn't read it online."
-            message = "\(online)\n\nReading on this iPhone didn't work either: \(error.localizedDescription)"
+            if consent == .allowed {
+                // Say why Gemini failed first: that's usually the thing to fix.
+                let online = geminiError?.localizedDescription ?? "Couldn't read it online."
+                message = "\(online)\n\nReading on this iPhone didn't work either: \(error.localizedDescription)"
+            } else {
+                message = "Couldn't read it on this iPhone: \(error.localizedDescription)\n\nTurn on Read with Google's Gemini to read it online."
+            }
         }
     }
 

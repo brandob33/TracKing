@@ -71,7 +71,7 @@ struct CheckInSheet: View {
 
     private func save() {
         guard let feel, let soreness else { return }
-        let trimmed = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1000))
+        let trimmed = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(900))
         if let existing {
             existing.feel = feel
             existing.soreness = soreness
