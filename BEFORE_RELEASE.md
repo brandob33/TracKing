@@ -10,7 +10,7 @@ Built and live: coach-only times, Analytics, athlete view, team chat (read recei
 
 1. ~~AI consent sheet~~ done (2026-12-07).
 2. ~~Terms of use and support email in the app~~ done (2026-12-07): agreement line at sign-in, Legal & Support in both Profiles, support email brandonburnsdev@gmail.com.
-3. **Publish the legal pages.** `legal/tracking-terms-of-use.md`, `legal/tracking-privacy-policy.md`, and `legal/tracking-support.md` are written. Fill in `[EFFECTIVE DATE]`, publish them at `brandontburns.com/tracking/terms/`, `/privacy/`, and `/support/` (the links the app uses, in `LegalLinks.swift`), and add the privacy and support URLs in App Store Connect.
+3. ~~Publish the legal pages~~ done: live at trackingreps.com (`/terms/`, `/privacy/`, `/support/`, `/delete-account/`), from the TracKing-site repo, which is now the only copy. The app links there (`LegalLinks.swift`). Still to do: add the privacy and support URLs in App Store Connect.
 4. **App Check for release builds:** the App Attest capability is in the entitlements (production). Still to do: register App Attest for the iOS app in Firebase console > App Check > Apps.
 5. **Age:** the terms and sign-in line say 13+, with a parent's or guardian's permission under 18. Rate the app 13+ (or higher) in App Store Connect. If under-13 athletes will use it, COPPA parental consent is needed first.
 6. **TestFlight round on real phones:** team sync, chat audiences and announcements, coach permissions, Delete Account, push notifications in a release build, and two or three real weekly plans through import.
@@ -34,7 +34,7 @@ Built and live: coach-only times, Analytics, athlete view, team chat (read recei
 Import from PDF sends the coach's PDF (page images and text) to Google's Gemini through Firebase AI Logic. Coach plans often include names, phone numbers, emails, and athletes' names, so this counts as sharing personal data with a third-party AI.
 
 - [x] **Ask before sending.** `AIConsentSheet` asks before the first import (Allow / Not Now, saved per phone); the import screen has a Read with Google's Gemini toggle after that. Not Now reads on the iPhone.
-- [x] **Privacy policy.** `legal/tracking-privacy-policy.md` says imported documents go to Google (Gemini via Firebase) to be read, what's in them, and that TracKing doesn't keep them. Still needs publishing.
+- [x] **Privacy policy.** trackingreps.com/privacy/ says imported documents go to Google (Gemini via Firebase) to be read, what's in them, and that TracKing doesn't keep them.
 - [ ] **App Store privacy details ("nutrition label").** Under data collected, include what an imported PDF can contain (name, email, phone, other user content), marked as used for App Functionality.
 - [x] **Gemini on a paid backend.** Import uses Firebase AI Logic's Vertex AI backend (`.agentPlatform()` in `PlanImporter.respondWithGemini`), billed pay-as-you-go through Google Cloud on the Blaze plan, like CommunicAI. Vertex AI doesn't use prompts or documents to train Google's models. Needs Vertex AI turned on in Firebase console > AI Logic. Set a budget alert in Google Cloud Billing.
 - [ ] **App Check for release builds.** Debug builds use App Check's debug provider (a token registered in the Firebase console). Release builds use App Attest (`MyApp.init`), which needs: the App Attest capability (added 2026-12-07 in `TracKing.entitlements`, environment `production`), and App Attest registered for the iOS app in Firebase console > App Check > Apps (needs the Apple Team ID). Without it, Gemini import fails in TestFlight/App Store builds. Then set a budget alert in Google Cloud.
@@ -45,7 +45,7 @@ Import from PDF sends the coach's PDF (page images and text) to Google's Gemini 
 - [x] **Rules tests** pass (48/48). Rerun after rule changes: `cd firestore-tests && PATH=/opt/homebrew/opt/openjdk/bin:$PATH npm test`.
 - [ ] **Test team sync on two phones** (demo mode off): a session the coach adds shows up for the athlete; times the coach logs show in the athlete's History; times the athlete logs show in the coach's Results; it all catches up after airplane mode. Known limit: one coach phone per team; if two phones edit the same session, the last save wins.
 - [ ] **Test Delete Account** with throwaway Apple, Google, and email accounts, as both a coach and an athlete.
-- [ ] **Privacy policy:** written in `legal/tracking-privacy-policy.md`; publish it (see Next above). App Privacy answers should match `TracKing/PrivacyInfo.xcprivacy`: name, email, user ID, fitness (workout times), health (check-in feel and soreness), other user content (imported PDFs, chat messages); all linked to the account, used for app functionality, no tracking.
+- [x] **Privacy policy:** live at trackingreps.com/privacy/ (edit it in the TracKing-site repo). App Privacy answers should match `TracKing/PrivacyInfo.xcprivacy`: name, email, user ID, fitness (workout times), health (check-in feel and soreness), other user content (imported PDFs, chat messages); all linked to the account, used for app functionality, no tracking.
 - [ ] **Age:** if athletes under 13 will use TracKing (e.g. middle school), COPPA requires parental consent. Otherwise, set the App Store age rating and say 13+ in the policy.
 
 ## Import

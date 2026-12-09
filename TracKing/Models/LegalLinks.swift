@@ -1,11 +1,11 @@
 import Foundation
 
-/// Terms, privacy, and support links shown at sign-up and in Profile. The pages live in
-/// `legal/` in this repo and are hosted on brandontburns.com.
+/// Terms, privacy, and support links shown at sign-up and in Profile. The pages live in the
+/// TracKing-site repo and are hosted at trackingreps.com.
 enum LegalLinks {
-    static let termsOfUse = URL(string: "https://brandontburns.com/tracking/terms/")!
-    static let privacyPolicy = URL(string: "https://brandontburns.com/tracking/privacy/")!
-    static let support = URL(string: "https://brandontburns.com/tracking/support/")!
+    static let termsOfUse = URL(string: "https://trackingreps.com/terms/")!
+    static let privacyPolicy = URL(string: "https://trackingreps.com/privacy/")!
+    static let support = URL(string: "https://trackingreps.com/support/")!
 
     /// Where support questions and reports of abuse go (also on the support page).
     static let supportEmail = "brandonburnsdev@gmail.com"
