@@ -733,22 +733,51 @@ enum GroupMatcher {
     /// Coaches' shorthand for groups.
     private static let aliases = ["ss": "short sprint", "ls": "long sprint", "sh": "short hurdle", "lh": "long hurdle"]
 
+    /// Words for the men's and women's groups.
+    private static let genderWords: [String: String] = [
+        "m": TrainingGroup.men.id, "men": TrainingGroup.men.id, "man": TrainingGroup.men.id,
+        "boys": TrainingGroup.men.id, "guys": TrainingGroup.men.id,
+        "w": TrainingGroup.women.id, "women": TrainingGroup.women.id, "woman": TrainingGroup.women.id,
+        "girls": TrainingGroup.women.id, "ladies": TrainingGroup.women.id,
+    ]
+
+    /// A group, or an athlete named by first name. `nil` means everyone.
     static func groupID(for who: String, in groups: [EventGroup]) -> String? {
-        var lowered = who.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        knownGroupID(for: who, in: groups) ?? athleteID(for: who)
+    }
+
+    /// One of the team's groups: an event group (by name, alias, or word stem), or men or women.
+    /// `nil` when it names none of them.
+    static func knownGroupID(for who: String, in groups: [EventGroup]) -> String? {
+        let lowered = who.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         guard !lowered.isEmpty, !["everyone", "all", "team"].contains(lowered) else { return nil }
-        lowered = aliases[lowered] ?? lowered
-        if let exact = groups.first(where: { $0.name.lowercased() == lowered }) {
-            return exact.groupID
+        if let gender = genderWords[lowered] { return gender }
+        let name = aliases[lowered] ?? lowered
+        // "short hurdle" is "Short Hurdles".
+        if let match = groups.first(where: {
+            let groupName = $0.name.lowercased()
+            return groupName == name || groupName == name + "s" || groupName.hasPrefix(name + " ")
+        }) {
+            return match.groupID
         }
         // "Hurdlers" matches "Short Hurdles"; take the first group with a shared word stem.
-        let stem = String(lowered.prefix(5))
-        if let partial = groups.first(where: { $0.name.lowercased().contains(stem) }) {
-            return partial.groupID
+        guard name.count >= 5 else { return nil }
+        let stem = String(name.prefix(5))
+        return groups.first(where: { $0.name.lowercased().contains(stem) })?.groupID
+    }
+
+    /// An athlete's own group, from how a coach names them: "Macaria", or "Sarah A." with an
+    /// initial. Athletes' profiles match on their first name.
+    static func athleteID(for who: String) -> String? {
+        let words = who.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ")
+        guard let first = words.first, first.allSatisfy(\.isLetter) else { return nil }
+        switch words.count {
+        case 1:
+            return TrainingGroup.athlete(String(first)).id
+        case 2 where words[1].filter(\.isLetter).count == 1 && words[1].count <= 2:
+            return TrainingGroup.athlete(String(first)).id
+        default:
+            return nil
         }
-        // A single name is probably an athlete, e.g. "Macaria".
-        if !lowered.contains(" ") {
-            return TrainingGroup.athlete(who.trimmingCharacters(in: .whitespaces)).id
-        }
-        return nil
     }
 }

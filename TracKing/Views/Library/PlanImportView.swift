@@ -308,7 +308,7 @@ struct PlanImportView: View {
                 let week = try await PlanImporter.geminiWeek(in: document, context: context)
                 let days = week.plannedDays(groups: groups)
                 dayProgress = zip(Calendar.weekdayNames, days).map { weekday, day in
-                    DayProgress(weekday: weekday, status: .done(day.isEmpty ? "Rest" : day.title))
+                    DayProgress(weekday: weekday, status: .done(day.isEmpty ? "Rest" : (day.title.isEmpty ? "Notes" : day.title)))
                 }
                 // Each question belongs to the day it came from, in the Monday-first order of `days`.
                 let readDays: [(name: String, day: ImportedDay)] = Calendar.weekdayNames.map { weekday in
@@ -389,7 +389,7 @@ struct PlanImportView: View {
                     await PlanImporter.workout(lines: lines, groups: groups)
                 }
                 days[index] = day
-                dayProgress[index].status = .done(day.isEmpty ? "Rest" : day.title)
+                dayProgress[index].status = .done(day.isEmpty ? "Rest" : (day.title.isEmpty ? "Notes" : day.title))
             }
             return WeekImport(
                 name: sheet.name.isEmpty ? document.fileName : sheet.name,

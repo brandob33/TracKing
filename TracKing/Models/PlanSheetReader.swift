@@ -54,7 +54,11 @@ enum PlanSheetReader {
         let sortedDays = centers.keys.sorted()
         guard sortedDays.count >= 2 else { return nil }
         let headerBottom = headerRow.map(\.rect.minY).min() ?? bounds.maxY
-        let spacing = (centers[sortedDays.last!]! - centers[sortedDays.first!]!) / CGFloat(sortedDays.count - 1)
+        // Columns run left to right in whatever order the sheet uses (some start on Sunday), so
+        // measure their spacing in page order, not weekday order.
+        let xs = centers.values.sorted()
+        let spacing = (xs.last! - xs.first!) / CGFloat(xs.count - 1)
+        guard spacing > 0 else { return nil }
 
         var days: [SheetDay] = []
         for day in sortedDays {
@@ -276,11 +280,34 @@ enum SheetDayBuilder {
     private static let noteWords = ["lift", "stretch", "foam", "roll", "ice", "contrast", "nutrition", "sleep", "recovery"]
 
     private static func isCoolDown(_ heading: String) -> Bool {
-        coolDownWords.contains { heading.contains($0) }
+        coolDownWords.contains { containsWords($0, in: heading) }
     }
 
     private static func isCoachNote(_ heading: String) -> Bool {
-        noteWords.contains { heading.contains($0) }
+        noteWords.contains { containsWords($0, in: heading) }
+    }
+
+    /// Whether the heading has the keyword as whole words, so "ice" isn't found in "Practice".
+    /// A plural or "-ing" still counts: "Lifting", "Ice Baths".
+    private static func containsWords(_ keyword: String, in heading: String) -> Bool {
+        let words: [String] = heading.split(whereSeparator: { !$0.isLetter }).map(String.init)
+        let wanted: [String] = keyword.split(whereSeparator: { !$0.isLetter }).map(String.init)
+        guard !wanted.isEmpty, words.count >= wanted.count else { return false }
+        for start in 0...(words.count - wanted.count) {
+            let matches = zip(words[start..<start + wanted.count], wanted).allSatisfy { pair in
+                isForm(pair.0, of: pair.1)
+            }
+            if matches { return true }
+        }
+        return false
+    }
+
+    /// The keyword itself, its plural, or its "-ing" form ("roll" → "rolls", "stretching").
+    private static func isForm(_ word: String, of key: String) -> Bool {
+        if word == key || word == key + "s" || word == key + "es" || word == key + "ing" {
+            return true
+        }
+        return key.hasSuffix("e") && word == String(key.dropLast()) + "ing"
     }
 
     /// `CD "Series C"` → "Cool Down Series C"; `WD "Series A"` → "Walking Drills Series A".
@@ -321,6 +348,13 @@ enum WorkoutShorthand {
         var notes: [String] = []
     }
 
+    /// Words that name a kind of rep, so "Tempo: 6x200" is six 200s called Tempo.
+    private static let sessionLabels: Set<String> = [
+        "tempo", "flys", "fly", "accels", "accel", "accelerations", "blocks", "block", "starts", "start",
+        "hills", "hill", "wickets", "strides", "drills", "plyos", "bounds", "relay", "relays", "speed",
+        "endurance", "pace", "intervals", "ladder", "ladders", "runs", "reps", "buildups", "sleds",
+    ]
+
     /// `nil` when the line doesn't look like shorthand this understands.
     static func parse(_ line: String, groups: [EventGroup]) -> Parsed? {
         var text = line.trimmingCharacters(in: .whitespaces)
@@ -333,10 +367,19 @@ enum WorkoutShorthand {
             return result
         }
 
-        // "SS:" or "LS:" at the start: these items are only for that group.
+        // "SS:" or "LS:" at the start: these items are only for that group. "Macaria:" is for one
+        // athlete. "Tempo:" is a name for the items, not a group. "R:" is rest, read below.
         var groupID: String?
-        if let match = text.prefixMatch(of: /([A-Za-z]{1,12}):\s*/) {
-            groupID = GroupMatcher.groupID(for: String(match.1), in: groups)
+        var prefixLabel = ""
+        if let match = text.prefixMatch(of: /([A-Za-z]{1,12}):\s*/), match.1.lowercased() != "r" {
+            let word = String(match.1)
+            if let known = GroupMatcher.knownGroupID(for: word, in: groups) {
+                groupID = known
+            } else if sessionLabels.contains(word.lowercased()) {
+                prefixLabel = tidy(word)
+            } else {
+                groupID = GroupMatcher.athleteID(for: word)
+            }
             text = String(text[match.range.upperBound...])
         }
 
@@ -354,26 +397,32 @@ enum WorkoutShorthand {
             guard !item.isEmpty else { continue }
 
             // "3 x 20M = BLOCKS": the label after "=".
-            var label = ""
+            var label = prefixLabel
             if let equals = item.range(of: "=") {
                 label = tidy(String(item[equals.upperBound...]))
                 item = String(item[..<equals.lowerBound]).trimmingCharacters(in: .whitespaces)
             }
 
-            if let match = item.wholeMatch(of: /(?i)(\d+)\s*x\s*(\d+)\s*x\s*(\d+)\s*m?/) {
+            // Counts are ASCII digits, a few long: anything else (other scripts' digits, a huge
+            // number) falls through to a note rather than being read as reps.
+            if let match = item.wholeMatch(of: /(?i)(\d{1,4})\s*x\s*(\d{1,4})\s*x\s*(\d{1,5})\s*m?/.asciiOnlyDigits()),
+               let sets = Int(match.1), let reps = Int(match.2), let meters = Int(match.3) {
                 // "2x3x50": 2 sets of 3 reps of 50m.
-                result.sets.append(makeSet(label: label, sets: Int(match.1)!, reps: Int(match.2)!, meters: Int(match.3)!, groupID: groupID))
-            } else if let match = item.wholeMatch(of: /(?i)(\d+)\s*x\s*(\d+(?:\/\d+)+)\s*m?/) {
+                result.sets.append(makeSet(label: label, sets: sets, reps: reps, meters: meters, groupID: groupID))
+            } else if let match = item.wholeMatch(of: /(?i)(\d{1,4})\s*x\s*(\d{1,5}(?:\/\d{1,5})+)\s*m?/.asciiOnlyDigits()),
+                      let reps = Int(match.1) {
                 // "1x40/60/75M": one item per distance.
                 for meters in match.2.split(separator: "/").compactMap({ Int($0) }) {
-                    result.sets.append(makeSet(label: label, sets: 1, reps: Int(match.1)!, meters: meters, groupID: groupID))
+                    result.sets.append(makeSet(label: label, sets: 1, reps: reps, meters: meters, groupID: groupID))
                 }
-            } else if let match = item.wholeMatch(of: /(?i)(\d+)\s*x\s*(\d+)\s*m?/) {
+            } else if let match = item.wholeMatch(of: /(?i)(\d{1,4})\s*x\s*(\d{1,5})\s*m?/.asciiOnlyDigits()),
+                      let reps = Int(match.1), let meters = Int(match.2) {
                 // "3 x 20M" or "1x150".
-                result.sets.append(makeSet(label: label, sets: 1, reps: Int(match.1)!, meters: Int(match.2)!, groupID: groupID))
-            } else if let match = item.wholeMatch(of: /(?i)(\d+)\s*(?:x\s*)?([A-Za-z][A-Za-z ]*)/) {
+                result.sets.append(makeSet(label: label, sets: 1, reps: reps, meters: meters, groupID: groupID))
+            } else if let match = item.wholeMatch(of: /(?i)(\d{1,4})\s*(?:x\s*)?([A-Za-z][A-Za-z ]*)/.asciiOnlyDigits()),
+                      let reps = Int(match.1) {
                 // "2 x Accels" or "2 Wickets": reps with no distance.
-                result.sets.append(makeSet(label: tidy(String(match.2)), sets: 1, reps: Int(match.1)!, meters: nil, groupID: groupID))
+                result.sets.append(makeSet(label: tidy(String(match.2)), sets: 1, reps: reps, meters: nil, groupID: groupID))
             } else {
                 // Something like "Bounds" with no count: keep it as a note.
                 result.notes.append(item)

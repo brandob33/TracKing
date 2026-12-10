@@ -162,6 +162,8 @@ final class TeamSync {
     private var saveObserver: (any NSObjectProtocol)?
     /// True while remote changes are written to SwiftData, so they aren't sent back up.
     private var isApplyingRemote = false
+    /// Each athlete's groups as last read from or sent to their member document.
+    private var syncedGroups: [String: (event: String, gender: String)] = [:]
 
     /// Where each local object lives in Firestore, so a deletion can still be sent once the
     /// object is gone.
@@ -355,6 +357,7 @@ final class TeamSync {
             if athlete.name != name { athlete.name = name }
             if athlete.eventGroupID != eventGroupID { athlete.eventGroupID = eventGroupID }
             if !genderGroupID.isEmpty, athlete.genderGroupID != genderGroupID { athlete.genderGroupID = genderGroupID }
+            syncedGroups[document.documentID] = (athlete.eventGroupID, athlete.genderGroupID)
         }
 
         // Once the server answers, the roster is the team's athletes. Anyone else goes, unless
@@ -893,12 +896,17 @@ final class TeamSync {
     }
 
     /// The coach's group assignments go on the athlete's member document, where their phone reads them.
+    /// Only groups the coach changed are sent. An athlete with no gender on the team is shown as
+    /// men on this phone, and that stand-in mustn't become a real assignment.
     private func pushAssignment(_ athlete: Athlete) {
         guard access.can(.roster), !athlete.isDeviceUser, let teamRef else { return }
-        teamRef.collection("members").document(athlete.athleteID).updateData([
-            "eventGroupID": athlete.eventGroupID,
-            "genderGroupID": athlete.genderGroupID,
-        ]) { [log] error in
+        let synced = syncedGroups[athlete.athleteID]
+        var fields: [String: Any] = [:]
+        if athlete.eventGroupID != synced?.event { fields["eventGroupID"] = athlete.eventGroupID }
+        if athlete.genderGroupID != synced?.gender { fields["genderGroupID"] = athlete.genderGroupID }
+        guard !fields.isEmpty else { return }
+        syncedGroups[athlete.athleteID] = (athlete.eventGroupID, athlete.genderGroupID)
+        teamRef.collection("members").document(athlete.athleteID).updateData(fields) { [log] error in
             // Roster athletes who never signed up have no member document to update.
             if let error { log.debug("Assignment not sent: \(error.localizedDescription, privacy: .public)") }
         }

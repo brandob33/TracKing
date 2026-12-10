@@ -30,6 +30,10 @@ final class ChatThreadModel {
     @ObservationIgnored private var listeners: [ListenerRegistration] = []
     /// Whether the chat is on screen, so new messages are marked read as they arrive.
     @ObservationIgnored private var isVisible = false
+    /// The newest message this phone has already marked read. A read receipt's time is the
+    /// server's, and the phone's guess at it can be earlier than the message, so the time alone
+    /// can't tell whether it's already been marked.
+    @ObservationIgnored private var markedMessageID: String?
 
     init(chatID: String, store: ChatStore) {
         self.chatID = chatID
@@ -104,6 +108,8 @@ final class ChatThreadModel {
     private func markRead() {
         guard isVisible, let uid = store.uid, let ref = store.chatReference(id: chatID), let newest = messages.last else { return }
         if let chat { store.markOpened(chat) }
+        guard markedMessageID != newest.id else { return }
+        markedMessageID = newest.id
         if let mine = reads[uid], mine >= newest.sentAt { return }
         reads[uid] = newest.sentAt
         ref.collection("reads").document(uid).setData([
@@ -149,7 +155,8 @@ final class ChatThreadModel {
             messages = store.deleteDemoMessage(message, in: chatID)
             return
         }
-        store.chatReference(id: chatID)?.collection("messages").document(message.id).delete()
+        guard let ref = store.chatReference(id: chatID) else { return }
+        Task { try? await ChatStore.deleteMessage(message.id, in: ref) }
     }
 
     // MARK: Read receipts

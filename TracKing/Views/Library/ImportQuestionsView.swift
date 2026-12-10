@@ -99,11 +99,28 @@ struct ImportGuideEditor: View {
 
     var body: some View {
         Form {
+            // Editing waits for the saved guide, so Save can't replace it with what's typed here.
+            if !guide.isLoaded {
+                Section {
+                    ProgressView("Loading your reading guide…")
+                }
+            } else if guide.loadFailed {
+                Section {
+                    Text("Couldn't load your team's reading guide. Check your connection.")
+                    Button("Try Again", systemImage: "arrow.clockwise") {
+                        Task {
+                            await guide.load()
+                            text = guide.text
+                        }
+                    }
+                }
+            } else {
             Section {
                 TextField(ImportGuide.example, text: $text, axis: .vertical)
                     .lineLimit(8...)
             } footer: {
                 Text("Write it like you'd explain your sheet to a new assistant: how it's laid out, your shorthand, and where things go. The AI reads this before every document. Answers you mark Remember are added here.")
+            }
             }
             if let errorMessage {
                 Section {
@@ -127,10 +144,13 @@ struct ImportGuideEditor: View {
                         isSaving = false
                     }
                 }
-                .disabled(isSaving || text == guide.text)
+                .disabled(isSaving || !guide.isLoaded || guide.loadFailed || text == guide.text)
             }
         }
         .onAppear { text = guide.text }
+        .onChange(of: guide.isLoaded) { _, isLoaded in
+            if isLoaded { text = guide.text }
+        }
     }
 }
 

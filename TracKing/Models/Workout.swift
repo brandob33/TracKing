@@ -529,7 +529,7 @@ enum TimeFormatting {
         case 1:
             seconds = Double(parts[0])
         case 2:
-            if let minutes = Int(parts[0]), let secs = Double(parts[1]), secs < 60 {
+            if let minutes = Int(parts[0]), (0..<maxSeconds / 60).contains(minutes), let secs = Double(parts[1]), secs < 60 {
                 seconds = Double(minutes * 60) + secs
             } else {
                 seconds = nil
@@ -538,9 +538,13 @@ enum TimeFormatting {
             seconds = nil
         }
 
-        guard let seconds, seconds > 0 else { return nil }
+        // Rejects "inf", "nan", and absurd lengths, which the formatters can't turn into an Int.
+        guard let seconds, seconds.isFinite, seconds > 0, seconds < Double(maxSeconds) else { return nil }
         return seconds
     }
+
+    /// The longest time anyone logs: a day.
+    private static let maxSeconds = 24 * 60 * 60
 
     /// Formats a rest interval as "m:ss".
     static func rest(_ seconds: Int) -> String {

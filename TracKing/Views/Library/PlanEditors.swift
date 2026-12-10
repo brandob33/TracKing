@@ -86,10 +86,15 @@ struct WeekPlanEditor: View {
                 }
 
                 Section {
-                    Button("Add to Calendar", systemImage: "calendar.badge.plus") {
+                    // A new plan is saved first, so the sessions remember which plan they came from.
+                    Button(isUnsaved ? "Save and Add to Calendar" : "Add to Calendar", systemImage: "calendar.badge.plus") {
+                        if isUnsaved {
+                            save()
+                            closesAfterScheduling = true
+                        }
                         isScheduling = true
                     }
-                    .disabled(days.allSatisfy(\.isEmpty))
+                    .disabled(days.allSatisfy(\.isEmpty) || (isUnsaved && trimmedName.isEmpty))
                 }
             }
             .navigationTitle(template == nil ? "New Week Plan" : "Week Plan")
@@ -124,9 +129,14 @@ struct WeekPlanEditor: View {
         }
     }
 
+    private var isUnsaved: Bool {
+        template == nil && savedTemplateID == nil
+    }
+
     private func dayStatus(_ day: PlannedDay) -> String {
         if day.isEmpty { return "Rest" }
         if !day.title.isEmpty { return day.title }
+        if day.units.isEmpty { return "Notes" }
         return day.units.count == 1 ? "1 unit" : "\(day.units.count) units"
     }
 
@@ -197,10 +207,15 @@ struct WorkoutPlanEditor: View {
                         .disabled(trimmedTitle.isEmpty)
                     }
                     ToolbarItem(placement: .bottomBar) {
-                        Button("Add to Calendar", systemImage: "calendar.badge.plus") {
+                        // A new plan is saved first, so the session remembers which plan it came from.
+                        Button(isUnsaved ? "Save and Add to Calendar" : "Add to Calendar", systemImage: "calendar.badge.plus") {
+                            if isUnsaved {
+                                save()
+                                closesAfterScheduling = true
+                            }
                             isScheduling = true
                         }
-                        .disabled(day.isEmpty)
+                        .disabled(day.isEmpty || (isUnsaved && trimmedTitle.isEmpty))
                     }
                 }
                 .sheet(isPresented: $isScheduling, onDismiss: {
@@ -211,6 +226,10 @@ struct WorkoutPlanEditor: View {
                     }
                 }
         }
+    }
+
+    private var isUnsaved: Bool {
+        template == nil && savedTemplateID == nil
     }
 
     private func save() {
@@ -838,7 +857,7 @@ struct RoutineEditor: View {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         if let routine {
-            routine.name = trimmedName
+            routine.rename(to: trimmedName, in: modelContext)
             routine.kind = kind
             routine.drills = cleanDrills
             routine.notes = notes

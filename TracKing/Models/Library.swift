@@ -118,8 +118,11 @@ struct PlannedDay: Codable, Hashable {
     var startTime: GroupStartTime?
     var units: [PlannedUnit] = []
 
+    /// A rest day: nothing to do and nothing to read. A day with only notes (a lift, recovery)
+    /// still goes on the calendar.
     var isEmpty: Bool {
         title.trimmingCharacters(in: .whitespaces).isEmpty && units.isEmpty
+            && notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// A workout for this day, ready to insert. The start time goes on the first unit.
@@ -374,5 +377,41 @@ enum PlanScheduler {
         let week = TrainingWeek(startDate: monday, teamName: "", phase: "", mesocycle: 0, microcycle: 0)
         context.insert(week)
         return week
+    }
+}
+
+// MARK: - Renaming routines
+
+extension RoutineSeries {
+    /// Renames the routine, and every saved plan and scheduled session that names it, since days
+    /// refer to routines by name.
+    func rename(to newName: String, in context: ModelContext) {
+        let oldName = name
+        guard oldName != newName else { return }
+        name = newName
+        func renamed(_ names: [String]) -> [String] {
+            names.map { $0 == oldName ? newName : $0 }
+        }
+        func renamed(_ day: PlannedDay) -> PlannedDay? {
+            guard day.units.contains(where: { $0.seriesNames.contains(oldName) }) else { return nil }
+            var day = day
+            for index in day.units.indices {
+                day.units[index].seriesNames = renamed(day.units[index].seriesNames)
+            }
+            return day
+        }
+
+        for unit in (try? context.fetch(FetchDescriptor<WorkoutUnit>())) ?? [] where unit.seriesNames.contains(oldName) {
+            unit.seriesNames = renamed(unit.seriesNames)
+        }
+        for template in (try? context.fetch(FetchDescriptor<WorkoutTemplate>())) ?? [] {
+            if let day = renamed(template.day) { template.day = day }
+        }
+        for template in (try? context.fetch(FetchDescriptor<WeekTemplate>())) ?? [] {
+            let days = template.days.map { renamed($0) }
+            if days.contains(where: { $0 != nil }) {
+                template.days = zip(template.days, days).map { $1 ?? $0 }
+            }
+        }
     }
 }

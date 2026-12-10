@@ -383,13 +383,17 @@ describe('push tokens', () => {
 });
 
 describe('chat reports', () => {
-  const report = (uid, chatID) => ({ chatID, messageID: 'm1', messageText: 'Hi', senderID: 'coach', reporterID: uid, reason: 'Harassment', status: 'open' });
+  const report = (uid, chatID) => ({ chatID, messageID: 'm1', messageText: 'Hi', senderID: 'coach', senderName: 'Coach', reporterID: uid, reason: 'Harassment', status: 'open' });
 
   test('members report messages in chats they are in, as themselves', async () => {
+    await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), `teams/${TEAM}/chats/men/messages/m1`), { text: 'Hi', senderID: 'coach', senderName: 'Coach' }));
     await assertSucceeds(setDoc(doc(as('athlete'), `teams/${TEAM}/reports/r1`), report('athlete', 'men')));
     await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/reports/r2`), report('athlete2', 'men')));
     await assertFails(setDoc(doc(as('athlete2'), `teams/${TEAM}/reports/r3`), report('athlete2', 'men')));
     await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/reports/r4`), { ...report('athlete', 'men'), status: 'resolved' }));
+    // The report has to copy the real message, and the message has to exist.
+    await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/reports/r5`), { ...report('athlete', 'men'), messageText: 'Something else' }));
+    await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/reports/r6`), { ...report('athlete', 'men'), messageID: 'missing' }));
   });
 
   test('only chat coaches read and resolve reports', async () => {

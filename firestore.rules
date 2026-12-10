@@ -70,7 +70,7 @@ service cloud.firestore {
     // What puts someone in a chat: the whole team, their groups, or being picked by name.
     function chatTokens(team) {
       let me = myMember(team);
-      return ['team', 'group:' + me.eventGroupID, 'group:' + me.genderGroupID, 'athlete:' + request.auth.uid];
+      return ['team', 'group:' + me.get('eventGroupID', ''), 'group:' + me.get('genderGroupID', ''), 'athlete:' + request.auth.uid];
     }
 
     function canSeeChat(team, chat) {
@@ -91,8 +91,8 @@ service cloud.firestore {
     // The fields only coaches set on a member: their role, groups, approval, and permissions.
     function keepsCoachFields() {
       return request.resource.data.role == resource.data.role
-        && request.resource.data.eventGroupID == resource.data.eventGroupID
-        && request.resource.data.genderGroupID == resource.data.genderGroupID
+        && request.resource.data.get('eventGroupID', '') == resource.data.get('eventGroupID', '')
+        && request.resource.data.get('genderGroupID', '') == resource.data.get('genderGroupID', '')
         && request.resource.data.get('status', 'active') == resource.data.get('status', 'active')
         && request.resource.data.get('permissions', []) == resource.data.get('permissions', []);
     }
@@ -151,8 +151,10 @@ service cloud.firestore {
         allow read: if isMember(team) || (signedIn() && request.auth.uid == uid);
 
         allow create: if signedIn() && request.auth.uid == uid && (
-          // The coach who made the team, in the same batch.
+          // The coach who made the team, in the same batch: the team mustn't exist yet, so a
+          // creator who was later removed can't add themselves back.
           (request.resource.data.role == 'coach'
+            && !exists(teamPath(team))
             && getAfter(teamPath(team)).data.createdBy == uid)
           // A coach with an unused, unexpired invite, marked used in the same batch, with
           // exactly the permissions the head coach picked.
@@ -161,8 +163,11 @@ service cloud.firestore {
             && validInvite(team, request.resource.data.inviteCode)
             && getAfter(invitePath(team, request.resource.data.inviteCode)).data.usedBy == uid
             && request.resource.data.permissions == get(invitePath(team, request.resource.data.inviteCode)).data.permissions)
-          // An athlete with the team's current code. If the team approves athletes, they start pending.
+          // An athlete with the team's current code. If the team approves athletes, they start
+          // pending. Coaches pick their groups, so they start in none.
           || (request.resource.data.role == 'athlete'
+            && request.resource.data.get('eventGroupID', '') == ''
+            && request.resource.data.get('genderGroupID', '') == ''
             && request.resource.data.joinCode == get(teamPath(team)).data.joinCode
             && joinCodeIsOpen(get(teamPath(team)).data)
             && request.resource.data.get('status', 'active')
@@ -235,26 +240,34 @@ service cloud.firestore {
       match /chats/{chat} {
         allow read: if canSeeChat(team, resource.data);
         allow create, delete: if can(team, 'chats');
-        // Chat coaches edit anything. Anyone who can post updates the last-message preview.
+        // Chat coaches edit anything. Anyone who can post updates the last-message preview, under
+        // their own name. When the newest message is deleted, its sender or a coach clears it.
         allow update: if can(team, 'chats') || (
           canPostIn(team, resource.data)
           && request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly(['lastMessageText', 'lastSenderName', 'lastSenderID', 'lastMessageAt'])
           && request.resource.data.lastSenderID == request.auth.uid
+          && request.resource.data.lastSenderName == myMember(team).get('name', '')
+        ) || (
+          (isCoach(team) || (canSeeChat(team, resource.data) && resource.data.get('lastSenderID', '') == request.auth.uid))
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessageText', 'lastSenderName'])
+          && !('lastMessageText' in request.resource.data)
+          && !('lastSenderName' in request.resource.data)
         );
 
-        // Messages can't be edited. Anyone deletes their own; any coach deletes athletes'
-        // messages; only the head coach deletes another coach's.
+        // Messages can't be edited, and go out under the sender's team name. Anyone deletes their
+        // own; any coach deletes athletes' messages; the head coach and chat coaches delete any.
         match /messages/{message} {
           allow read: if canSeeChat(team, chatData(team, chat));
           allow create: if canPostIn(team, chatData(team, chat))
             && request.resource.data.senderID == request.auth.uid
+            && request.resource.data.senderName == myMember(team).get('name', '')
             && request.resource.data.text is string
             && request.resource.data.text.size() > 0
             && request.resource.data.text.size() <= 2000;
           allow update: if false;
           allow delete: if resource.data.senderID == request.auth.uid
-            || isHeadCoach(team)
+            || can(team, 'chats')
             || (isCoach(team) && !senderIsCoach(team, resource.data.senderID));
         }
 
@@ -267,9 +280,15 @@ service cloud.firestore {
       }
 
       // Reports of chat messages. Anyone in the chat can report a message as themselves; coaches
-      // with chat permission read and resolve them. Reporters can't read others' reports.
+      // with chat permission read and resolve them. Reporters can't read others' reports. The
+      // report must name a real message and copy it as it is, so coaches see what was sent.
       match /reports/{report} {
-        allow create: if canSeeChat(team, chatData(team, request.resource.data.chatID))
+        allow create: if request.resource.data.chatID is string
+          && request.resource.data.messageID is string
+          && isDocID(request.resource.data.chatID)
+          && isDocID(request.resource.data.messageID)
+          && canSeeChat(team, chatData(team, request.resource.data.chatID))
+          && reportMatchesMessage(team, request.resource.data)
           && request.resource.data.reporterID == request.auth.uid
           && request.resource.data.status == 'open';
         allow read, update, delete: if can(team, 'chats');
@@ -299,6 +318,19 @@ service cloud.firestore {
         allow read: if isMember(team) && collection in ['weeks', 'workouts', 'eventGroups', 'series'];
         allow write: if can(team, 'plan') && collection in ['weeks', 'workouts', 'eventGroups', 'series'];
       }
+    }
+
+    // A string that can be one document ID: not empty, no slashes.
+    function isDocID(value) {
+      return value.size() > 0 && value.size() <= 1500 && !value.matches('.*/.*');
+    }
+
+    function reportMatchesMessage(team, report) {
+      let path = /databases/$(database)/documents/teams/$(team)/chats/$(report.chatID)/messages/$(report.messageID);
+      return exists(path)
+        && get(path).data.senderID == report.senderID
+        && get(path).data.text == report.messageText
+        && get(path).data.get('senderName', '') == report.senderName;
     }
 
     // An invite that hasn't been used, revoked (deleted), or passed its expiry.

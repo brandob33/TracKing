@@ -114,10 +114,10 @@ final class ChatStore {
     /// Coaches with chat permission make, edit, and delete chats, and review reports.
     var canManageChats: Bool { access.can(.chats) }
 
-    /// Who can delete a message: its sender, the head coach, or any coach if an athlete sent it.
-    /// The security rules check the same.
+    /// Who can delete a message: its sender, the head coach and chat coaches, or any coach if an
+    /// athlete sent it. The security rules check the same.
     func canDeleteMessage(from senderID: String) -> Bool {
-        if senderID == uid || access.isHeadCoach { return true }
+        if senderID == uid || access.isHeadCoach || canManageChats { return true }
         return isCoach && members[senderID]?.role != .coach
     }
     var me: ChatMember? { uid.flatMap { members[$0] } }
@@ -347,6 +347,25 @@ final class ChatStore {
             }
         }
         try await ref.delete()
+    }
+
+    /// Deletes one message. If it's the chat's newest, the chat list's preview of it is cleared
+    /// too, so deleted text doesn't linger there.
+    static func deleteMessage(_ messageID: String, in chatRef: DocumentReference) async throws {
+        let newest = try await chatRef.collection("messages")
+            .order(by: "sentAt", descending: true)
+            .limit(to: 1)
+            .getDocuments()
+            .documents.first
+        let batch = chatRef.firestore.batch()
+        batch.deleteDocument(chatRef.collection("messages").document(messageID))
+        if newest?.documentID == messageID {
+            batch.updateData([
+                "lastMessageText": FieldValue.delete(),
+                "lastSenderName": FieldValue.delete(),
+            ], forDocument: chatRef)
+        }
+        try await batch.commit()
     }
 
     func chatReference(id: String) -> DocumentReference? {

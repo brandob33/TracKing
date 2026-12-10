@@ -95,10 +95,18 @@ final class ChatReportsModel {
 
     /// Deletes the reported message for everyone and closes the report.
     func deleteMessage(_ report: ChatReport) async throws {
-        let message = Firestore.firestore().collection("teams").document(teamID)
-            .collection("chats").document(report.chatID).collection("messages").document(report.messageID)
-        try await message.delete()
+        // A bad ID would crash Firestore's path builder, so a malformed report is only closed.
+        guard Self.isDocumentID(report.chatID), Self.isDocumentID(report.messageID) else {
+            try await resolve(report, action: "dismissed")
+            return
+        }
+        let chat = Firestore.firestore().collection("teams").document(teamID).collection("chats").document(report.chatID)
+        try await ChatStore.deleteMessage(report.messageID, in: chat)
         try await resolve(report, action: "deleted")
+    }
+
+    private static func isDocumentID(_ id: String) -> Bool {
+        !id.isEmpty && !id.contains("/")
     }
 
     /// Closes the report without changing the message.
