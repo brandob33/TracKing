@@ -1,0 +1,52 @@
+rules_version = '2';
+
+// Photos and videos in team chats. Files live at teams/{team}/chats/{chat}/{sender}/{file}.
+// The same people who can read a chat can see its files; people who can post in it upload into
+// their own folder. Files can't be changed; the server deletes them when their message is
+// deleted (functions/index.js, cleanUpChatMedia). Team membership comes from Firestore.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /teams/{team}/chats/{chat}/{uid}/{file} {
+      allow read: if canSeeChat(team, chat);
+      allow create: if request.auth != null
+        && request.auth.uid == uid
+        && canPostIn(team, chat)
+        && request.resource.size < 60 * 1024 * 1024
+        && (request.resource.contentType.matches('image/.*') || request.resource.contentType.matches('video/.*'));
+      allow update: if false;
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+
+    function member(team) {
+      return firestore.get(/databases/(default)/documents/teams/$(team)/members/$(request.auth.uid)).data;
+    }
+
+    function isActiveMember(team) {
+      return request.auth != null
+        && firestore.exists(/databases/(default)/documents/teams/$(team)/members/$(request.auth.uid))
+        && member(team).get('status', 'active') == 'active';
+    }
+
+    function chatData(team, chat) {
+      return firestore.get(/databases/(default)/documents/teams/$(team)/chats/$(chat)).data;
+    }
+
+    // Matches canSeeChat in firestore.rules: coaches see every chat; athletes see the chats
+    // whose audience includes the team, one of their groups, or them by name.
+    function canSeeChat(team, chat) {
+      let me = member(team);
+      return isActiveMember(team) && (me.role == 'coach'
+        || chatData(team, chat).audience.hasAny([
+          'team',
+          'group:' + me.get('eventGroupID', ''),
+          'group:' + me.get('genderGroupID', ''),
+          'athlete:' + request.auth.uid
+        ]));
+    }
+
+    function canPostIn(team, chat) {
+      return canSeeChat(team, chat)
+        && (member(team).role == 'coach' || chatData(team, chat).isAnnouncement == false);
+    }
+  }
+}

@@ -11,17 +11,22 @@
 // Modeled on CommunicAI's notifyOnNewMessage.
 
 const {setGlobalOptions} = require("firebase-functions");
-const {onDocumentCreated} = require("firebase-functions/v2/firestore");
+const {onDocumentCreated, onDocumentDeleted} = require("firebase-functions/v2/firestore");
 const logger = require("firebase-functions/logger");
 const {initializeApp} = require("firebase-admin/app");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
 const {getMessaging} = require("firebase-admin/messaging");
+const {getStorage} = require("firebase-admin/storage");
 
 setGlobalOptions({maxInstances: 10});
 initializeApp();
 
-/** Whether a team member is in a chat, the same way the app decides. */
+/** Whether a team member is in a chat, the same way the app decides. A direct message is just
+ * its coach and athlete. */
 function isInChat(member, uid, chat) {
+  if (chat.kind === "direct") {
+    return uid === chat.directCoachID || uid === chat.directAthleteID;
+  }
   if (member.role === "coach") return true;
   if (member.status === "pending") return false;
   const groupIDs = chat.groupIDs || [];
@@ -86,11 +91,16 @@ exports.notifyOnChatMessage = onDocumentCreated(
         return !blocked.includes(message.senderID);
       });
 
-      const text = String(message.text || "New message");
+      const mediaKind = message.media && message.media.kind;
+      const mediaText = mediaKind === "video" ? "🎥 Video" : mediaKind === "image" ? "📷 Photo" : "";
+      const text = String(message.text || mediaText || "New message");
       const sender = message.senderName || "Someone";
       const notification = {
-        title: chat.name || "Team chat",
-        body: `${sender}: ${text.length > 180 ? text.slice(0, 177) + "..." : text}`,
+        // A direct message is titled with who sent it, like a text.
+        title: chat.kind === "direct" ? sender : (chat.name || "Team chat"),
+        body: chat.kind === "direct" ?
+          (text.length > 180 ? text.slice(0, 177) + "..." : text) :
+          `${sender}: ${text.length > 180 ? text.slice(0, 177) + "..." : text}`,
       };
       const data = {chatID, teamID};
 
@@ -149,5 +159,20 @@ exports.notifyOnWeekPosted = onDocumentCreated(
       };
       logger.info("week push", {teamID, weekKey, athletes: athletes.length});
       await Promise.all(athletes.map((uid) => pushToUser(uid, notification, {type: "week", weekOf: weekKey, teamID}, `week-${teamID}`)));
+    },
+);
+
+// cleanUpChatMedia: when a message with a photo or video is deleted (by its sender, a coach,
+// or with its whole chat or team), delete its files from Storage too.
+exports.cleanUpChatMedia = onDocumentDeleted(
+    "teams/{teamID}/chats/{chatID}/messages/{messageID}",
+    async (event) => {
+      const message = event.data && event.data.data();
+      const media = message && message.media;
+      if (!media) return;
+      const bucket = getStorage().bucket();
+      const paths = [media.path, media.thumbPath].filter((path) => typeof path === "string");
+      await Promise.all(paths.map((path) => bucket.file(path).delete({ignoreNotFound: true})));
+      logger.info("chat media removed", {paths});
     },
 );

@@ -15,6 +15,8 @@ struct FocusTimingView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selectedID: String
     @State private var naming: NamingTarget?
+    /// Which side the next group slides in from.
+    @State private var swipeEdge = Edge.trailing
 
     init(workout: Workout, initialID: String) {
         self.workout = workout
@@ -33,6 +35,7 @@ struct FocusTimingView: View {
                             ForEach(Array(sessions.enumerated()), id: \.element.id) { offset, session in
                                 if session.id != sessions[index].id {
                                     MiniLane(session: session, colorIndex: session.colorIndex) {
+                                        swipeEdge = offset > index ? .trailing : .leading
                                         withAnimation(.snappy) { selectedID = session.id }
                                     }
                                 }
@@ -44,11 +47,21 @@ struct FocusTimingView: View {
                 }
 
                 if sessions.indices.contains(index) {
+                    if sessions.count > 1 {
+                        PageDots(count: sessions.count, current: index)
+                    }
                     FocusLane(session: sessions[index], colorIndex: sessions[index].colorIndex) {
                         naming = NamingTarget(sessionID: sessions[index].id, captured: $0)
                     }
+                    .id(sessions[index].id)
+                    .transition(.push(from: swipeEdge))
                     .padding(.horizontal)
                     .padding(.bottom)
+                    .contentShape(.rect)
+                    // Swipe left or right for the next or previous group. The GO and Finish pads
+                    // react on touch-down, so a swipe that starts on one still presses it; swipe
+                    // above them, on the clock or rest.
+                    .gesture(swipe(sessions: sessions, index: index))
                 } else {
                     ContentUnavailableView("No Groups", systemImage: "person.3")
                 }
@@ -84,6 +97,37 @@ struct FocusTimingView: View {
         .onChange(of: selectedID) { board.setFocused(selectedID) }
         // Back on the board, a volume press is only a Finish when one group is running.
         .onDisappear { board.setFocused(nil) }
+    }
+
+    /// A sideways swipe moves to the next or previous group.
+    private func swipe(sessions: [GroupSession], index: Int) -> some Gesture {
+        DragGesture(minimumDistance: 30)
+            .onEnded { value in
+                let dx = value.translation.width
+                guard abs(dx) > 60, abs(dx) > abs(value.translation.height) else { return }
+                let next = dx < 0 ? index + 1 : index - 1
+                guard sessions.indices.contains(next) else { return }
+                swipeEdge = dx < 0 ? .trailing : .leading
+                withAnimation(.snappy) { selectedID = sessions[next].id }
+            }
+    }
+}
+
+/// Which group is showing, out of how many, so it's clear there's more to swipe to.
+private struct PageDots: View {
+    let count: Int
+    let current: Int
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(0..<count, id: \.self) { page in
+                Circle()
+                    .fill(page == current ? Color.primary : Color.secondary.opacity(0.35))
+                    .frame(width: 7, height: 7)
+            }
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Group \(current + 1) of \(count). Swipe to change groups.")
     }
 }
 
@@ -157,6 +201,7 @@ private struct FocusLane: View {
                         .font(.action(52))
                         .foregroundStyle(lane.isCalled ? AnyShapeStyle(Theme.goldText) : AnyShapeStyle(.primary))
                 }
+                // GO sits in the middle of the space below, not pinned to the bottom edge.
                 Spacer(minLength: 0)
                 TouchDownButton(
                     title: "GO",
@@ -168,6 +213,7 @@ private struct FocusLane: View {
                 ) {
                     board.go(session, label: label)
                 }
+                Spacer(minLength: 0)
             }
 
             PendingNames(pending: lane.pending, onName: onName)

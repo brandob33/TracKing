@@ -3,12 +3,16 @@ import FirebaseCore
 import FirebaseFirestore
 
 /// A team chat. The coach picks who's in it: the whole team, some groups, and/or hand-picked
-/// athletes. Announcement chats are read-only for athletes.
+/// athletes. Announcement chats are read-only for athletes. A direct message is one coach and
+/// one athlete; either can start it.
 struct Chat: Identifiable, Hashable {
     var id: String
     var name: String
     var isAnnouncement: Bool
     var isWholeTeam: Bool
+    /// For a direct message, its coach and athlete (account IDs); `nil` for group chats.
+    var directCoachID: String?
+    var directAthleteID: String?
     /// Event or gender group IDs, e.g. "shortSprint" or "women".
     var groupIDs: [String]
     /// Athletes added by name, by account ID.
@@ -23,9 +27,34 @@ struct Chat: Identifiable, Hashable {
         (isWholeTeam ? ["team"] : []) + groupIDs.map { "group:\($0)" } + memberIDs.map { "athlete:\($0)" }
     }
 
-    /// Whether someone on the team is in this chat. Coaches are in every chat.
+    var isDirect: Bool { directCoachID != nil && directAthleteID != nil }
+
+    /// The one document per coach and athlete pair, so starting a conversation twice opens the same one.
+    static func directID(coach: String, athlete: String) -> String {
+        "dm_\(coach)_\(athlete)"
+    }
+
+    /// A direct message between this coach and athlete.
+    static func direct(coach: String, athlete: String) -> Chat {
+        var chat = Chat(id: directID(coach: coach, athlete: athlete), isWholeTeam: false, memberIDs: [athlete])
+        chat.directCoachID = coach
+        chat.directAthleteID = athlete
+        return chat
+    }
+
+    /// In a direct message, the other person.
+    func otherPerson(than uid: String?) -> String? {
+        guard isDirect else { return nil }
+        return uid == directCoachID ? directAthleteID : directCoachID
+    }
+
+    /// Whether someone on the team is in this chat. Coaches are in every group chat; a direct
+    /// message is just its two people.
     func includes(_ member: ChatMember) -> Bool {
-        member.role == .coach
+        if isDirect {
+            return member.id == directCoachID || member.id == directAthleteID
+        }
+        return member.role == .coach
             || isWholeTeam
             || memberIDs.contains(member.id)
             || groupIDs.contains(member.eventGroupID)
@@ -34,6 +63,7 @@ struct Chat: Identifiable, Hashable {
 
     /// e.g. "Whole team", or "Short Sprints, Women, +2 athletes".
     func audienceSummary(eventGroupNames: [String: String]) -> String {
+        if isDirect { return "Direct message" }
         if isWholeTeam { return "Whole team" }
         var parts = groupIDs.map { TrainingGroup.name(for: $0, eventGroupNames: eventGroupNames) }
         if !memberIDs.isEmpty {
@@ -43,7 +73,7 @@ struct Chat: Identifiable, Hashable {
     }
 
     var fields: [String: Any] {
-        [
+        var fields: [String: Any] = [
             "name": name,
             "isAnnouncement": isAnnouncement,
             "isWholeTeam": isWholeTeam,
@@ -51,6 +81,12 @@ struct Chat: Identifiable, Hashable {
             "memberIDs": memberIDs,
             "audience": audience,
         ]
+        if let directCoachID, let directAthleteID {
+            fields["kind"] = "direct"
+            fields["directCoachID"] = directCoachID
+            fields["directAthleteID"] = directAthleteID
+        }
+        return fields
     }
 
     init(id: String = UUID().uuidString, name: String = "", isAnnouncement: Bool = false, isWholeTeam: Bool = true, groupIDs: [String] = [], memberIDs: [String] = []) {
@@ -69,6 +105,10 @@ struct Chat: Identifiable, Hashable {
         isWholeTeam = data["isWholeTeam"] as? Bool ?? false
         groupIDs = data["groupIDs"] as? [String] ?? []
         memberIDs = data["memberIDs"] as? [String] ?? []
+        if data["kind"] as? String == "direct" {
+            directCoachID = data["directCoachID"] as? String
+            directAthleteID = data["directAthleteID"] as? String
+        }
         lastMessageText = data["lastMessageText"] as? String
         lastSenderName = data["lastSenderName"] as? String
         lastSenderID = data["lastSenderID"] as? String
@@ -239,9 +279,9 @@ final class ChatStore {
     }
 
     /// Adds a message to a demo chat and returns the chat's messages.
-    func postDemoMessage(_ text: String, in chatID: String) -> [ChatMessage] {
+    func postDemoMessage(_ text: String, media: ChatMedia? = nil, in chatID: String) -> [ChatMessage] {
         guard let uid, let index = chats.firstIndex(where: { $0.id == chatID }) else { return demoMessages(in: chatID) }
-        let message = ChatMessage(id: UUID().uuidString, text: text, senderID: uid, senderName: me?.name ?? "", sentAt: .now)
+        let message = ChatMessage(id: UUID().uuidString, text: text, senderID: uid, senderName: me?.name ?? "", sentAt: .now, media: media)
         demoMessages[chatID, default: []].append(message)
         setLastMessage(of: &chats[index], to: message)
         markOpened(chats[index])
@@ -258,7 +298,7 @@ final class ChatStore {
     }
 
     private func setLastMessage(of chat: inout Chat, to message: ChatMessage?) {
-        chat.lastMessageText = message.map { String($0.text.prefix(200)) }
+        chat.lastMessageText = message.map { String($0.summary.prefix(200)) }
         chat.lastSenderName = message?.senderName
         chat.lastSenderID = message?.senderID
         chat.lastMessageAt = message?.sentAt
@@ -299,6 +339,66 @@ final class ChatStore {
                 self?.chats = snapshot.documents.map { Chat(id: $0.documentID, data: $0.data()) }
             }
         }
+    }
+
+    // MARK: Direct messages
+
+    /// Who this person can message directly: coaches message athletes, athletes message coaches.
+    var directMessagePeople: [ChatMember] {
+        members.values
+            .filter { $0.id != uid && ($0.role == .coach) != isCoach }
+            .sorted { $0.displayName < $1.displayName }
+    }
+
+    /// The chat's title: the other person's name for a direct message.
+    func title(of chat: Chat) -> String {
+        if let other = chat.otherPerson(than: uid) {
+            return members[other]?.displayName ?? "Former team member"
+        }
+        // A coach looking at another coach's direct message sees both names.
+        if chat.isDirect {
+            let names = [chat.directCoachID, chat.directAthleteID].compactMap { $0.flatMap { members[$0]?.displayName } }
+            return names.joined(separator: " & ")
+        }
+        return chat.name
+    }
+
+    /// Group chats, and direct messages this person is in.
+    var myChats: [Chat] {
+        sortedChats.filter { !$0.isDirect || $0.otherPerson(than: uid) != nil }
+    }
+
+    /// Other coaches' direct messages with athletes. Only the head coach sees these listed, so
+    /// someone is always able to look over staff messages to minors.
+    var staffDirectChats: [Chat] {
+        guard access.isHeadCoach else { return [] }
+        return sortedChats.filter { $0.isDirect && $0.otherPerson(than: uid) == nil }
+    }
+
+    /// Opens the direct message with someone, starting it if it's new. Returns its chat ID.
+    func startDirectMessage(with personID: String, name: String = "") async throws -> String? {
+        // The demo roster isn't on a real team, so add them to the demo chat as they're messaged.
+        if isDemo, members[personID] == nil {
+            members[personID] = ChatMember(id: personID, name: name, role: isCoach ? .athlete : .coach)
+        }
+        guard let uid, let person = members[personID], person.role != role else { return nil }
+        let chat = isCoach ? Chat.direct(coach: uid, athlete: personID) : Chat.direct(coach: personID, athlete: uid)
+        if chats.contains(where: { $0.id == chat.id }) { return chat.id }
+        if isDemo {
+            chats.append(chat)
+            return chat.id
+        }
+        guard let ref = teamRef?.collection("chats").document(chat.id) else { return nil }
+        var fields = chat.fields
+        fields["createdBy"] = uid
+        fields["createdAt"] = FieldValue.serverTimestamp()
+        do {
+            try await ref.setData(fields)
+        } catch {
+            // The other person may have just started it; then it's there to open.
+            guard (try? await ref.getDocument())?.exists == true else { throw error }
+        }
+        return chat.id
     }
 
     // MARK: Coach edits
@@ -396,7 +496,12 @@ final class ChatStore {
         sprints.lastSenderName = "Marcus"
         sprints.lastSenderID = "marcus"
         sprints.lastMessageAt = .now.addingTimeInterval(-120)
-        store.chats = [team, sprints]
+        var direct = Chat.direct(coach: "coach", athlete: "jordan")
+        direct.lastMessageText = "Is my hamstring OK to run tomorrow?"
+        direct.lastSenderName = "Jordan"
+        direct.lastSenderID = "jordan"
+        direct.lastMessageAt = .now.addingTimeInterval(-600)
+        store.chats = [team, sprints, direct]
         return store
     }
 }

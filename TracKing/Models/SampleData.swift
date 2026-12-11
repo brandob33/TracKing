@@ -126,6 +126,7 @@ enum SampleData {
         guard let firstDay = workouts.first?.date else { return }
         var random = SeededRandom(seed: 26)
         let methods: [TimingMethod] = [.coachStopwatch, .coachStopwatch, .coachStopwatch, .typed, .selfTimed]
+        var latest: [String: WorkoutCheckIn] = [:]
         let notes = ["Hamstring felt tight on the last rep.", "Felt fast today!", "Shins a little sore.", "Didn't sleep much.", ""]
 
         for workout in workouts {
@@ -162,7 +163,7 @@ enum SampleData {
                 let feel = min(10, max(1, 7 + random.nextInt(5) - 2 - (weeksIn > 3 ? 1 : 0)))
                 let soreness = min(10, max(1, (loggedAny ? 5 : 3) + random.nextInt(4) - 1))
                 let note = random.next(in: 0...1) < 0.25 ? notes[random.nextInt(notes.count)] : ""
-                context.insert(WorkoutCheckIn(
+                let checkIn = WorkoutCheckIn(
                     workoutID: workout.syncID,
                     day: workout.date,
                     athleteID: athlete.athleteID,
@@ -170,7 +171,24 @@ enum SampleData {
                     soreness: soreness,
                     note: note,
                     updatedAt: workout.date.addingTimeInterval(3 * 3600)
-                ))
+                )
+                context.insert(checkIn)
+                latest[athlete.athleteID] = checkIn
+            }
+        }
+
+        // Two athletes the coach should hear about, so the check-ins page has something to show.
+        for athlete in athletes {
+            guard let checkIn = latest[athlete.athleteID] else { continue }
+            switch athlete.name {
+            case "Marcus":
+                checkIn.soreness = 8
+                checkIn.note = "Left calf is really tight."
+            case "Ava":
+                checkIn.feel = 3
+                checkIn.note = "Didn't sleep much, exams this week."
+            default:
+                break
             }
         }
     }

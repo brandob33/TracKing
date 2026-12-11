@@ -53,7 +53,7 @@ struct ChatReportsView: View {
     }
 
     private func chatName(_ id: String) -> String {
-        store.chats.first { $0.id == id }?.name ?? "a chat"
+        store.chats.first { $0.id == id }.map(store.title) ?? "a chat"
     }
 
     private func run(_ action: @escaping () async throws -> Void) {

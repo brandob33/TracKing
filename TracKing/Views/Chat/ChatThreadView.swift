@@ -1,4 +1,6 @@
 import SwiftUI
+import PhotosUI
+import AVKit
 
 /// One chat's messages, with a box to post (unless it's announcements and this is an
 /// athlete). Your own messages show who's seen them; tap that for the full list.
@@ -11,6 +13,10 @@ struct ChatThreadView: View {
     @State private var isShowingMembers = false
     @State private var reporting: ChatMessage?
     @State private var blocking: ChatMessage?
+    @State private var pickedItem: PhotosPickerItem?
+    @State private var attachment: ChatAttachment?
+    @State private var isPreparingMedia = false
+    @State private var mediaError: String?
     private let chatID: String
 
     init(chatID: String) {
@@ -114,7 +120,7 @@ struct ChatThreadView: View {
                     .background(.bar)
             }
         }
-        .navigationTitle(chat.name)
+        .navigationTitle(store.title(of: chat))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -151,26 +157,227 @@ struct ChatThreadView: View {
 
     private func composer(model: ChatThreadModel) -> some View {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        return HStack(alignment: .bottom, spacing: 8) {
-            TextField("Message", text: $draft, axis: .vertical)
-                .lineLimit(1...5)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .background(.fill.tertiary, in: .rect(cornerRadius: 20))
-            Button {
-                model.send(draft)
-                draft = ""
-            } label: {
-                Image(systemName: "arrow.up.circle.fill")
-                    .font(.system(size: 34))
-                    .foregroundStyle(trimmed.isEmpty ? Color.secondary : Theme.blue)
+        let canSend = (!trimmed.isEmpty || attachment != nil) && trimmed.count <= ChatThreadModel.maxLength
+        return VStack(alignment: .leading, spacing: 8) {
+            if let mediaError {
+                Text(mediaError)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
             }
-            .disabled(trimmed.isEmpty || trimmed.count > ChatThreadModel.maxLength)
-            .accessibilityLabel("Send")
+            if isPreparingMedia || model.isSendingMedia {
+                Label(model.isSendingMedia ? "Sending…" : "Getting it ready…", systemImage: "arrow.up.circle")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else if let attachment {
+                AttachmentPreview(attachment: attachment) { self.attachment = nil }
+            }
+            HStack(alignment: .bottom, spacing: 8) {
+                if TeamFeatures.chatMedia {
+                    PhotosPicker(selection: $pickedItem, matching: .any(of: [.images, .videos]), photoLibrary: .shared()) {
+                        Image(systemName: "photo.on.rectangle")
+                            .font(.system(size: 22))
+                            .frame(width: 34, height: 38)
+                    }
+                    .disabled(isPreparingMedia || model.isSendingMedia)
+                    .accessibilityLabel("Add Photo or Video")
+                }
+                TextField("Message", text: $draft, axis: .vertical)
+                    .lineLimit(1...5)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(.fill.tertiary, in: .rect(cornerRadius: 20))
+                Button {
+                    send(model: model)
+                } label: {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.system(size: 34))
+                        .foregroundStyle(canSend ? Theme.blue : Color.secondary)
+                }
+                .disabled(!canSend || isPreparingMedia || model.isSendingMedia)
+                .accessibilityLabel("Send")
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(.bar)
+        .onChange(of: pickedItem) { _, item in
+            guard let item else { return }
+            prepare(item)
+        }
+    }
+
+    private func send(model: ChatThreadModel) {
+        let text = draft
+        let sending = attachment
+        draft = ""
+        attachment = nil
+        mediaError = nil
+        Task {
+            do {
+                try await model.send(text, attachment: sending)
+            } catch {
+                // Put it back so nothing typed or picked is lost.
+                draft = text
+                attachment = sending
+                mediaError = "Couldn't send: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    /// Shrinks a picked photo or video for chat.
+    private func prepare(_ item: PhotosPickerItem) {
+        isPreparingMedia = true
+        mediaError = nil
+        Task {
+            defer {
+                isPreparingMedia = false
+                pickedItem = nil
+            }
+            do {
+                if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+                    guard let movie = try await item.loadTransferable(type: PickedMovie.self) else { throw ChatAttachment.PrepareError.unreadable }
+                    attachment = try await ChatAttachment.video(from: movie.url)
+                    try? FileManager.default.removeItem(at: movie.url)
+                } else {
+                    guard let data = try await item.loadTransferable(type: Data.self) else { throw ChatAttachment.PrepareError.unreadable }
+                    attachment = try ChatAttachment.image(from: data)
+                }
+            } catch {
+                mediaError = error.localizedDescription
+            }
+        }
+    }
+}
+
+/// The picked photo or video, waiting to send, with a button to remove it.
+private struct AttachmentPreview: View {
+    let attachment: ChatAttachment
+    let onRemove: () -> Void
+
+    private var thumbnail: UIImage? {
+        switch attachment.content {
+        case .image(let data): UIImage(data: data)
+        case .video(_, let thumbnail, _): UIImage(data: thumbnail)
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if let thumbnail {
+                Image(uiImage: thumbnail)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 56, height: 56)
+                    .clipShape(.rect(cornerRadius: 10))
+                    .overlay {
+                        if case .video = attachment.content {
+                            Image(systemName: "play.fill")
+                                .foregroundStyle(.white)
+                                .shadow(radius: 2)
+                        }
+                    }
+                    .accessibilityHidden(true)
+            }
+            Text(isVideo ? "Video ready to send" : "Photo ready to send")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button("Remove", systemImage: "xmark.circle.fill", action: onRemove)
+                .labelStyle(.iconOnly)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var isVideo: Bool {
+        if case .video = attachment.content { return true }
+        return false
+    }
+}
+
+/// A photo or video in a message. Tap to see it full screen.
+private struct ChatMediaView: View {
+    let media: ChatMedia
+    @State private var imageURL: URL?
+    @State private var isShowingFull = false
+
+    var body: some View {
+        let width: CGFloat = 240
+        let height = min(320, width / max(media.aspectRatio, 0.5))
+        Button {
+            isShowingFull = true
+        } label: {
+            ZStack {
+                Rectangle().fill(.fill.tertiary)
+                if let imageURL {
+                    AsyncImage(url: imageURL) { image in
+                        image.resizable().scaledToFill()
+                    } placeholder: {
+                        ProgressView()
+                    }
+                } else {
+                    ProgressView()
+                }
+                if media.kind == .video {
+                    Image(systemName: "play.circle.fill")
+                        .font(.system(size: 44))
+                        .foregroundStyle(.white)
+                        .shadow(radius: 3)
+                }
+            }
+            .frame(width: width, height: height)
+            .clipShape(.rect(cornerRadius: 18))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(media.kind == .image ? "Photo" : "Video")
+        .task(id: media.path) {
+            imageURL = await ChatMediaStorage.url(for: media.thumbPath ?? media.path)
+        }
+        .fullScreenCover(isPresented: $isShowingFull) {
+            MediaViewer(media: media)
+        }
+    }
+}
+
+/// A photo or video full screen, on black.
+private struct MediaViewer: View {
+    let media: ChatMedia
+    @Environment(\.dismiss) private var dismiss
+    @State private var url: URL?
+    @State private var player: AVPlayer?
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Color.black.ignoresSafeArea()
+                if media.kind == .video, let player {
+                    VideoPlayer(player: player)
+                        .ignoresSafeArea(edges: .bottom)
+                } else if let url {
+                    AsyncImage(url: url) { image in
+                        image.resizable().scaledToFit()
+                    } placeholder: {
+                        ProgressView().tint(.white)
+                    }
+                } else {
+                    ProgressView().tint(.white)
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close", systemImage: "xmark") { dismiss() }
+                }
+            }
+            .toolbarBackground(.hidden, for: .navigationBar)
+        }
+        .task {
+            url = await ChatMediaStorage.url(for: media.path)
+            if media.kind == .video, let url {
+                let player = AVPlayer(url: url)
+                self.player = player
+                player.play()
+            }
+        }
+        .onDisappear { player?.pause() }
     }
 }
 
@@ -194,27 +401,37 @@ private struct MessageBubble: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 12)
                 }
-                Text(message.text)
-                    .foregroundStyle(isMine ? Color.white : Color.primary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(isMine ? AnyShapeStyle(Theme.blue) : AnyShapeStyle(.background), in: .rect(cornerRadius: 18))
-                    .contextMenu {
+                VStack(alignment: isMine ? .trailing : .leading, spacing: 4) {
+                    if let media = message.media {
+                        ChatMediaView(media: media)
+                    }
+                    if !message.text.isEmpty {
+                        Text(message.text)
+                            .foregroundStyle(isMine ? Color.white : Color.primary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(isMine ? AnyShapeStyle(Theme.blue) : AnyShapeStyle(.background), in: .rect(cornerRadius: 18))
+                    }
+                }
+                .contextMenu {
+                    if !message.text.isEmpty {
                         Button("Copy", systemImage: "doc.on.doc") {
                             UIPasteboard.general.string = message.text
                         }
-                        Button("Info", systemImage: "info.circle", action: onInfo)
-                        if canDelete {
-                            Button("Delete", systemImage: "trash", role: .destructive, action: onDelete)
-                        }
-                        if !isMine {
-                            Divider()
-                            Button("Report…", systemImage: "exclamationmark.bubble", action: onReport)
-                            Button("Block \(message.senderName.isEmpty ? "Sender" : message.senderName)", systemImage: "hand.raised", role: .destructive, action: onBlock)
-                        }
                     }
-                    .accessibilityLabel("\(isMine ? "You" : message.senderName): \(message.text)")
-                    .accessibilityValue(message.sentAt.formatted(date: .omitted, time: .shortened))
+                    Button("Info", systemImage: "info.circle", action: onInfo)
+                    if canDelete {
+                        Button("Delete", systemImage: "trash", role: .destructive, action: onDelete)
+                    }
+                    if !isMine {
+                        Divider()
+                        Button("Report…", systemImage: "exclamationmark.bubble", action: onReport)
+                        Button("Block \(message.senderName.isEmpty ? "Sender" : message.senderName)", systemImage: "hand.raised", role: .destructive, action: onBlock)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(isMine ? "You" : message.senderName): \(message.summary)")
+                .accessibilityValue(message.sentAt.formatted(date: .omitted, time: .shortened))
             }
             if !isMine { Spacer(minLength: 48) }
         }
@@ -277,7 +494,7 @@ private struct ReportMessageView: View {
                         Text(message.senderName.isEmpty ? "Unnamed" : message.senderName)
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
-                        Text(message.text)
+                        Text(message.summary)
                     }
                     .padding(.vertical, 2)
                 }
@@ -340,7 +557,7 @@ struct MessageInfoView: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(message.text)
+                    Text(message.summary)
                     Text("\(message.senderName.isEmpty ? "Unnamed" : message.senderName) · \(message.sentAt.formatted(date: .abbreviated, time: .shortened))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -414,8 +631,14 @@ private struct ChatMembersView: View {
         NavigationStack {
             List {
                 Section {
-                    LabeledContent("Type", value: chat.isAnnouncement ? "Announcements" : "Open")
+                    if !chat.isDirect {
+                        LabeledContent("Type", value: chat.isAnnouncement ? "Announcements" : "Open")
+                    }
                     LabeledContent("Who's In", value: chat.audienceSummary(eventGroupNames: eventGroupNames))
+                } footer: {
+                    if chat.isDirect {
+                        Text("The head coach can also read direct messages with athletes.")
+                    }
                 }
                 Section("\(store.audience(of: chat).count) Members") {
                     ForEach(store.audience(of: chat)) { member in
@@ -423,13 +646,13 @@ private struct ChatMembersView: View {
                     }
                 }
             }
-            .navigationTitle(chat.name)
+            .navigationTitle(store.title(of: chat))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
-                if store.canManageChats {
+                if store.canManageChats && !chat.isDirect {
                     ToolbarItem(placement: .primaryAction) {
                         Button("Edit") { isEditing = true }
                     }

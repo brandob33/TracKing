@@ -8,6 +8,13 @@ struct ChatMessage: Identifiable, Hashable {
     var senderID: String
     var senderName: String
     var sentAt: Date
+    /// A photo or video, if the message has one. The text can be empty then.
+    var media: ChatMedia?
+
+    /// What the message says in previews, reports, and copies.
+    var summary: String {
+        text.isEmpty ? (media?.summary ?? "") : text
+    }
 }
 
 /// The messages and read receipts of one open chat, kept live from Firestore.
@@ -87,7 +94,8 @@ final class ChatThreadModel {
                 text: data["text"] as? String ?? "",
                 senderID: data["senderID"] as? String ?? "",
                 senderName: data["senderName"] as? String ?? "",
-                sentAt: (data["sentAt"] as? Timestamp)?.dateValue() ?? .now
+                sentAt: (data["sentAt"] as? Timestamp)?.dateValue() ?? .now,
+                media: ChatMedia(data: data["media"] as? [String: Any])
             )
         }
         markRead()
@@ -120,29 +128,50 @@ final class ChatThreadModel {
 
     // MARK: Sending
 
+    /// Whether a photo or video is uploading, so the composer can show it.
+    private(set) var isSendingMedia = false
+
     func send(_ text: String) {
+        Task { try? await send(text, attachment: nil) }
+    }
+
+    /// Sends a message, with a photo or video if there is one. The file uploads first, so the
+    /// message only appears once its attachment is ready to show.
+    func send(_ text: String, attachment: ChatAttachment?) async throws {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed.count <= Self.maxLength, canPost else { return }
+        guard trimmed.count <= Self.maxLength, canPost, !trimmed.isEmpty || attachment != nil else { return }
         if store.isDemo {
-            messages = store.postDemoMessage(trimmed, in: chatID)
+            let media = try attachment.map(ChatMediaStorage.saveLocally)
+            messages = store.postDemoMessage(trimmed, media: media, in: chatID)
             return
         }
-        guard let uid = store.uid, let ref = store.chatReference(id: chatID) else { return }
+        guard let uid = store.uid, let teamID = store.teamID, let ref = store.chatReference(id: chatID) else { return }
+
+        var media: ChatMedia?
+        if let attachment {
+            isSendingMedia = true
+            defer { isSendingMedia = false }
+            media = try await ChatMediaStorage.upload(attachment, teamID: teamID, chatID: chatID, uid: uid)
+        }
+
         let name = store.me?.name ?? ""
-        let batch = ref.firestore.batch()
-        batch.setData([
+        var fields: [String: Any] = [
             "text": trimmed,
             "senderID": uid,
             "senderName": name,
             "sentAt": FieldValue.serverTimestamp(),
-        ], forDocument: ref.collection("messages").document())
+        ]
+        if let media { fields["media"] = media.fields }
+        let preview = trimmed.isEmpty ? (media?.summary ?? "") : trimmed
+        let batch = ref.firestore.batch()
+        batch.setData(fields, forDocument: ref.collection("messages").document())
         batch.updateData([
-            "lastMessageText": String(trimmed.prefix(200)),
+            "lastMessageText": String(preview.prefix(200)),
             "lastSenderName": name,
             "lastSenderID": uid,
             "lastMessageAt": FieldValue.serverTimestamp(),
         ], forDocument: ref)
-        batch.commit()
+        try await batch.commit()
     }
 
     func canDelete(_ message: ChatMessage) -> Bool {

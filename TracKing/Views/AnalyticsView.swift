@@ -42,6 +42,14 @@ struct CoachAnalyticsView: View {
         NavigationStack {
             List {
                 Section {
+                    NavigationLink {
+                        CheckInFlagsView(athletes: roster, checkIns: checkIns)
+                    } label: {
+                        CheckInsLinkLabel(athletes: roster, checkIns: checkIns)
+                    }
+                }
+
+                Section {
                     Picker("Group", selection: $groupID) {
                         Text("Whole Team").tag(String?.none)
                         ForEach(groups) { group in
@@ -99,7 +107,32 @@ struct CoachAnalyticsView: View {
                 AthleteAnalyticsList(profile: athlete.profile, results: results, checkIns: checkIns, isOwn: false)
                     .navigationTitle(athlete.name.isEmpty ? "Unnamed" : athlete.name)
                     .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .primaryAction) {
+                            MessageAthleteButton(athlete: athlete)
+                        }
+                    }
             }
+        }
+    }
+}
+
+/// "Check-Ins: 2 outside range", using the coach's range.
+private struct CheckInsLinkLabel: View {
+    let athletes: [Athlete]
+    let checkIns: [WorkoutCheckIn]
+    @AppStorage(CheckInRange.lowFeelKey) private var lowFeel = CheckInRange.standard.lowFeel
+    @AppStorage(CheckInRange.highSorenessKey) private var highSoreness = CheckInRange.standard.highSoreness
+
+    var body: some View {
+        let range = CheckInRange(lowFeel: lowFeel, highSoreness: highSoreness)
+        let latest = CheckInRange.latest(checkIns)
+        let flagged = athletes.filter { latest[$0.athleteID].map(range.isFlagged) ?? false }.count
+        LabeledContent {
+            Text(flagged == 0 ? "All in range" : "\(flagged) outside range")
+                .foregroundStyle(flagged == 0 ? Color.secondary : Theme.rest)
+        } label: {
+            Label("Check-Ins", systemImage: "heart.text.square")
         }
     }
 }
@@ -959,4 +992,5 @@ private struct SetPaceCard: View {
 #Preview("Coach") {
     CoachAnalyticsView()
         .modelContainer(SampleData.previewContainer)
+        .environment(ChatStore.preview())
 }

@@ -15,6 +15,7 @@
 		891C4B9130B2A000004633B0 /* FirebaseAILogic in Frameworks */ = {isa = PBXBuildFile; productRef = 891C4B9030B2A000004633B0 /* FirebaseAILogic */; };
 		891C4B9330B2A000004633B0 /* FirebaseAppCheck in Frameworks */ = {isa = PBXBuildFile; productRef = 891C4B9230B2A000004633B0 /* FirebaseAppCheck */; };
 		891C4BA130B2B000004633B0 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = 891C4BA030B2B000004633B0 /* FirebaseMessaging */; };
+		891C4BB130B2B000004633B0 /* FirebaseStorage in Frameworks */ = {isa = PBXBuildFile; productRef = 891C4BB030B2B000004633B0 /* FirebaseStorage */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -93,6 +94,7 @@
 				891C4B9130B2A000004633B0 /* FirebaseAILogic in Frameworks */,
 				891C4B9330B2A000004633B0 /* FirebaseAppCheck in Frameworks */,
 				891C4BA130B2B000004633B0 /* FirebaseMessaging in Frameworks */,
+				891C4BB130B2B000004633B0 /* FirebaseStorage in Frameworks */,
 				891C4B1F30AFB39B004633B0 /* FirebaseFirestore in Frameworks */,
 				891C4B2C30AFBC04004633B0 /* GoogleSignIn in Frameworks */,
 				891C4B2E30AFBC08004633B0 /* GoogleSignInSwift in Frameworks */,
@@ -160,6 +162,7 @@
 				891C4B9030B2A000004633B0 /* FirebaseAILogic */,
 				891C4B9230B2A000004633B0 /* FirebaseAppCheck */,
 				891C4BA030B2B000004633B0 /* FirebaseMessaging */,
+				891C4BB030B2B000004633B0 /* FirebaseStorage */,
 				891C4B1E30AFB39B004633B0 /* FirebaseFirestore */,
 				891C4B2B30AFBC04004633B0 /* GoogleSignIn */,
 				891C4B2D30AFBC08004633B0 /* GoogleSignInSwift */,
@@ -627,6 +630,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 891C4B1830AFB074004633B0 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseMessaging;
+		};
+		891C4BB030B2B000004633B0 /* FirebaseStorage */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 891C4B1830AFB074004633B0 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseStorage;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

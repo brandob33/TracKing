@@ -7,6 +7,7 @@ struct ChatListView: View {
     @Environment(AuthModel.self) private var auth
     @Environment(\.eventGroupNames) private var eventGroupNames
     @State private var isAddingChat = false
+    @State private var isStartingDirect = false
     @State private var path = NavigationPath()
     /// Open message reports, watched for coaches who manage chats.
     @State private var reports: ChatReportsModel?
@@ -19,14 +20,20 @@ struct ChatListView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            List(store.sortedChats) { chat in
-                NavigationLink(value: chat.id) {
-                    ChatRow(
-                        chat: chat,
-                        isUnread: store.isUnread(chat) && !(chat.lastSenderID.map(auth.blockedIDs.contains) ?? false),
-                        summary: chat.audienceSummary(eventGroupNames: eventGroupNames),
-                        isFromBlocked: chat.lastSenderID.map(auth.blockedIDs.contains) ?? false
-                    )
+            List {
+                ForEach(store.myChats) { chat in
+                    row(chat)
+                }
+                if !store.staffDirectChats.isEmpty {
+                    Section {
+                        ForEach(store.staffDirectChats) { chat in
+                            row(chat)
+                        }
+                    } header: {
+                        Text("Staff Direct Messages")
+                    } footer: {
+                        Text("Other coaches' direct messages with athletes. As head coach, you can read them.")
+                    }
                 }
             }
             .overlay {
@@ -78,9 +85,16 @@ struct ChatListView: View {
                         .accessibilityLabel(openReportCount > 0 ? "Chat options, \(openReportCount) open reports" : "Chat options")
                     }
                 }
-                if store.canManageChats && store.isActive {
+                if store.isActive {
                     ToolbarItem(placement: .primaryAction) {
-                        Button("New Chat", systemImage: "square.and.pencil") { isAddingChat = true }
+                        if store.canManageChats {
+                            Menu("New", systemImage: "square.and.pencil") {
+                                Button("New Group Chat", systemImage: "bubble.left.and.bubble.right") { isAddingChat = true }
+                                Button("New Direct Message", systemImage: "person") { isStartingDirect = true }
+                            }
+                        } else {
+                            Button("New Message", systemImage: "square.and.pencil") { isStartingDirect = true }
+                        }
                     }
                 }
             }
@@ -103,12 +117,98 @@ struct ChatListView: View {
             .sheet(isPresented: $isAddingChat) {
                 ChatEditorView(chat: nil)
             }
+            .sheet(isPresented: $isStartingDirect) {
+                NewDirectMessageView { chatID in
+                    isStartingDirect = false
+                    path.append(chatID)
+                }
+            }
+        }
+    }
+
+    private func row(_ chat: Chat) -> some View {
+        let fromBlocked = chat.lastSenderID.map(auth.blockedIDs.contains) ?? false
+        return NavigationLink(value: chat.id) {
+            ChatRow(
+                chat: chat,
+                title: store.title(of: chat),
+                isUnread: store.isUnread(chat) && !fromBlocked,
+                summary: chat.audienceSummary(eventGroupNames: eventGroupNames),
+                isFromBlocked: fromBlocked
+            )
+        }
+    }
+}
+
+/// Pick someone to message directly: athletes pick a coach, coaches pick an athlete.
+private struct NewDirectMessageView: View {
+    let onOpen: (String) -> Void
+    @Environment(ChatStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var search = ""
+    @State private var errorMessage: String?
+    @State private var isStarting = false
+
+    private var people: [ChatMember] {
+        let all = store.directMessagePeople
+        guard !search.isEmpty else { return all }
+        return all.filter { $0.displayName.localizedCaseInsensitiveContains(search) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let errorMessage {
+                    Text(errorMessage).foregroundStyle(.red)
+                }
+                ForEach(people) { person in
+                    Button {
+                        start(with: person)
+                    } label: {
+                        Label(person.displayName, systemImage: "person.crop.circle")
+                    }
+                    .disabled(isStarting)
+                }
+            }
+            .overlay {
+                if store.directMessagePeople.isEmpty {
+                    ContentUnavailableView(
+                        store.isCoach ? "No Athletes Yet" : "No Coaches Yet",
+                        systemImage: "person.2",
+                        description: Text(store.isCoach ? "Athletes who join your team show up here." : "Your team's coaches show up here.")
+                    )
+                }
+            }
+            .searchable(text: $search)
+            .navigationTitle(store.isCoach ? "Message an Athlete" : "Message a Coach")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func start(with person: ChatMember) {
+        isStarting = true
+        errorMessage = nil
+        Task {
+            defer { isStarting = false }
+            do {
+                if let chatID = try await store.startDirectMessage(with: person.id) {
+                    onOpen(chatID)
+                }
+            } catch {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 }
 
 private struct ChatRow: View {
     let chat: Chat
+    let title: String
     let isUnread: Bool
     let summary: String
     /// The latest message is from someone this person blocked, so its text isn't shown.
@@ -116,15 +216,15 @@ private struct ChatRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: chat.isAnnouncement ? "megaphone.fill" : "bubble.left.and.bubble.right.fill")
+            Image(systemName: chat.isDirect ? "person.fill" : chat.isAnnouncement ? "megaphone.fill" : "bubble.left.and.bubble.right.fill")
                 .font(.body)
                 .foregroundStyle(.white)
                 .frame(width: 40, height: 40)
-                .background(chat.isAnnouncement ? Theme.navy : Theme.blue, in: .circle)
+                .background(chat.isDirect ? Theme.goldText : chat.isAnnouncement ? Theme.navy : Theme.blue, in: .circle)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(chat.name)
+                    Text(title)
                         .font(.body.weight(isUnread ? .bold : .semibold))
                         .lineLimit(1)
                     Spacer()
@@ -140,7 +240,8 @@ private struct ChatRow: View {
                             Text("Message hidden")
                                 .italic()
                         } else if let text = chat.lastMessageText {
-                            Text("\(chat.lastSenderName ?? ""): \(text)")
+                            // In a direct message, the other person's name is already the title.
+                            Text(chat.isDirect && chat.lastSenderName == title ? text : "\(chat.lastSenderName ?? ""): \(text)")
                         } else {
                             Text(summary)
                         }

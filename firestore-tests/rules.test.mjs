@@ -249,6 +249,38 @@ describe('chats', () => {
     await assertSucceeds(deleteDoc(doc(as('coach'), `teams/${TEAM}/chats/men`)));
   });
 
+  test('either side starts a direct message between one coach and one athlete', async () => {
+    const dm = (by, coach = 'asst', athlete = 'athlete') => ({
+      name: '', kind: 'direct', directCoachID: coach, directAthleteID: athlete,
+      isAnnouncement: false, isWholeTeam: false, groupIDs: [], memberIDs: [athlete],
+      audience: [`athlete:${athlete}`], createdBy: by,
+    });
+    // The athlete or the coach starts it, as themselves.
+    await assertSucceeds(setDoc(doc(as('athlete'), `teams/${TEAM}/chats/dm_asst_athlete`), dm('athlete')));
+    await assertSucceeds(setDoc(doc(as('asst'), `teams/${TEAM}/chats/dm_asst_athlete2`), dm('asst', 'asst', 'athlete2')));
+    // Not for someone else, not between two athletes, not under another ID, not to a wider audience.
+    await assertFails(setDoc(doc(as('athlete2'), `teams/${TEAM}/chats/dm_coach_athlete`), dm('athlete2', 'coach', 'athlete')));
+    await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/chats/dm_athlete2_athlete`), dm('athlete', 'athlete2', 'athlete')));
+    await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/chats/other`), dm('athlete', 'coach', 'athlete')));
+    await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/chats/dm_coach_athlete`), { ...dm('athlete', 'coach', 'athlete'), audience: ['team'] }));
+    // The athlete reads and replies; a different athlete can't see it.
+    await assertSucceeds(addDoc(collection(as('athlete'), `teams/${TEAM}/chats/dm_asst_athlete/messages`), { text: 'Hi coach', senderID: 'athlete', senderName: 'Athlete' }));
+    await assertSucceeds(addDoc(collection(as('asst'), `teams/${TEAM}/chats/dm_asst_athlete/messages`), { text: 'Hi', senderID: 'asst', senderName: 'Asst' }));
+    await assertFails(getDoc(doc(as('athlete2'), `teams/${TEAM}/chats/dm_asst_athlete`)));
+  });
+
+  test('photos and videos come from the sender\'s own folder for that chat', async () => {
+    const messages = collection(as('athlete'), `teams/${TEAM}/chats/men/messages`);
+    const photo = (path) => ({ text: '', senderID: 'athlete', senderName: 'Athlete', media: { kind: 'image', path, width: 800, height: 600 } });
+    await assertSucceeds(addDoc(messages, photo(`teams/${TEAM}/chats/men/athlete/a.jpg`)));
+    await assertSucceeds(addDoc(messages, { ...photo(`teams/${TEAM}/chats/men/athlete/b.jpg`), text: 'Look' }));
+    // Someone else's file, another chat's folder, or no text and no media.
+    await assertFails(addDoc(messages, photo(`teams/${TEAM}/chats/men/coach/a.jpg`)));
+    await assertFails(addDoc(messages, photo(`teams/${TEAM}/chats/picked/athlete/a.jpg`)));
+    await assertFails(addDoc(messages, { ...photo(`teams/${TEAM}/chats/men/athlete/c.jpg`), media: { kind: 'pdf', path: `teams/${TEAM}/chats/men/athlete/c.pdf` } }));
+    await assertFails(addDoc(messages, { text: '', senderID: 'athlete', senderName: 'Athlete' }));
+  });
+
   test('members read and post in open chats, as themselves', async () => {
     const db = as('athlete');
     await assertSucceeds(getDocs(collection(db, `teams/${TEAM}/chats/men/messages`)));

@@ -239,7 +239,10 @@ service cloud.firestore {
       // "group:<groupID>", or "athlete:<uid>".
       match /chats/{chat} {
         allow read: if canSeeChat(team, resource.data);
-        allow create, delete: if can(team, 'chats');
+        // Chat coaches make group chats. Anyone starts a direct message between one coach and
+        // one athlete, as one of the two (see isNewDirectChat).
+        allow create: if can(team, 'chats') || isNewDirectChat(team, chat);
+        allow delete: if can(team, 'chats');
         // Chat coaches edit anything. Anyone who can post updates the last-message preview, under
         // their own name. When the newest message is deleted, its sender or a coach clears it.
         allow update: if can(team, 'chats') || (
@@ -263,8 +266,10 @@ service cloud.firestore {
             && request.resource.data.senderID == request.auth.uid
             && request.resource.data.senderName == myMember(team).get('name', '')
             && request.resource.data.text is string
-            && request.resource.data.text.size() > 0
-            && request.resource.data.text.size() <= 2000;
+            && request.resource.data.text.size() <= 2000
+            // Text, a photo or video, or both. The file must be in the sender's own folder.
+            && (request.resource.data.text.size() > 0 || 'media' in request.resource.data)
+            && (!('media' in request.resource.data) || isOwnMedia(team, chat, request.resource.data.media));
           allow update: if false;
           allow delete: if resource.data.senderID == request.auth.uid
             || can(team, 'chats')
@@ -318,6 +323,48 @@ service cloud.firestore {
         allow read: if isMember(team) && collection in ['weeks', 'workouts', 'eventGroups', 'series'];
         allow write: if can(team, 'plan') && collection in ['weeks', 'workouts', 'eventGroups', 'series'];
       }
+    }
+
+    // A direct message: filed as "dm_<coach>_<athlete>" so there's one per pair, started by one
+    // of the two, between an active coach and an active athlete on the team. The athlete is its
+    // only audience; coaches can see every chat, as with group chats.
+    function isNewDirectChat(team, chatID) {
+      let d = request.resource.data;
+      return isMember(team)
+        && d.keys().hasOnly(['name', 'kind', 'directCoachID', 'directAthleteID', 'isAnnouncement', 'isWholeTeam',
+                             'groupIDs', 'memberIDs', 'audience', 'createdBy', 'createdAt'])
+        && d.kind == 'direct'
+        && d.directCoachID is string && d.directAthleteID is string
+        && isDocID(d.directCoachID) && isDocID(d.directAthleteID)
+        && chatID == 'dm_' + d.directCoachID + '_' + d.directAthleteID
+        && request.auth.uid in [d.directCoachID, d.directAthleteID]
+        && d.createdBy == request.auth.uid
+        && activeMemberRole(team, d.directCoachID) == 'coach'
+        && activeMemberRole(team, d.directAthleteID) == 'athlete'
+        && d.isAnnouncement == false
+        && d.isWholeTeam == false
+        && d.groupIDs.size() == 0
+        && d.memberIDs == [d.directAthleteID]
+        && d.audience == ['athlete:' + d.directAthleteID];
+    }
+
+    // A photo or video on a message: uploaded by the sender into this chat's folder in Storage.
+    function isOwnMedia(team, chat, media) {
+      let folder = 'teams/' + team + '/chats/' + chat + '/' + request.auth.uid + '/';
+      return media is map
+        && media.keys().hasOnly(['kind', 'path', 'thumbPath', 'width', 'height', 'duration'])
+        && media.kind in ['image', 'video']
+        && media.path is string
+        && media.path.matches(folder + '[^/]+')
+        && (!('thumbPath' in media) || (media.thumbPath is string && media.thumbPath.matches(folder + '[^/]+')));
+    }
+
+    // Someone's role on the team, or "" if they aren't an active member.
+    function activeMemberRole(team, uid) {
+      let path = memberPath(team, uid);
+      return exists(path) && get(path).data.get('status', 'active') == 'active'
+        ? get(path).data.role
+        : '';
     }
 
     // A string that can be one document ID: not empty, no slashes.
