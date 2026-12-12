@@ -1,0 +1,65 @@
+{
+  "identifier": "7B3D41A2",
+  "nonRenewingSubscriptions": [],
+  "products": [],
+  "settings": {
+    "_applicationInternalID": "",
+    "_developerTeamID": "",
+    "_lastSynchronizedDate": 0
+  },
+  "subscriptionGroups": [
+    {
+      "id": "21000001",
+      "localizations": [],
+      "name": "TracKing Team",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "14.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "11000001",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Unlimited athletes, assistant coaches, and team chat.",
+              "displayName": "Team Monthly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "BurnsDev.TracKing.team.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Team Monthly",
+          "subscriptionGroupID": "21000001",
+          "type": "RecurringSubscription"
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "99.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "11000002",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Unlimited athletes, assistant coaches, and team chat.",
+              "displayName": "Team Yearly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "BurnsDev.TracKing.team.yearly",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Team Yearly",
+          "subscriptionGroupID": "21000001",
+          "type": "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 4,
+    "minor": 0
+  }
+}

@@ -10,10 +10,18 @@ struct CoachProfileView: View {
 
     @State private var name = ""
     @State private var isCreatingTeam = false
+    @State private var isShowingPlans = false
     @State private var nameError: String?
 
     private var trimmedName: String {
         name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// "Team plan" or "Free · 3 of 5 athletes".
+    private var planSummary: String {
+        guard let team = auth.team else { return "" }
+        if auth.isOnTeamPlan { return "Team plan" }
+        return "Free · \(team.athleteCount ?? 0) of \(Team.freeAthleteLimit) athletes"
     }
 
     var body: some View {
@@ -116,6 +124,22 @@ struct CoachProfileView: View {
                     }
                 }
 
+                if auth.team != nil {
+                    Section {
+                        Button {
+                            isShowingPlans = true
+                        } label: {
+                            LabeledContent {
+                                Text(planSummary)
+                            } label: {
+                                Label("TracKing Team", systemImage: "star.circle")
+                            }
+                        }
+                    } footer: {
+                        Text("Unlimited athletes, assistant coaches, team chat, analytics, and AI plan uploads. Athletes never pay.")
+                    }
+                }
+
                 LegalSupportSection()
 
                 Section {
@@ -126,6 +150,9 @@ struct CoachProfileView: View {
                 }
             }
             .navigationTitle("Profile")
+            .sheet(isPresented: $isShowingPlans) {
+                TeamPlanView()
+            }
             .sheet(isPresented: $isCreatingTeam) {
                 TeamSetupView { isCreatingTeam = false }
             }

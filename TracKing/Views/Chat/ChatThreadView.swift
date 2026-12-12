@@ -172,7 +172,8 @@ struct ChatThreadView: View {
                 AttachmentPreview(attachment: attachment) { self.attachment = nil }
             }
             HStack(alignment: .bottom, spacing: 8) {
-                if TeamFeatures.chatMedia {
+                // Photos and videos are part of the Team plan, like chat itself.
+                if auth.isOnTeamPlan {
                     PhotosPicker(selection: $pickedItem, matching: .any(of: [.images, .videos]), photoLibrary: .shared()) {
                         Image(systemName: "photo.on.rectangle")
                             .font(.system(size: 22))

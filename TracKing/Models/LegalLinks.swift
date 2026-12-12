@@ -6,6 +6,8 @@ enum LegalLinks {
     static let termsOfUse = URL(string: "https://trackingreps.com/terms/")!
     static let privacyPolicy = URL(string: "https://trackingreps.com/privacy/")!
     static let support = URL(string: "https://trackingreps.com/support/")!
+    /// Apple's standard license agreement, which covers subscriptions alongside our Terms.
+    static let appleEULA = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
 
     /// Where support questions and reports of abuse go (also on the support page).
     static let supportEmail = "brandonburnsdev@gmail.com"

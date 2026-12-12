@@ -39,6 +39,7 @@ struct ContentView: View {
     /// Automatic, light, or dark, from Profile.
     @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .automatic
     @State private var chats = ChatStore()
+    @State private var subscription = TeamSubscription()
     @State private var isShowingSplash = true
     @AppStorage(AthletePreview.key) private var isPreviewingAsAthlete = false
     /// The open tab, so a tapped chat notification can switch to Chat.
@@ -108,6 +109,7 @@ struct ContentView: View {
         .environment(auth)
         .environment(board)
         .environment(chats)
+        .environment(subscription)
         .environment(\.teamAccess, auth.access)
         .environment(\.eventGroupNames, Dictionary(eventGroups.map { ($0.groupID, $0.name) }, uniquingKeysWith: { first, _ in first }))
         .onChange(of: auth.account) { linkDeviceAthlete() }
@@ -125,6 +127,12 @@ struct ContentView: View {
             NotificationRouter.shared.opensToday = false
         }
         .onChange(of: syncKey, initial: true) { startOrStopSync() }
+        // The head coach's App Store subscription keeps the team's plan current.
+        .task(id: "\(auth.uid ?? "")/\(auth.account?.teamID ?? "")/\(auth.access.isHeadCoach)") {
+            subscription.teamID = auth.account?.teamID
+            subscription.isHeadCoach = auth.access.isHeadCoach
+            if subscription.isHeadCoach { await subscription.refresh() }
+        }
         .task {
             auth.start()
             SampleData.seedIfNeeded(modelContext)
@@ -228,11 +236,19 @@ struct ContentView: View {
             }
             if access.can(.results) {
                 Tab("Analytics", systemImage: "chart.xyaxis.line", value: AppTab.analytics) {
-                    CoachAnalyticsView()
+                    if auth.isOnTeamPlan {
+                        CoachAnalyticsView()
+                    } else {
+                        PlanLockedView(title: "Analytics", systemImage: "chart.xyaxis.line", description: "Progress at every distance, on-pace rates, training bests, and check-ins come with the Team plan.")
+                    }
                 }
             }
             Tab("Chat", systemImage: "bubble.left.and.bubble.right.fill", value: AppTab.chat) {
-                ChatListView()
+                if auth.isOnTeamPlan {
+                    ChatListView()
+                } else {
+                    PlanLockedView(title: "Chat", systemImage: "bubble.left.and.bubble.right", description: "Group chats, announcements, direct messages, photos, and videos come with the Team plan.")
+                }
             }
             .badge(chats.unreadCount)
             if access.can(.plan) {
@@ -276,10 +292,18 @@ struct ContentView: View {
                 PastWorkoutsView()
             }
             Tab("Analytics", systemImage: "chart.xyaxis.line", value: AppTab.analytics) {
-                AnalyticsView()
+                if auth.isOnTeamPlan {
+                    AnalyticsView()
+                } else {
+                    PlanLockedView(title: "Analytics", systemImage: "chart.xyaxis.line", description: "Progress at every distance, on-pace rates, training bests, and check-ins come with the Team plan.")
+                }
             }
             Tab("Chat", systemImage: "bubble.left.and.bubble.right.fill", value: AppTab.chat) {
-                ChatListView()
+                if auth.isOnTeamPlan {
+                    ChatListView()
+                } else {
+                    PlanLockedView(title: "Chat", systemImage: "bubble.left.and.bubble.right", description: "Group chats, announcements, direct messages, photos, and videos come with the Team plan.")
+                }
             }
             .badge(chats.unreadCount)
             Tab("Profile", systemImage: "person.crop.circle.fill", value: AppTab.profile) {
@@ -321,4 +345,24 @@ private struct SplashView: View {
 #Preview {
     ContentView()
         .modelContainer(SampleData.previewContainer)
+}
+
+/// A tab whose feature is part of the Team plan, on a Free team.
+private struct PlanLockedView: View {
+    let title: String
+    let systemImage: String
+    let description: String
+
+    var body: some View {
+        NavigationStack {
+            ContentUnavailableView {
+                Label(title, systemImage: systemImage)
+            } description: {
+                Text(description)
+            } actions: {
+                TeamPlanPrompt(message: "Athletes never pay. The head coach upgrades the whole team.")
+            }
+            .navigationTitle(title)
+        }
+    }
 }

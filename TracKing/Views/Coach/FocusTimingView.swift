@@ -139,6 +139,8 @@ private struct FocusLane: View {
 
     @Environment(TrackBoardModel.self) private var board
     @Environment(\.eventGroupNames) private var eventGroupNames
+    /// GO can't be pressed until then, right after a rep ends.
+    @State private var goLockedUntil: Date?
 
     var body: some View {
         let lane = board.lane(session.id)
@@ -203,22 +205,36 @@ private struct FocusLane: View {
                 }
                 // GO sits in the middle of the space below, not pinned to the bottom edge.
                 Spacer(minLength: 0)
-                TouchDownButton(
-                    title: "GO",
-                    subtitle: lane.rest != nil ? "Send them early" : nil,
-                    color: Theme.goFill,
-                    minHeight: 200,
-                    titleSize: 60,
-                    cornerRadius: 20
-                ) {
-                    board.go(session, label: label)
+                // GO takes the Finish pad's place when a rep ends, so it waits a few seconds
+                // before it can be pressed; a last Finish tap can't send the next rep.
+                TimelineView(.periodic(from: .now, by: 0.25)) { context in
+                    let wait = goLockedUntil.map { $0.timeIntervalSince(context.date) } ?? 0
+                    TouchDownButton(
+                        title: "GO",
+                        subtitle: wait > 0 ? "Ready in \(Int(wait.rounded(.up)))" : lane.rest != nil ? "Send them early" : nil,
+                        color: wait > 0 ? Theme.goFill.opacity(0.35) : Theme.goFill,
+                        minHeight: 200,
+                        titleSize: 60,
+                        cornerRadius: 20
+                    ) {
+                        board.go(session, label: label)
+                    }
+                    .allowsHitTesting(wait <= 0)
                 }
                 Spacer(minLength: 0)
             }
 
             PendingNames(pending: lane.pending, onName: onName)
         }
+        .onChange(of: board.lane(session.id).isRunning) { wasRunning, isRunning in
+            if wasRunning && !isRunning {
+                goLockedUntil = .now.addingTimeInterval(Self.goLockSeconds)
+            }
+        }
     }
+
+    /// How long GO waits after a rep ends.
+    private static let goLockSeconds: TimeInterval = 3
 
     private func repTitle(_ rep: RepRef?) -> String {
         guard let rep, let index = session.repSequence.firstIndex(of: rep) else { return "Done" }

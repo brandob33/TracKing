@@ -993,4 +993,5 @@ private struct SetPaceCard: View {
     CoachAnalyticsView()
         .modelContainer(SampleData.previewContainer)
         .environment(ChatStore.preview())
+        .environment(AuthModel())
 }

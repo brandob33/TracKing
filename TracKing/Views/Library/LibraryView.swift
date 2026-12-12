@@ -5,6 +5,7 @@ import SwiftData
 /// routines. Build them by hand or import them from a PDF, then add them to the calendar.
 struct LibraryView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(AuthModel.self) private var auth
     @Query(sort: \WeekTemplate.createdAt, order: .reverse) private var weeks: [WeekTemplate]
     @Query(sort: \WorkoutTemplate.createdAt, order: .reverse) private var workouts: [WorkoutTemplate]
     @Query(sort: \RoutineSeries.name) private var routines: [RoutineSeries]
@@ -232,7 +233,18 @@ struct LibraryView: View {
                 case .workout(let workout): WorkoutPlanEditor(template: workout)
                 case .newRoutine: RoutineEditor(routine: nil)
                 case .routine(let routine): RoutineEditor(routine: routine)
-                case .importPDF: PlanImportView()
+                case .importPDF:
+                    // AI plan uploads are part of the Team plan.
+                    if auth.isOnTeamPlan {
+                        PlanImportView()
+                    } else {
+                        NavigationStack {
+                            TeamPlanPrompt(message: "Uploading your PDF plans is part of the Team plan.")
+                                .navigationTitle("Import from PDF")
+                                .navigationBarTitleDisplayMode(.inline)
+                        }
+                        .presentationDetents([.medium])
+                    }
                 case .scheduleWeek(let week): WeekPlanEditor(template: week, schedulesOnSave: true)
                 case .scheduleWorkout(let workout): WorkoutPlanEditor(template: workout, schedulesOnSave: true)
                 }
@@ -370,4 +382,5 @@ extension UnitKind {
 #Preview {
     LibraryView()
         .modelContainer(SampleData.previewContainer)
+        .environment(AuthModel())
 }

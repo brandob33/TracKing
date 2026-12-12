@@ -36,8 +36,25 @@ struct Team: Codable, Equatable {
     var autoAcceptAthletes: Bool?
     /// When the join code stops working, if the head coach set a limit.
     var joinCodeExpiresAt: Date?
+    /// When the paid Team plan runs out. Only the server sets it, after checking Apple's receipt.
+    var planExpiresAt: Date?
+    /// Athletes on the team or waiting for approval, counted by the server.
+    var athleteCount: Int?
+
+    /// Free teams have up to this many athletes.
+    static let freeAthleteLimit = 5
 
     var headCoach: String { headCoachID ?? createdBy }
+
+    /// Whether the team is on the paid Team plan: unlimited athletes, assistant coaches, and chat.
+    var isOnTeamPlan: Bool {
+        planExpiresAt.map { $0 > .now } ?? false
+    }
+
+    /// A Free team that already has as many athletes as it can.
+    var isFull: Bool {
+        !isOnTeamPlan && (athleteCount ?? 0) >= Self.freeAthleteLimit
+    }
     var acceptsAthletesAutomatically: Bool { autoAcceptAthletes ?? true }
 
     var isJoinCodeExpired: Bool {
@@ -138,6 +155,7 @@ struct TeamAccess: Equatable {
 enum AccountError: LocalizedError {
     case noTeamForCode
     case joinCodeExpired
+    case teamFull
     case noInviteForCode
     case inviteUsed
     case inviteExpired
@@ -149,6 +167,7 @@ enum AccountError: LocalizedError {
         switch self {
         case .noTeamForCode: "No team uses that code. Check it with your coach."
         case .joinCodeExpired: "That code has expired. Ask your coach for the new one."
+        case .teamFull: "Couldn't join. The team may be full: Free teams have up to \(Team.freeAthleteLimit) athletes. Ask your coach."
         case .noInviteForCode: "No coach invite uses that code. Check it with your head coach."
         case .inviteUsed: "That invite has already been used. Ask your head coach for a new one."
         case .inviteExpired: "That invite has expired. Ask your head coach for a new one."
@@ -347,6 +366,11 @@ final class AuthModel {
     }
 
     /// What this person can do on their team, for the tabs, screens, and sync.
+    /// Whether this team has the Team plan's features. Demo mode has everything.
+    var isOnTeamPlan: Bool {
+        SampleData.isDemo || team?.isOnTeamPlan == true
+    }
+
     var access: TeamAccess {
         guard account?.role == .coach else { return .athlete }
         // A coach not on a team yet plans on their own phone, with everything.
@@ -549,7 +573,13 @@ final class AuthModel {
         let batch = db.batch()
         try batch.setData(from: member, forDocument: db.collection("teams").document(teamID).collection("members").document(uid))
         batch.setData(["teamID": teamID], forDocument: db.collection("users").document(uid), merge: true)
-        try await batch.commit()
+        do {
+            try await batch.commit()
+        } catch let error as NSError where error.domain == FirestoreErrorDomain
+                    && error.code == FirestoreErrorCode.permissionDenied.rawValue {
+            // The code was right and open, so the rules turned it down for the athlete limit.
+            throw AccountError.teamFull
+        }
 
         self.account?.teamID = teamID
         await loadTeam()

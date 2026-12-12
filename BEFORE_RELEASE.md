@@ -2,18 +2,24 @@
 
 Things to finish before TracKing goes to TestFlight or the App Store.
 
-## Where things stand (updated 2026-12-06)
+## Where things stand (updated 2026-12-12)
 
-Built and live: coach-only times, Analytics, athlete view, team chat (read receipts, reporting, blocking, coach moderation), push notifications (chat messages, and a new week's plan for athletes), head and assistant coaches with permissions, coach invites, join approval and code expiry, AI PDF import (reading guide, questions, warm-up booklet linking, on Vertex AI), Library folders with Schedule Again and Schedule Folder, removing a deleted plan's sessions, and clearing a phone's team data when someone leaves. Firestore rules deployed (2026-12-07, with check-ins), 48/48 rules tests pass.
+Built: coach-only times, Analytics with check-in flags, athlete view, team chat (group chats, announcements, direct messages, photos and videos, read receipts, reporting, blocking, coach moderation), push notifications, head and assistant coaches with permissions, coach invites, join approval and code expiry, AI PDF import with a consent sheet, Library folders with Schedule Again, Focus mode with swiping and a GO delay, legal pages at trackingreps.com, and the Team plan (StoreKit subscriptions, checked by the server). 53/53 rules tests pass.
 
 **Next, in order** (details in the sections below):
 
-1. ~~AI consent sheet~~ done (2026-12-07).
-2. ~~Terms of use and support email in the app~~ done (2026-12-07): agreement line at sign-in, Legal & Support in both Profiles, support email brandonburnsdev@gmail.com.
-3. ~~Publish the legal pages~~ done: live at trackingreps.com (`/terms/`, `/privacy/`, `/support/`, `/delete-account/`), from the TracKing-site repo, which is now the only copy. The app links there (`LegalLinks.swift`). Still to do: add the privacy and support URLs in App Store Connect.
-4. **App Check for release builds:** the App Attest capability is in the entitlements (production). Still to do: register App Attest for the iOS app in Firebase console > App Check > Apps.
-5. **Age:** the terms and sign-in line say 13+, with a parent's or guardian's permission under 18. Rate the app 13+ (or higher) in App Store Connect. If under-13 athletes will use it, COPPA parental consent is needed first.
-6. **TestFlight round on real phones** (full checklist in `TESTING.md`): team sync, chat audiences and announcements, coach permissions, Delete Account, push notifications in a release build, and two or three real weekly plans through import.
+1. ~~AI consent sheet~~, ~~terms and support email in the app~~, ~~legal pages live at trackingreps.com~~: done.
+2. **Deploy the Team plan:** `firebase deploy --only firestore:rules,storage,functions`. This turns on the Free limits for every team, including the test team (chat, analytics, PDF import, and coach invites need the Team plan; Free teams take 5 athletes).
+3. **App Store Connect, for the Team plan:**
+   - Create the app (bundle ID `BurnsDev.TracKing`) if it isn't there yet.
+   - Subscriptions: a group named "TracKing Team" with `BurnsDev.TracKing.team.monthly` ($14.99, 1 month) and `BurnsDev.TracKing.team.yearly` ($99.99, 1 year), each with a display name, description, and review screenshot.
+   - App Information > App Store Server Notifications (Version 2): set Production and Sandbox URLs to the `appStoreNotifications` function's URL (`firebase functions:list` shows it).
+   - Copy the app's Apple ID (App Information) into `APP_APPLE_ID` in `functions/index.js` and redeploy functions. Needed for App Store (production) purchases; TestFlight works without it.
+   - Agreements, Tax, and Banking: the Paid Apps agreement must be active, or subscriptions won't load.
+4. **App Check:** App Attest looks registered in Firebase console > App Check; confirm the iOS app shows App Attest there before TestFlight.
+5. **Age:** rate the app 13+ in App Store Connect (the terms and sign-in say 13+, with a parent's or guardian's permission under 18).
+6. **TestFlight round on real phones:** everything in `TESTING.md`, including the Team plan (TestFlight purchases are free).
+7. **App Store listing:** privacy URL `https://trackingreps.com/privacy/`, support URL `https://trackingreps.com/support/`, App Privacy answers (see Account, data, and rules), and screenshots.
 
 **Cleanup:**
 
@@ -22,9 +28,9 @@ Built and live: coach-only times, Analytics, athlete view, team chat (read recei
 
 **Later or optional** (not needed for the first release):
 
-- Premium AI uploads through a Cloud Function, like CommunicAI (see Import).
+- AI uploads through a Cloud Function, like CommunicAI (see Import), so the Team plan limit on AI import is enforced on the server too. Today the app checks the plan before importing, but the Gemini call itself comes from the phone.
 - Excel (.xlsx) import (see Import).
-- Tappable join links, which need a website domain (see Coaches and joining).
+- **Tappable invite links** (planned next): now possible with trackingreps.com. Links like `https://trackingreps.com/join/ABC234` (athletes) and `https://trackingreps.com/invite/XYZ789` (coaches) open the app and fill in the code, or show the App Store page if it isn't installed. Needs an `apple-app-site-association` file on the site, the Associated Domains capability (`applinks:trackingreps.com`), and the app handling the link. Athlete links follow the team code (they stop when the code expires or is replaced); coach links stay single-use and expire in 7 days.
 - Safer editing when two coaches change the same session at once (see Coaches and joining).
 - Group-limited coaches, e.g. a hurdles coach who only sees hurdlers (see Coaches and joining).
 - The offline (on-device) import using the reading guide and questions (see Import).
@@ -45,7 +51,7 @@ Import from PDF sends the coach's PDF (page images and text) to Google's Gemini 
 - [x] **Rules tests** pass (48/48). Rerun after rule changes: `cd firestore-tests && PATH=/opt/homebrew/opt/openjdk/bin:$PATH npm test`.
 - [ ] **Test team sync on two phones** (demo mode off): a session the coach adds shows up for the athlete; times the coach logs show in the athlete's History; times the athlete logs show in the coach's Results; it all catches up after airplane mode. Known limit: one coach phone per team; if two phones edit the same session, the last save wins.
 - [ ] **Test Delete Account** with throwaway Apple, Google, and email accounts, as both a coach and an athlete.
-- [x] **Privacy policy:** live at trackingreps.com/privacy/ (edit it in the TracKing-site repo). App Privacy answers should match `TracKing/PrivacyInfo.xcprivacy`: name, email, user ID, fitness (workout times), health (check-in feel and soreness), other user content (imported PDFs, chat messages); all linked to the account, used for app functionality, no tracking.
+- [x] **Privacy policy:** live at trackingreps.com/privacy/ (edit it in the TracKing-site repo). App Privacy answers should match `TracKing/PrivacyInfo.xcprivacy`: name, email, user ID, fitness (workout times), health (check-in feel and soreness), photos or videos (sent in chat), purchases (the Team plan), other user content (imported PDFs, chat messages); all linked to the account, used for app functionality, no tracking.
 - [ ] **Age:** if athletes under 13 will use TracKing (e.g. middle school), COPPA requires parental consent. Otherwise, set the App Store age rating and say 13+ in the policy.
 
 ## Import

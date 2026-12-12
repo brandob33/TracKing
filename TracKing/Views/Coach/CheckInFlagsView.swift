@@ -155,6 +155,7 @@ struct MessageAthleteButton: View {
     let athlete: Athlete
     var compact = false
     @Environment(ChatStore.self) private var chats
+    @Environment(AuthModel.self) private var auth
     @State private var isStarting = false
 
     var body: some View {
@@ -175,7 +176,8 @@ struct MessageAthleteButton: View {
             }
         }
         .buttonStyle(.borderless)
-        .disabled(!chats.isActive || isStarting)
+        // Direct messages are part of the Team plan.
+        .disabled(!chats.isActive || !auth.isOnTeamPlan || isStarting)
     }
 }
 
@@ -183,6 +185,7 @@ struct MessageAthleteButton: View {
     CheckInFlagsPreview()
         .modelContainer(SampleData.previewContainer)
         .environment(ChatStore.preview())
+        .environment(AuthModel())
 }
 
 private struct CheckInFlagsPreview: View {

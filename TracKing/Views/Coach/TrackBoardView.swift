@@ -360,7 +360,7 @@ private struct StatusPill: View {
     }
 }
 
-/// The rest countdown with +30s and Skip, and small Pause and Reset buttons.
+/// The rest countdown with Skip, Pause, and +30s.
 /// Turns gold in the last 10 seconds.
 struct RestBody: View {
     let session: GroupSession
@@ -404,7 +404,7 @@ struct RestBody: View {
     }
 }
 
-/// Pause/Resume, +30s, and Skip for a running rest, each a full-size button. Restarting the
+/// Skip, Pause/Resume, and +30s for a running rest, each a full-size button. Restarting the
 /// rest lives in the card's menu, away from these, so it can't be hit by accident.
 private struct RestControls: View {
     let session: GroupSession
@@ -414,6 +414,12 @@ private struct RestControls: View {
 
     var body: some View {
         HStack(spacing: 8) {
+            // Skip goes on the left: when rest ends, GO appears on the right, so a second tap
+            // in the same spot can't send the group by accident.
+            Button("Skip") {
+                board.skipRest(session)
+            }
+            .buttonStyle(QuietButtonStyle())
             Button {
                 if isPaused {
                     board.resumeRest(session)
@@ -426,10 +432,6 @@ private struct RestControls: View {
             .buttonStyle(QuietButtonStyle(tint: LaneColor.rest))
             Button("+30s") {
                 board.addRest(30, to: session)
-            }
-            .buttonStyle(QuietButtonStyle())
-            Button("Skip") {
-                board.skipRest(session)
             }
             .buttonStyle(QuietButtonStyle())
         }

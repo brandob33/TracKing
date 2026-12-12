@@ -7,13 +7,6 @@ import UniformTypeIdentifiers
 import FirebaseCore
 import FirebaseStorage
 
-/// Which plan features a team has. Photos and videos in chat will be a premium feature; until
-/// subscriptions exist (and during the beta) every team has them. Check here, so turning the
-/// gate on later is one change.
-enum TeamFeatures {
-    static var chatMedia: Bool { true }
-}
-
 /// A photo or video on a chat message. The file lives in Firebase Storage at `path`, under
 /// `teams/{team}/chats/{chat}/{sender}/`; a video also has a still frame at `thumbPath`. In
 /// demo mode, the paths are files on this phone instead.

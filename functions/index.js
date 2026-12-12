@@ -11,10 +11,13 @@
 // Modeled on CommunicAI's notifyOnNewMessage.
 
 const {setGlobalOptions} = require("firebase-functions");
-const {onDocumentCreated, onDocumentDeleted} = require("firebase-functions/v2/firestore");
+const {onDocumentCreated, onDocumentDeleted, onDocumentWritten} = require("firebase-functions/v2/firestore");
+const {onCall, onRequest, HttpsError} = require("firebase-functions/v2/https");
+const fs = require("fs");
+const path = require("path");
 const logger = require("firebase-functions/logger");
 const {initializeApp} = require("firebase-admin/app");
-const {getFirestore, FieldValue} = require("firebase-admin/firestore");
+const {getFirestore, FieldValue, Timestamp} = require("firebase-admin/firestore");
 const {getMessaging} = require("firebase-admin/messaging");
 const {getStorage} = require("firebase-admin/storage");
 
@@ -176,3 +179,204 @@ exports.cleanUpChatMedia = onDocumentDeleted(
       logger.info("chat media removed", {paths});
     },
 );
+
+// --- TracKing Team subscriptions ---
+//
+// The head coach subscribes in the app (StoreKit 2), and the whole team gets the Team plan:
+// unlimited athletes, assistant coaches, and team chat. The app sends Apple's signed transaction
+// to verifyTeamSubscription, which checks Apple's signature and writes `planExpiresAt` on the
+// team. Only this server writes it; the security rules read it. App Store Server Notifications
+// (appStoreNotifications) keep it current on renewals, expirations, and refunds.
+// Modeled on CommunicAI's verifySubscription and appStoreNotifications.
+
+const BUNDLE_ID = "BurnsDev.TracKing";
+// The app's Apple ID from App Store Connect (App Information > Apple ID). Needed only to verify
+// App Store (production) purchases; TestFlight and sandbox purchases work without it.
+const APP_APPLE_ID = undefined;
+const TEAM_PRODUCT_IDS = new Set(["BurnsDev.TracKing.team.monthly", "BurnsDev.TracKing.team.yearly"]);
+
+/** Loaded on first use, so other functions' cold starts don't pay for it. */
+function appleLib() {
+  return require("@apple/app-store-server-library");
+}
+
+let verifiers;
+/** Checks Apple's signatures against Apple's root certificates in ./certs. */
+function getVerifier(environment) {
+  const {SignedDataVerifier, Environment} = appleLib();
+  if (!verifiers) {
+    const certDir = path.join(__dirname, "certs");
+    const roots = fs.readdirSync(certDir)
+        .filter((file) => file.endsWith(".cer"))
+        .map((file) => fs.readFileSync(path.join(certDir, file)));
+    verifiers = {
+      sandbox: new SignedDataVerifier(roots, true, Environment.SANDBOX, BUNDLE_ID),
+      production: APP_APPLE_ID ?
+        new SignedDataVerifier(roots, true, Environment.PRODUCTION, BUNDLE_ID, APP_APPLE_ID) :
+        null,
+    };
+  }
+  return environment === Environment.PRODUCTION ? verifiers.production : verifiers.sandbox;
+}
+
+/** The environment a signed payload claims, to pick the verifier; the verifier then checks it. */
+function peekEnvironment(jws) {
+  try {
+    const payload = JSON.parse(Buffer.from(jws.split(".")[1], "base64url").toString("utf8"));
+    return payload.environment || (payload.data && payload.data.environment);
+  } catch (err) {
+    return undefined;
+  }
+}
+
+/** Sets the team's plan from a verified transaction. Never shortens it, except for a refund. */
+async function applyToTeam(db, teamID, tx, revoked, extra) {
+  const teamRef = db.doc(`teams/${teamID}`);
+  const expiresMillis = revoked ? 0 : (tx.expiresDate || 0);
+  return db.runTransaction(async (txn) => {
+    const team = await txn.get(teamRef);
+    if (!team.exists) return 0;
+    const current = team.data().planExpiresAt;
+    const currentMillis = current && current.toMillis ? current.toMillis() : 0;
+    const newMillis = revoked ? 0 : Math.max(currentMillis, expiresMillis);
+    txn.update(teamRef, {
+      planExpiresAt: Timestamp.fromMillis(newMillis),
+      plan: {
+        productId: tx.productId,
+        originalTransactionId: tx.originalTransactionId,
+        updatedAt: FieldValue.serverTimestamp(),
+        ...extra,
+      },
+    });
+    return newMillis;
+  });
+}
+
+// Callable: the head coach's phone sends Apple's signed transaction for the Team plan.
+exports.verifyTeamSubscription = onCall({enforceAppCheck: true}, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in first.");
+  const uid = request.auth.uid;
+  const jws = typeof request.data.signedTransaction === "string" ? request.data.signedTransaction : "";
+  const teamID = typeof request.data.teamID === "string" ? request.data.teamID : "";
+  if (!jws || jws.length > 20000 || !teamID || teamID.includes("/")) {
+    throw new HttpsError("invalid-argument", "Missing transaction or team.");
+  }
+
+  const db = getFirestore();
+  const team = await db.doc(`teams/${teamID}`).get();
+  if (!team.exists) throw new HttpsError("not-found", "No such team.");
+  const headCoach = team.data().headCoachID || team.data().createdBy;
+  if (headCoach !== uid) {
+    throw new HttpsError("permission-denied", "Only the head coach can subscribe for the team.");
+  }
+
+  const {Environment} = appleLib();
+  const environment = peekEnvironment(jws);
+  if (environment !== Environment.SANDBOX && environment !== Environment.PRODUCTION) {
+    // Purchases in Xcode's StoreKit testing are signed on the Mac, not by Apple.
+    throw new HttpsError("failed-precondition", "Only App Store, TestFlight, or sandbox purchases can be verified.");
+  }
+  const verifier = getVerifier(environment);
+  if (!verifier) {
+    logger.error("Production purchase received but APP_APPLE_ID is unset");
+    throw new HttpsError("failed-precondition", "Purchase verification isn't set up yet.");
+  }
+
+  let tx;
+  try {
+    tx = await verifier.verifyAndDecodeTransaction(jws);
+  } catch (err) {
+    logger.warn("verifyTeamSubscription: invalid transaction", {uid, err});
+    throw new HttpsError("permission-denied", "Couldn't verify the purchase.");
+  }
+  if (!TEAM_PRODUCT_IDS.has(tx.productId) || !tx.originalTransactionId) {
+    throw new HttpsError("invalid-argument", "Unknown product.");
+  }
+
+  // One Apple subscription pays for one team.
+  const claimRef = db.doc(`subscriptionClaims/${tx.originalTransactionId}`);
+  await db.runTransaction(async (txn) => {
+    const claim = await txn.get(claimRef);
+    const owner = claim.exists ? claim.data().teamID : null;
+    if (owner && owner !== teamID) {
+      throw new HttpsError("already-exists", "This subscription already pays for another team.");
+    }
+    txn.set(claimRef, {
+      teamID, uid, productId: tx.productId, environment,
+      expiresAt: Timestamp.fromMillis(tx.expiresDate || 0),
+      updatedAt: FieldValue.serverTimestamp(),
+    }, {merge: true});
+  });
+
+  const expires = await applyToTeam(db, teamID, tx, !!tx.revocationDate, {environment, purchasedBy: uid});
+  logger.info("team plan verified", {teamID, environment, expires});
+  return {active: expires > Date.now(), expiresAt: expires};
+});
+
+// App Store Server Notifications V2: renewals, expirations, and refunds, even if the coach never
+// opens the app. Set this function's URL in App Store Connect > App Information > App Store
+// Server Notifications, for Production and Sandbox.
+exports.appStoreNotifications = onRequest(async (req, res) => {
+  if (req.method !== "POST") {
+    res.status(405).send("Method Not Allowed");
+    return;
+  }
+  const signedPayload = req.body && req.body.signedPayload;
+  if (typeof signedPayload !== "string") {
+    res.status(400).send("Missing signedPayload");
+    return;
+  }
+  const verifier = getVerifier(peekEnvironment(signedPayload));
+  if (!verifier) {
+    res.status(400).send("Unsupported environment");
+    return;
+  }
+
+  let notification;
+  let tx;
+  try {
+    notification = await verifier.verifyAndDecodeNotification(signedPayload);
+    const signedTx = notification.data && notification.data.signedTransactionInfo;
+    if (!signedTx) {
+      res.status(200).send("OK");
+      return;
+    }
+    tx = await verifier.verifyAndDecodeTransaction(signedTx);
+  } catch (err) {
+    logger.warn("App Store notification failed verification", {err});
+    res.status(400).send("Invalid signature");
+    return;
+  }
+  if (!TEAM_PRODUCT_IDS.has(tx.productId) || !tx.originalTransactionId) {
+    res.status(200).send("OK");
+    return;
+  }
+
+  const db = getFirestore();
+  const claim = await db.doc(`subscriptionClaims/${tx.originalTransactionId}`).get();
+  if (!claim.exists) {
+    // Bought, but the app hasn't verified it yet; it will on next launch.
+    res.status(200).send("OK");
+    return;
+  }
+  const type = notification.notificationType;
+  const revoked = !!tx.revocationDate || type === "REFUND" || type === "REVOKE";
+  await applyToTeam(db, claim.data().teamID, tx, revoked, {lastNotification: type});
+  logger.info("App Store notification applied", {type, teamID: claim.data().teamID});
+  res.status(200).send("OK");
+});
+
+// countAthletes: keeps `athleteCount` on the team (athletes on it or waiting for approval), so
+// the security rules can hold Free teams to 5 athletes.
+exports.countAthletes = onDocumentWritten("teams/{teamID}/members/{uid}", async (event) => {
+  const before = event.data.before.exists ? event.data.before.data() : null;
+  const after = event.data.after.exists ? event.data.after.data() : null;
+  if ((before && before.role) !== "athlete" && (after && after.role) !== "athlete") return;
+
+  const db = getFirestore();
+  const teamRef = db.doc(`teams/${event.params.teamID}`);
+  const team = await teamRef.get();
+  if (!team.exists) return; // The team is being deleted.
+  const count = await teamRef.collection("members").where("role", "==", "athlete").count().get();
+  await teamRef.update({athleteCount: count.data().count});
+});

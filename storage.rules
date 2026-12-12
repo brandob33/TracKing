@@ -11,6 +11,7 @@ service firebase.storage {
       allow create: if request.auth != null
         && request.auth.uid == uid
         && canPostIn(team, chat)
+        && teamIsPremium(team)
         && request.resource.size < 60 * 1024 * 1024
         && (request.resource.contentType.matches('image/.*') || request.resource.contentType.matches('video/.*'));
       allow update: if false;
@@ -42,6 +43,12 @@ service firebase.storage {
           'group:' + me.get('genderGroupID', ''),
           'athlete:' + request.auth.uid
         ]));
+    }
+
+    // Chat is part of the Team plan (planExpiresAt is set by the server).
+    function teamIsPremium(team) {
+      return firestore.get(/databases/(default)/documents/teams/$(team)).data
+        .get('planExpiresAt', request.time) > request.time;
     }
 
     function canPostIn(team, chat) {

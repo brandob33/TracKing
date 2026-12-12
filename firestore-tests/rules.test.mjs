@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
-import { addDoc } from 'firebase/firestore';
+import { addDoc, Timestamp } from 'firebase/firestore';
 
 const TEAM = 'team1';
 const OTHER_TEAM = 'team2';
@@ -31,7 +31,8 @@ beforeEach(async () => {
     const db = context.firestore();
     await setDoc(doc(db, 'users/coach'), { name: 'Coach', role: 'coach', teamID: TEAM });
     await setDoc(doc(db, 'users/athlete'), { name: 'Athlete', role: 'athlete', teamID: TEAM });
-    await setDoc(doc(db, `teams/${TEAM}`), { name: 'Team', joinCode: CODE, createdBy: 'coach' });
+    // team1 is on the Team plan, so chat and coach invites work; see 'team plan' for Free.
+    await setDoc(doc(db, `teams/${TEAM}`), { name: 'Team', joinCode: CODE, createdBy: 'coach', planExpiresAt: Timestamp.fromMillis(Date.now() + 86400000) });
     await setDoc(doc(db, `joinCodes/${CODE}`), { teamID: TEAM });
     await setDoc(doc(db, `teams/${TEAM}/members/coach`), { name: 'Coach', role: 'coach', eventGroupID: '', genderGroupID: '' });
     await setDoc(doc(db, `teams/${TEAM}/members/athlete`), { name: 'Athlete', role: 'athlete', eventGroupID: 'shortSprint', genderGroupID: 'men', joinCode: CODE });
@@ -493,5 +494,39 @@ describe('athlete approval and code expiry', () => {
     };
     await assertFails(swap('asst'));
     await assertSucceeds(swap('coach'));
+  });
+});
+
+describe('team plan', () => {
+  const lapse = () => env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), `teams/${TEAM}`), { planExpiresAt: Timestamp.fromMillis(0) }));
+
+  test('only the server sets the plan and the athlete count', async () => {
+    await assertFails(updateDoc(doc(as('coach'), `teams/${TEAM}`), { planExpiresAt: Timestamp.fromMillis(Date.now() + 1e10) }));
+    await assertFails(updateDoc(doc(as('coach'), `teams/${TEAM}`), { athleteCount: 0 }));
+    await assertSucceeds(updateDoc(doc(as('coach'), `teams/${TEAM}`), { name: 'Renamed' }));
+  });
+
+  test('on Free, chat and coach invites are paused but chats stay readable', async () => {
+    await lapse();
+    await assertFails(addDoc(collection(as('athlete'), `teams/${TEAM}/chats/men/messages`), { text: 'Yo', senderID: 'athlete', senderName: 'Athlete' }));
+    await assertFails(setDoc(doc(as('coach'), `teams/${TEAM}/chats/new`), { name: 'New', audience: ['team'], isAnnouncement: false }));
+    await assertSucceeds(getDocs(collection(as('athlete'), `teams/${TEAM}/chats/men/messages`)));
+    await assertFails(setDoc(doc(as('coach'), `teams/${TEAM}/coachInvites/NEW111`), { permissions: ['timing'], createdBy: 'coach' }));
+  });
+
+  test('a Free team takes up to 5 athletes; the Team plan takes more', async () => {
+    const join = () => setDoc(doc(as('newbie'), `teams/${TEAM}/members/newbie`), {
+      name: 'New', role: 'athlete', eventGroupID: '', genderGroupID: '', joinCode: CODE,
+    });
+    await lapse();
+    await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), `teams/${TEAM}`), { athleteCount: 5 }));
+    await assertFails(join());
+    await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), `teams/${TEAM}`), { athleteCount: 4 }));
+    await assertSucceeds(join());
+    await env.withSecurityRulesDisabled(async (c) => {
+      await deleteDoc(doc(c.firestore(), `teams/${TEAM}/members/newbie`));
+      await updateDoc(doc(c.firestore(), `teams/${TEAM}`), { athleteCount: 40, planExpiresAt: Timestamp.fromMillis(Date.now() + 86400000) });
+    });
+    await assertSucceeds(join());
   });
 });

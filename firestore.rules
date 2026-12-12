@@ -142,9 +142,12 @@ service cloud.firestore {
       // Pending athletes can see the team's name while they wait.
       allow read: if isMember(team) || (signedIn() && exists(memberPath(team, request.auth.uid)));
       allow create: if signedIn() && request.resource.data.createdBy == request.auth.uid
-        && request.resource.data.get('headCoachID', request.auth.uid) == request.auth.uid;
-      // Team settings, the join code, and who's head coach.
-      allow update: if isHeadCoach(team);
+        && request.resource.data.get('headCoachID', request.auth.uid) == request.auth.uid
+        && !request.resource.data.keys().hasAny(serverTeamFields());
+      // Team settings, the join code, and who's head coach. The plan and athlete count are the
+      // server's (functions/index.js).
+      allow update: if isHeadCoach(team)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(serverTeamFields());
       allow delete: if isHeadCoach(team);
 
       match /members/{uid} {
@@ -172,7 +175,8 @@ service cloud.firestore {
             && joinCodeIsOpen(get(teamPath(team)).data)
             && request.resource.data.get('status', 'active')
                 == (get(teamPath(team)).data.get('autoAcceptAthletes', true) ? 'active' : 'pending')
-            && !('permissions' in request.resource.data))
+            && !('permissions' in request.resource.data)
+            && athleteSpotOpen(team))
         );
 
         allow update: if isHeadCoach(team)
@@ -192,7 +196,9 @@ service cloud.firestore {
       // marks it with their ID in the same batch that adds them.
       match /coachInvites/{code} {
         allow get: if signedIn();
-        allow list, create, delete: if isHeadCoach(team);
+        allow list, delete: if isHeadCoach(team);
+        // Assistant coaches are part of the Team plan.
+        allow create: if isHeadCoach(team) && teamIsPremium(team);
         allow update: if signedIn() && validInvite(team, code)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy', 'usedAt'])
           && request.resource.data.usedBy == request.auth.uid
@@ -241,7 +247,7 @@ service cloud.firestore {
         allow read: if canSeeChat(team, resource.data);
         // Chat coaches make group chats. Anyone starts a direct message between one coach and
         // one athlete, as one of the two (see isNewDirectChat).
-        allow create: if can(team, 'chats') || isNewDirectChat(team, chat);
+        allow create: if teamIsPremium(team) && (can(team, 'chats') || isNewDirectChat(team, chat));
         allow delete: if can(team, 'chats');
         // Chat coaches edit anything. Anyone who can post updates the last-message preview, under
         // their own name. When the newest message is deleted, its sender or a coach clears it.
@@ -262,7 +268,9 @@ service cloud.firestore {
         // own; any coach deletes athletes' messages; the head coach and chat coaches delete any.
         match /messages/{message} {
           allow read: if canSeeChat(team, chatData(team, chat));
-          allow create: if canPostIn(team, chatData(team, chat))
+          // Chat is part of the Team plan; chats stay readable if the plan lapses.
+          allow create: if teamIsPremium(team)
+            && canPostIn(team, chatData(team, chat))
             && request.resource.data.senderID == request.auth.uid
             && request.resource.data.senderName == myMember(team).get('name', '')
             && request.resource.data.text is string
@@ -365,6 +373,21 @@ service cloud.firestore {
       return exists(path) && get(path).data.get('status', 'active') == 'active'
         ? get(path).data.role
         : '';
+    }
+
+    // Team fields only the server writes: the paid plan and how many athletes there are.
+    function serverTeamFields() {
+      return ['plan', 'planExpiresAt', 'athleteCount'];
+    }
+
+    // Whether the team's Team plan is paid up (set by verifyTeamSubscription).
+    function teamIsPremium(team) {
+      return get(teamPath(team)).data.get('planExpiresAt', timestamp.value(0)) > request.time;
+    }
+
+    // Free teams have up to 5 athletes, counting ones waiting for approval.
+    function athleteSpotOpen(team) {
+      return teamIsPremium(team) || get(teamPath(team)).data.get('athleteCount', 0) < 5;
     }
 
     // A string that can be one document ID: not empty, no slashes.

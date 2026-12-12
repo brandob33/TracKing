@@ -40,7 +40,14 @@ struct CoachStaffView: View {
                     }
                 }
 
-                if access.isHeadCoach {
+                if access.isHeadCoach && !auth.isOnTeamPlan {
+                    Section {
+                        TeamPlanPrompt(message: "Assistant coaches are part of the Team plan.")
+                            .frame(maxWidth: .infinity)
+                    } header: {
+                        Text("Invites")
+                    }
+                } else if access.isHeadCoach {
                     Section {
                         Button("Invite a Coach", systemImage: "person.badge.plus") { isInviting = true }
                         ForEach(staff.invites.filter(\.isOpen)) { invite in
