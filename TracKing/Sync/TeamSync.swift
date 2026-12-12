@@ -271,7 +271,10 @@ final class TeamSync {
             listen(to: teamRef.collection("checkIns"), as: "checkIns") { $0.applyCheckIns($1) }
         } else if !isCoach {
             listen(to: teamRef.collection("results").whereField("athleteID", isEqualTo: uid), as: "results") { $0.applyResults($1) }
-            listen(to: teamRef.collection("checkIns").whereField("athleteID", isEqualTo: uid), as: "checkIns") { $0.applyCheckIns($1) }
+            // Parents get the scores without the athlete's note to the coach: the server copies
+            // them to `checkInScores`.
+            let checkIns = access.isParent ? "checkInScores" : "checkIns"
+            listen(to: teamRef.collection(checkIns).whereField("athleteID", isEqualTo: uid), as: "checkIns") { $0.applyCheckIns($1) }
         }
     }
 
@@ -883,7 +886,7 @@ final class TeamSync {
 
     /// Athletes send only their own check-ins; coaches read them.
     private func push(_ checkIn: WorkoutCheckIn) {
-        guard let teamRef, let uid, checkIn.athleteID == uid else { return }
+        guard let teamRef, let uid, !access.isParent, checkIn.athleteID == uid else { return }
         let document = CheckInDocument(
             workoutID: checkIn.workoutID,
             day: checkIn.day,

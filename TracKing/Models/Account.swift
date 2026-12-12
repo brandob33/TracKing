@@ -20,12 +20,20 @@ struct UserAccount: Codable, Equatable {
     var createdAt: Date = .now
     /// People this person blocked in chat, by account ID. Their messages are hidden from them.
     var blockedIDs: [String]?
-    /// Asked at sign-up: no one under 13, coaches and parents 18 or older, and youth
-    /// protections for athletes under 18. Accounts made before it was asked set it once.
+    /// Birthday, asked at sign-up: no one under 13, coaches and parents 18 or older, and youth
+    /// protections for athletes under 18. Accounts made before it was asked set it once, and it
+    /// can't be changed afterward.
     var birthYear: Int?
+    var birthMonth: Int?
+    var birthDay: Int?
 
-    /// Whether youth protections apply to this person (see `BirthYear.isMinor`).
-    var isMinor: Bool { birthYear.map(BirthYear.isMinor) ?? false }
+    var birthDate: BirthDate? {
+        guard let birthYear, let birthMonth, let birthDay else { return nil }
+        return BirthDate(year: birthYear, month: birthMonth, day: birthDay)
+    }
+
+    /// Whether youth protections apply to this person. Unknown counts as yes.
+    var isMinor: Bool { birthDate?.isMinor ?? true }
 }
 
 /// `teams/{teamID}`: a team, and the code athletes type to join it.
@@ -95,11 +103,14 @@ struct TeamMember: Codable, Hashable {
     var permissions: [String]?
     /// The coach invite an assistant joined with, or the parent invite a parent joined with.
     var inviteCode: String?
-    /// The athlete may be under 18, so youth protections apply to them on any team.
-    var isMinor: Bool?
-    /// For a parent: the athlete they follow. Parents see that athlete's plan and times, and
-    /// can't change anything.
+    /// For an athlete: the day they turn 18, "YYYY-MM-DD". Until then youth protections apply
+    /// to them on any team. The security rules check it against their birthday.
+    var adultOn: String?
+    /// For a parent: the athlete they're looking at now. Parents see that athlete's plan and
+    /// times, and can't change anything.
     var athleteID: String?
+    /// For a parent: every athlete they follow (siblings on the same team), up to 4.
+    var athleteIDs: [String]?
 
     var isPending: Bool { status == TeamMember.pending }
 
@@ -180,6 +191,8 @@ enum AccountError: LocalizedError {
     case inviteUsed
     case inviteExpired
     case noParentInviteForCode
+    case siblingOnOtherTeam
+    case alreadyFollowing
     case tooYoung
     case adultsOnly
     case notSignedIn
@@ -195,7 +208,9 @@ enum AccountError: LocalizedError {
         case .inviteUsed: "That invite has already been used. Ask your head coach for a new one."
         case .inviteExpired: "That invite has expired. Ask your head coach for a new one."
         case .noParentInviteForCode: "No parent invite uses that code. Ask your athlete or their coach for a new one."
-        case .tooYoung: "TracKing is for ages \(BirthYear.minimumAge) and up."
+        case .siblingOnOtherTeam: "That invite is for an athlete on another team. For now, one parent account follows athletes on one team."
+        case .alreadyFollowing: "You already follow this athlete."
+        case .tooYoung: "TracKing is for ages \(BirthDate.minimumAge) and up."
         case .adultsOnly: "Coach and parent accounts are for adults 18 and older. Athletes can pick I'm an athlete."
         case .notSignedIn: "You're signed out. Sign in and try again."
         case .appleSignInFailed: "Sign in with Apple didn't finish. Try again."
@@ -416,12 +431,23 @@ final class AuthModel {
         account?.role == .parent ? member?.athleteID : nil
     }
 
-    /// For a parent: the name of the athlete they follow.
-    private(set) var linkedAthleteName: String?
+    /// For a parent: the name of the athlete they're looking at.
+    var linkedAthleteName: String? {
+        linkedAthleteID.flatMap { linkedAthleteNames[$0] }
+    }
 
-    /// The account was made before sign-up asked for a birth year.
-    var needsBirthYear: Bool {
-        account != nil && account?.birthYear == nil
+    /// For a parent: every athlete they follow, in the order they were added.
+    var linkedAthleteIDs: [String] {
+        guard account?.role == .parent, let member else { return [] }
+        return member.athleteIDs ?? member.athleteID.map { [$0] } ?? []
+    }
+
+    /// For a parent: the names of the athletes they follow, by ID.
+    private(set) var linkedAthleteNames: [String: String] = [:]
+
+    /// The account was made before sign-up asked for a full birthday.
+    var needsBirthDate: Bool {
+        account != nil && account?.birthDate == nil
     }
 
     /// Loads the team and this person's member document, then keeps them current.
@@ -463,14 +489,26 @@ final class AuthModel {
 
     /// A parent's screens are titled with their athlete's name.
     private func loadLinkedAthleteName() {
-        guard let teamID = account?.teamID, let athleteID = linkedAthleteID else {
-            linkedAthleteName = nil
+        let ids = linkedAthleteIDs
+        guard let teamID = account?.teamID, !ids.isEmpty else {
+            linkedAthleteNames = [:]
             return
         }
         Task {
-            let snapshot = try? await db.collection("teams").document(teamID).collection("members").document(athleteID).getDocument()
-            linkedAthleteName = snapshot?.data()?["name"] as? String
+            var names: [String: String] = [:]
+            for athleteID in ids {
+                let snapshot = try? await db.collection("teams").document(teamID).collection("members").document(athleteID).getDocument()
+                names[athleteID] = snapshot?.data()?["name"] as? String ?? "Athlete"
+            }
+            linkedAthleteNames = names
         }
+    }
+
+    /// For a parent following siblings: which one the app shows.
+    func switchLinkedAthlete(to athleteID: String) async throws {
+        guard let uid, let teamID = account?.teamID, linkedAthleteIDs.contains(athleteID) else { return }
+        try await db.collection("teams").document(teamID).collection("members").document(uid).updateData(["athleteID": athleteID])
+        member?.athleteID = athleteID
     }
 
     private func stopListeningToTeam() {
@@ -578,12 +616,12 @@ final class AuthModel {
 
     // MARK: Account and team
 
-    /// Saves the account type, name, and birth year. Team setup comes next, or later from Team
+    /// Saves the account type, name, and birthday. Team setup comes next, or later from Team
     /// or Profile. No one under 13 can make an account, and coaches and parents must be adults.
-    func createAccount(name: String, role: AppRole, birthYear: Int) async throws {
+    func createAccount(name: String, role: AppRole, birthDate: BirthDate) async throws {
         guard let uid else { throw AccountError.notSignedIn }
-        try Self.check(birthYear: birthYear, role: role)
-        let account = UserAccount(name: name, role: role, birthYear: birthYear)
+        try Self.check(birthDate: birthDate, role: role)
+        let account = UserAccount(name: name, role: role, birthYear: birthDate.year, birthMonth: birthDate.month, birthDay: birthDate.day)
         let batch = db.batch()
         try batch.setData(from: account, forDocument: db.collection("users").document(uid))
         try await batch.commit()
@@ -591,23 +629,29 @@ final class AuthModel {
     }
 
     /// The sign-up age rules: 13 and up, and 18 and up for coaches and parents.
-    static func check(birthYear: Int, role: AppRole) throws {
-        if BirthYear.isTooYoung(birthYear) { throw AccountError.tooYoung }
-        if role != .athlete, !BirthYear.isAdult(birthYear) { throw AccountError.adultsOnly }
+    static func check(birthDate: BirthDate, role: AppRole) throws {
+        if birthDate.isTooYoung { throw AccountError.tooYoung }
+        if role != .athlete, !birthDate.isAdult { throw AccountError.adultsOnly }
     }
 
-    /// For accounts made before sign-up asked: saves the birth year once, and tells the team
-    /// whether youth protections apply.
-    func setBirthYear(_ year: Int) async throws {
+    /// For accounts made before sign-up asked: saves the birthday once, and tells the team when
+    /// youth protections end.
+    func setBirthDate(_ birthDate: BirthDate) async throws {
         guard let uid, let account else { throw AccountError.notSignedIn }
-        if BirthYear.isTooYoung(year) { throw AccountError.tooYoung }
+        try Self.check(birthDate: birthDate, role: account.role)
         let batch = db.batch()
-        batch.setData(["birthYear": year], forDocument: db.collection("users").document(uid), merge: true)
+        batch.setData([
+            "birthYear": birthDate.year,
+            "birthMonth": birthDate.month,
+            "birthDay": birthDate.day,
+        ], forDocument: db.collection("users").document(uid), merge: true)
         if let teamID = account.teamID, account.role == .athlete {
-            batch.setData(["isMinor": BirthYear.isMinor(year)], forDocument: db.collection("teams").document(teamID).collection("members").document(uid), merge: true)
+            batch.setData(["adultOn": birthDate.adultOn], forDocument: db.collection("teams").document(teamID).collection("members").document(uid), merge: true)
         }
         try await batch.commit()
-        self.account?.birthYear = year
+        self.account?.birthYear = birthDate.year
+        self.account?.birthMonth = birthDate.month
+        self.account?.birthDay = birthDate.day
     }
 
     /// Changes whether the team is high school, college, or personal training. Head coach only.
@@ -650,7 +694,7 @@ final class AuthModel {
 
         // If the team approves new athletes, they wait as pending until a coach does.
         var member = TeamMember(name: account.name, role: .athlete, joinCode: code)
-        member.isMinor = account.birthYear.map(BirthYear.isMinor) ?? true
+        member.adultOn = account.birthDate?.adultOn
         if lookup.autoAcceptAthletes == false {
             member.status = TeamMember.pending
         }
@@ -709,8 +753,25 @@ final class AuthModel {
         if invite["usedBy"] is String { throw AccountError.inviteUsed }
         if let expiresAt = (invite["expiresAt"] as? Timestamp)?.dateValue(), expiresAt <= .now { throw AccountError.inviteExpired }
 
+        // Already a parent on this team: add a sibling.
+        if let currentTeam = account.teamID, self.member != nil {
+            guard currentTeam == teamID else { throw AccountError.siblingOnOtherTeam }
+            let following = linkedAthleteIDs
+            guard !following.contains(athleteID) else { throw AccountError.alreadyFollowing }
+            let batch = db.batch()
+            batch.updateData([
+                "athleteIDs": following + [athleteID],
+                "athleteID": athleteID,
+                "inviteCode": code,
+            ], forDocument: teamRef.collection("members").document(uid))
+            batch.updateData(["usedBy": uid, "usedAt": FieldValue.serverTimestamp()], forDocument: inviteRef)
+            try await batch.commit()
+            return
+        }
+
         var member = TeamMember(name: account.name, role: .parent, inviteCode: code)
         member.athleteID = athleteID
+        member.athleteIDs = [athleteID]
         let batch = db.batch()
         try batch.setData(from: member, forDocument: teamRef.collection("members").document(uid))
         batch.updateData(["usedBy": uid, "usedAt": FieldValue.serverTimestamp()], forDocument: inviteRef)
@@ -850,11 +911,16 @@ final class AuthModel {
     private func deleteTeam(_ teamID: String) async throws {
         let teamRef = db.collection("teams").document(teamID)
         // Members last, since the rules check the coach's member document for every other delete.
-        for collection in ["results", "checkIns", "workouts", "weeks", "eventGroups", "series", "templates", "importGuide", "reports", "notices", "contactPrefs"] {
+        // Reports and chats kept on record stay: the server keeps them for a set time after the
+        // team is gone, in case of an incident, and no one on the team can see them anymore.
+        for collection in ["results", "checkIns", "workouts", "weeks", "eventGroups", "series", "templates", "importGuide", "notices", "contactPrefs"] {
             try await deleteAll(try await teamRef.collection(collection).getDocuments().documents.map(\.reference))
         }
+        let level = team?.teamLevel ?? .highSchool
         for chat in try await teamRef.collection("chats").getDocuments().documents {
-            try await ChatStore.deleteChat(chat.reference)
+            if level.protectsEveryAthlete { break }
+            // On other teams, chats with athletes under 18 are kept too; the rules refuse those.
+            try? await ChatStore.deleteChat(chat.reference)
         }
         for invite in try await teamRef.collection("coachInvites").getDocuments().documents {
             try await db.collection("coachInviteCodes").document(invite.documentID).delete()

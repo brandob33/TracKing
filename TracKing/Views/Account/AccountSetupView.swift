@@ -7,17 +7,15 @@ struct AccountSetupView: View {
 
     @State private var name = ""
     @State private var role: AppRole?
-    @State private var birthYear: Int?
+    @State private var birthday: Date?
     @State private var isShowingProtections = false
     @State private var isWorking = false
     @State private var message: String?
 
-    /// Shown before Continue, so no one picks a role they can't have.
-    private var ageProblem: String? {
-        guard let birthYear else { return nil }
-        if BirthYear.isTooYoung(birthYear) { return AccountError.tooYoung.errorDescription }
-        if let role, role != .athlete, !BirthYear.isAdult(birthYear) { return AccountError.adultsOnly.errorDescription }
-        return nil
+    /// Birthdays that would make someone too young for this role are grayed out: 13 for
+    /// athletes, 18 for coaches and parents.
+    private var latestBirthday: Date {
+        BirthDate.latest(forAge: role == .athlete ? BirthDate.minimumAge : BirthDate.adultAge)
     }
 
     private var trimmedName: String {
@@ -59,8 +57,6 @@ struct AccountSetupView: View {
                     .padding(14)
                     .background(.background, in: .rect(cornerRadius: 12))
 
-                BirthYearField(year: $birthYear)
-
                 VStack(spacing: 12) {
                     RoleChoice(
                         title: "I'm a coach",
@@ -82,15 +78,12 @@ struct AccountSetupView: View {
                     ) { role = .parent }
                 }
 
-                if let birthYear, BirthYear.isMinor(birthYear), !BirthYear.isTooYoung(birthYear), role != .coach, role != .parent {
-                    YouthNotice { isShowingProtections = true }
+                if role != nil {
+                    BirthDateField(date: $birthday, latest: latestBirthday)
                 }
 
-                if let ageProblem {
-                    Text(ageProblem)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
-                        .multilineTextAlignment(.center)
+                if role == .athlete, let birthday, BirthDate(birthday).isMinor {
+                    YouthNotice { isShowingProtections = true }
                 }
 
                 Button {
@@ -104,7 +97,7 @@ struct AccountSetupView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Theme.blue)
-                .disabled(trimmedName.isEmpty || role == nil || birthYear == nil || ageProblem != nil || isWorking)
+                .disabled(trimmedName.isEmpty || role == nil || birthday == nil || isWorking)
 
                 if let message {
                     Text(message)
@@ -121,15 +114,19 @@ struct AccountSetupView: View {
         .sheet(isPresented: $isShowingProtections) {
             YouthProtectionsView()
         }
+        .onChange(of: role) {
+            // Switching to coach or parent grays out more days; clear one that's now too late.
+            if let birthday, birthday > latestBirthday { self.birthday = nil }
+        }
     }
 
     private func save() {
-        guard let role, let birthYear else { return }
+        guard let role, let birthday else { return }
         isWorking = true
         message = nil
         Task {
             do {
-                try await auth.createAccount(name: trimmedName, role: role, birthYear: birthYear)
+                try await auth.createAccount(name: trimmedName, role: role, birthDate: BirthDate(birthday))
             } catch {
                 message = error.localizedDescription
             }
@@ -320,27 +317,37 @@ struct TeamLevelPicker: View {
     }
 }
 
-/// The birth year, asked of everyone at sign-up.
-struct BirthYearField: View {
-    @Binding var year: Int?
+/// The birthday, asked of everyone at sign-up. Days that would make someone too young are
+/// grayed out in the picker, so there's nothing to refuse afterward.
+struct BirthDateField: View {
+    @Binding var date: Date?
+    let latest: Date
 
     var body: some View {
-        HStack {
-            Text("Birth Year")
-                .font(.title3)
-            Spacer()
-            Picker("Birth Year", selection: $year) {
-                Text("Choose").tag(Int?.none)
-                ForEach(BirthYear.choices, id: \.self) { year in
-                    Text(String(year)).tag(Int?.some(year))
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Birthday")
+                    .font(.title3)
+                Spacer()
+                if date == nil {
+                    Button("Choose") { date = latest }
                 }
             }
-            .pickerStyle(.menu)
+            if let date {
+                DatePicker(
+                    "Birthday",
+                    selection: Binding(get: { date }, set: { self.date = $0 }),
+                    in: BirthDate.earliest...latest,
+                    displayedComponents: .date
+                )
+                .datePickerStyle(.wheel)
+                .labelsHidden()
+                .frame(maxWidth: .infinity)
+            }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.vertical, 10)
         .background(.background, in: .rect(cornerRadius: 12))
-        .accessibilityElement(children: .contain)
     }
 }
 
@@ -402,13 +409,19 @@ struct YouthProtectionsView: View {
     }
 }
 
-/// Asks once for the birth year of an account made before sign-up asked for it.
-struct BirthYearPromptView: View {
+/// Asks once for the birthday of an account made before sign-up asked for it. Days that would
+/// make someone too young for their account type are grayed out, so an account under 13 can't
+/// go past this screen.
+struct BirthDatePromptView: View {
     @Environment(AuthModel.self) private var auth
-    @State private var year: Int?
+    @State private var birthday: Date?
     @State private var isShowingProtections = false
     @State private var isWorking = false
     @State private var message: String?
+
+    private var latestBirthday: Date {
+        BirthDate.latest(forAge: auth.account?.role == .athlete ? BirthDate.minimumAge : BirthDate.adultAge)
+    }
 
     var body: some View {
         ScrollView {
@@ -417,16 +430,16 @@ struct BirthYearPromptView: View {
                     LogoMark(size: 72)
                     Text("One More Thing")
                         .font(.system(size: 28, weight: .bold))
-                    Text("TracKing now asks for your birth year, so athletes under 18 get the right protections.")
+                    Text("TracKing now asks for your birthday, so athletes under 18 get the right protections. It can't be changed later.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
                 .padding(.top, 40)
 
-                BirthYearField(year: $year)
+                BirthDateField(date: $birthday, latest: latestBirthday)
 
-                if let year, BirthYear.isMinor(year), auth.account?.role == .athlete {
+                if auth.account?.role == .athlete, let birthday, BirthDate(birthday).isMinor {
                     YouthNotice { isShowingProtections = true }
                 }
 
@@ -441,7 +454,7 @@ struct BirthYearPromptView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Theme.blue)
-                .disabled(year == nil || isWorking)
+                .disabled(birthday == nil || isWorking)
 
                 if let message {
                     Text(message)
@@ -462,12 +475,12 @@ struct BirthYearPromptView: View {
     }
 
     private func save() {
-        guard let year else { return }
+        guard let birthday else { return }
         isWorking = true
         message = nil
         Task {
             do {
-                try await auth.setBirthYear(year)
+                try await auth.setBirthDate(BirthDate(birthday))
             } catch {
                 message = error.localizedDescription
             }

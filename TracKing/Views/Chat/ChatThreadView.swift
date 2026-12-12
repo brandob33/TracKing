@@ -23,6 +23,8 @@ struct ChatThreadView: View {
     @State private var transcript: ExportedChat?
     @State private var isExporting = false
     @State private var removing: ChatMessage?
+    /// A coach's choice to send now during quiet hours.
+    @State private var sendsUrgent = false
     /// Recent and upcoming sessions, to attach one to a message.
     @Query(sort: \Workout.date, order: .reverse) private var workouts: [Workout]
     private let chatID: String
@@ -123,6 +125,10 @@ struct ChatThreadView: View {
                         }
                     }
                 }
+                ForEach(model.scheduled) { waiting in
+                    ScheduledBubble(message: waiting) { model.cancel(waiting) }
+                        .padding(.top, 6)
+                }
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
@@ -218,6 +224,9 @@ struct ChatThreadView: View {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let canSend = (!trimmed.isEmpty || attachment != nil || workout != nil) && trimmed.count <= ChatThreadModel.maxLength
         return VStack(alignment: .leading, spacing: 8) {
+            if model.isQuietHours {
+                quietHoursBar(model: model)
+            }
             if let mediaError {
                 Text(mediaError)
                     .font(.footnote)
@@ -264,7 +273,7 @@ struct ChatThreadView: View {
                 } label: {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.system(size: 34))
-                        .foregroundStyle(canSend ? Theme.blue : Color.secondary)
+                        .foregroundStyle(canSend ? (model.isQuietHours && sendsUrgent ? Color.red : Theme.blue) : Color.secondary)
                 }
                 .disabled(!canSend || isPreparingMedia || model.isSendingMedia)
                 .accessibilityLabel("Send")
@@ -279,17 +288,40 @@ struct ChatThreadView: View {
         }
     }
 
+    /// Quiet hours: what happens to a message sent now, and a coach's urgent switch.
+    private func quietHoursBar(model: ChatThreadModel) -> some View {
+        let opening = QuietHours.nextOpening().formatted(date: .omitted, time: .shortened)
+        return HStack(alignment: .top, spacing: 8) {
+            Image(systemName: sendsUrgent ? "exclamationmark.triangle.fill" : "moon.zzz.fill")
+                .foregroundStyle(sendsUrgent ? Color.red : Theme.blue)
+            Text(sendsUrgent
+                 ? "Urgent: sends now, marked urgent for everyone. Use it for things that can't wait, like a change to the bus time."
+                 : "Quiet hours. Messages are sent from \(QuietHours.window), so what you send now goes out at \(opening).")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if model.canSendUrgent {
+                Toggle("Urgent", isOn: $sendsUrgent)
+                    .toggleStyle(.button)
+                    .font(.footnote.weight(.semibold))
+                    .tint(.red)
+            }
+        }
+    }
+
     private func send(model: ChatThreadModel) {
         let text = draft
         let sending = attachment
         let about = workout
+        let urgent = sendsUrgent
         draft = ""
         attachment = nil
         workout = nil
         mediaError = nil
+        sendsUrgent = false
         Task {
             do {
-                try await model.send(text, attachment: sending, workout: about)
+                try await model.send(text, attachment: sending, workout: about, urgent: urgent)
             } catch {
                 // Put it back so nothing typed or picked is lost.
                 draft = text
@@ -529,6 +561,11 @@ private struct MessageBubble: View {
                         .background(.fill.quaternary, in: .rect(cornerRadius: 18))
                 } else {
                 VStack(alignment: isMine ? .trailing : .leading, spacing: 4) {
+                    if message.isUrgent {
+                        Label("Urgent", systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.red)
+                    }
                     if let workout = message.workout {
                         Label(workout.label, systemImage: "figure.run")
                             .font(.footnote.weight(.semibold))
@@ -881,4 +918,30 @@ private struct ChatMembersView: View {
     }
     .environment(store)
     .environment(AuthModel())
+}
+
+/// One of your messages waiting for quiet hours to end. Only you see it, and you can take it back.
+private struct ScheduledBubble: View {
+    let message: ScheduledMessage
+    let onCancel: () -> Void
+
+    var body: some View {
+        HStack {
+            Spacer(minLength: 48)
+            VStack(alignment: .trailing, spacing: 4) {
+                Text(message.summary)
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(.fill.tertiary, in: .rect(cornerRadius: 18))
+                    .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.blue.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4])))
+                Label("Sends at \(message.sendAt.formatted(date: .omitted, time: .shortened))", systemImage: "clock")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .contextMenu {
+                Button("Don't Send", systemImage: "xmark.circle", role: .destructive, action: onCancel)
+            }
+        }
+    }
 }

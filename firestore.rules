@@ -18,7 +18,7 @@ rules_version = '2';
 //   times read them.
 // - Chats: members read the chats they're in, and post unless it's announcements.
 // - Parents join with a single-use invite for one athlete. They read that athlete's plan, times,
-//   check-ins, and announcement chats (and the athlete's coaches chat, if parents were added to
+//   check-in scores (not the note to the coach), and announcement chats (and the athlete's coaches chat, if parents were added to
 //   it), and write nothing but their own read receipts and their athlete's contact choice.
 // - Youth protections (high school teams, and athletes who may be under 18): no one-on-one
 //   coach-athlete chats, chats with athletes need two coaches on the team, a parent can turn off
@@ -60,9 +60,14 @@ service cloud.firestore {
       return isMember(team) && myMember(team).role == 'parent';
     }
 
-    // A parent of this athlete on the team.
+    // A parent of this athlete on the team. A parent can follow siblings: `athleteIDs` lists
+    // them, and `athleteID` is the one they're looking at now.
     function isParentOf(team, athleteID) {
-      return isParent(team) && myMember(team).get('athleteID', '') == athleteID;
+      return isParent(team) && athleteID in parentAthletes(myMember(team));
+    }
+
+    function parentAthletes(member) {
+      return member.get('athleteIDs', [member.get('athleteID', '')]);
     }
 
     // Youth protections: every athlete on a high school team (and teams made before the level
@@ -73,7 +78,45 @@ service cloud.firestore {
 
     function athleteProtected(team, athleteID) {
       return protectsEveryone(team)
-        || (exists(memberPath(team, athleteID)) && get(memberPath(team, athleteID)).data.get('isMinor', false) == true);
+        || isUnder18(athleteID);
+    }
+
+    // Birthdays are saved as whole-number year, month, and day on users/{uid}, and ages are
+    // worked out from them in UTC. Someone without a full birthday counts as under 18.
+    function ageAtLeast(u, years) {
+      let now = request.time;
+      return now.year() - u.birthYear > years
+        || (now.year() - u.birthYear == years
+            && (now.month() > u.birthMonth || (now.month() == u.birthMonth && now.day() >= u.birthDay)));
+    }
+
+    function hasBirthday(u) {
+      return u.keys().hasAll(['birthYear', 'birthMonth', 'birthDay']);
+    }
+
+    function isUnder18(uid) {
+      let path = /databases/$(database)/documents/users/$(uid);
+      return !exists(path) || !hasBirthday(get(path).data) || !ageAtLeast(get(path).data, 18);
+    }
+
+    // A birthday that's a real-looking date, 13 or older for athletes, 18 or older otherwise.
+    function validBirthday(u) {
+      return u.birthYear is int && u.birthMonth is int && u.birthDay is int
+        && u.birthYear >= 1900
+        && u.birthMonth >= 1 && u.birthMonth <= 12
+        && u.birthDay >= 1 && u.birthDay <= 31
+        && ageAtLeast(u, u.role == 'athlete' ? 13 : 18);
+    }
+
+    // The day an athlete turns 18, "YYYY-MM-DD", copied onto their member document so coaches'
+    // phones know who gets youth protections without seeing the birthday.
+    function adultOnFor(uid) {
+      let u = get(/databases/$(database)/documents/users/$(uid)).data;
+      return string(u.birthYear + 18) + '-' + pad2(u.birthMonth) + '-' + pad2(u.birthDay);
+    }
+
+    function pad2(n) {
+      return (n < 10 ? '0' : '') + string(n);
     }
 
     // Coaches on the team, counted by the server (countAthletes in functions/index.js).
@@ -177,7 +220,10 @@ service cloud.firestore {
         && request.resource.data.get('eventGroupID', '') == resource.data.get('eventGroupID', '')
         && request.resource.data.get('genderGroupID', '') == resource.data.get('genderGroupID', '')
         && request.resource.data.get('status', 'active') == resource.data.get('status', 'active')
-        && request.resource.data.get('permissions', []) == resource.data.get('permissions', []);
+        && request.resource.data.get('permissions', []) == resource.data.get('permissions', [])
+        && request.resource.data.get('athleteIDs', []) == resource.data.get('athleteIDs', [])
+        && (request.resource.data.get('adultOn', '') == resource.data.get('adultOn', '')
+            || request.resource.data.adultOn == adultOnFor(request.auth.uid));
     }
 
     // users/{uid}: name, account type, team.
@@ -185,13 +231,17 @@ service cloud.firestore {
       allow read: if signedIn() && request.auth.uid == uid;
       allow create: if signedIn() && request.auth.uid == uid
         && request.resource.data.role in ['coach', 'athlete', 'parent']
-        && (!('birthYear' in request.resource.data) || request.resource.data.birthYear is int);
+        && (!request.resource.data.keys().hasAny(['birthYear', 'birthMonth', 'birthDay']) || validBirthday(request.resource.data));
       // The account type is picked once and can't be changed afterward, and neither can the
-      // birth year once it's set.
+      // birthday once it's set. Accounts made before sign-up asked for it set it once.
       allow update: if signedIn() && request.auth.uid == uid
         && request.resource.data.role == resource.data.role
-        && (!('birthYear' in resource.data) || request.resource.data.get('birthYear', null) == resource.data.birthYear)
-        && (!('birthYear' in request.resource.data) || request.resource.data.birthYear is int);
+        && (hasBirthday(resource.data)
+            ? (request.resource.data.get('birthYear', 0) == resource.data.birthYear
+               && request.resource.data.get('birthMonth', 0) == resource.data.birthMonth
+               && request.resource.data.get('birthDay', 0) == resource.data.birthDay)
+            : (!request.resource.data.keys().hasAny(['birthYear', 'birthMonth', 'birthDay'])
+               || (hasBirthday(request.resource.data) && validBirthday(request.resource.data))));
       // Deleting the account in the app removes this document.
       allow delete: if signedIn() && request.auth.uid == uid;
 
@@ -274,6 +324,7 @@ service cloud.firestore {
             && request.resource.data.get('status', 'active')
                 == (get(teamPath(team)).data.get('autoAcceptAthletes', true) ? 'active' : 'pending')
             && !('permissions' in request.resource.data)
+            && (!('adultOn' in request.resource.data) || request.resource.data.adultOn == adultOnFor(uid))
             && athleteSpotOpen(team))
           // A parent with an unused, unexpired invite for one athlete, marked used in the same
           // batch, following exactly that athlete.
@@ -282,15 +333,30 @@ service cloud.firestore {
             && validParentInvite(team, request.resource.data.inviteCode)
             && getAfter(parentInvitePath(team, request.resource.data.inviteCode)).data.usedBy == uid
             && request.resource.data.athleteID == get(parentInvitePath(team, request.resource.data.inviteCode)).data.athleteID
-            && request.resource.data.keys().hasOnly(['name', 'role', 'athleteID', 'inviteCode', 'eventGroupID', 'genderGroupID']))
+            && request.resource.data.get('athleteIDs', [request.resource.data.athleteID]) == [request.resource.data.athleteID]
+            && request.resource.data.keys().hasOnly(['name', 'role', 'athleteID', 'athleteIDs', 'inviteCode', 'eventGroupID', 'genderGroupID']))
         );
 
-        allow update: if isHeadCoach(team)
+        allow update: if (isHeadCoach(team) && request.resource.data.get('adultOn', '') == resource.data.get('adultOn', ''))
           // Coaches with roster permission assign athletes' groups and approve them.
           || (can(team, 'roster') && resource.data.role == 'athlete'
-              && request.resource.data.role == 'athlete' && !('permissions' in request.resource.data))
+              && request.resource.data.role == 'athlete' && !('permissions' in request.resource.data)
+              && request.resource.data.get('adultOn', '') == resource.data.get('adultOn', ''))
           // Anyone can change their own name, but nothing a coach sets.
-          || (request.auth.uid == uid && keepsCoachFields());
+          || (request.auth.uid == uid && keepsCoachFields())
+          // A parent switches between the athletes they follow (siblings).
+          || (request.auth.uid == uid && resource.data.role == 'parent'
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['athleteID'])
+              && request.resource.data.athleteID in parentAthletes(resource.data))
+          // A parent adds a sibling with another invite, marked used in the same batch. Up to 4.
+          || (request.auth.uid == uid && resource.data.role == 'parent'
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['athleteIDs', 'athleteID', 'inviteCode'])
+              && validParentInvite(team, request.resource.data.inviteCode)
+              && getAfter(parentInvitePath(team, request.resource.data.inviteCode)).data.usedBy == uid
+              && request.resource.data.athleteID == get(parentInvitePath(team, request.resource.data.inviteCode)).data.athleteID
+              && !(request.resource.data.athleteID in parentAthletes(resource.data))
+              && request.resource.data.athleteIDs == parentAthletes(resource.data).concat([request.resource.data.athleteID])
+              && request.resource.data.athleteIDs.size() <= 4);
 
         // The head coach removes anyone; roster coaches remove athletes; anyone can leave.
         allow delete: if isHeadCoach(team)
@@ -363,8 +429,7 @@ service cloud.firestore {
       // "<workoutID>_<their uid>"; coaches who see times read them.
       match /checkIns/{checkIn} {
         allow read: if can(team, 'results') || can(team, 'timing')
-          || (isMember(team) && resource.data.athleteID == request.auth.uid)
-          || isParentOf(team, resource.data.athleteID);
+          || (isMember(team) && resource.data.athleteID == request.auth.uid);
         allow create, update: if isMember(team)
           && request.resource.data.athleteID == request.auth.uid
           && checkIn == request.resource.data.workoutID + '_' + request.auth.uid
@@ -376,6 +441,13 @@ service cloud.firestore {
           || (isMember(team) && resource.data.athleteID == request.auth.uid);
       }
 
+      // checkInScores/{id}: the same check-ins without the note to the coach, copied by the
+      // server (mirrorCheckInScores), for parents.
+      match /checkInScores/{checkIn} {
+        allow read: if isParentOf(team, resource.data.athleteID);
+        allow write: if false;
+      }
+
       // Chats. Coaches with chat permission make them and pick who's in: the whole team, some
       // groups, and/or hand-picked athletes. `audience` lists who's in: "team",
       // "group:<groupID>", or "athlete:<uid>".
@@ -384,9 +456,10 @@ service cloud.firestore {
         // Chat coaches make group chats. Anyone starts a direct message between one coach and
         // one athlete, as one of the two (see isNewDirectChat).
         allow create: if teamIsPremium(team) && (can(team, 'chats') || isNewDirectChat(team, chat) || isNewCoachesChat(team, chat));
-        // Chats with youth protections are archived instead (kept on record). Only the head
-        // coach deletes them, when deleting the whole team.
-        allow delete: if can(team, 'chats') && (isHeadCoach(team) || !keepsRecord(team, resource.data));
+        // Chats with youth protections are archived instead (kept on record). No one deletes
+        // them from the app, even with the team: the server keeps them for a set time (see
+        // retainDeletedTeam in functions/index.js).
+        allow delete: if can(team, 'chats') && !keepsRecord(team, resource.data);
         // Chat coaches edit anything. Anyone who can post updates the last-message preview, under
         // their own name. When the newest message is deleted, its sender or a coach clears it.
         // Each branch checks which fields change first, so the costly checks only run for the
@@ -425,6 +498,8 @@ service cloud.firestore {
             && (request.resource.data.text.size() > 0 || 'media' in request.resource.data || 'workout' in request.resource.data)
             && (!('media' in request.resource.data) || isOwnMedia(team, chat, request.resource.data.media))
             && (!('workout' in request.resource.data) || isWorkoutReference(request.resource.data.workout))
+            // Coaches can mark a message urgent, to send it during quiet hours.
+            && (!('urgent' in request.resource.data) || (request.resource.data.urgent == true && isCoach(team)))
             && !request.resource.data.keys().hasAny(['removedBy', 'removedByName', 'removedAt']);
           // Messages can't be edited. Removing one in a chat kept on record hides it: the text
           // stays, with who removed it and when.
@@ -432,10 +507,32 @@ service cloud.firestore {
             && !('removedBy' in resource.data)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['removedBy', 'removedByName', 'removedAt'])
             && request.resource.data.removedBy == request.auth.uid;
-          // Outside youth protections, removing deletes. With them, only the head coach deletes,
-          // when deleting the whole team.
+          // Outside youth protections, removing deletes. With them, messages are only removed
+          // (hidden), never deleted from the app.
           allow delete: if canRemoveMessage(team, resource.data.senderID)
-            && (isHeadCoach(team) || !keepsRecord(team, chatData(team, chat)));
+            && !keepsRecord(team, chatData(team, chat));
+        }
+
+        // scheduled/{id}: a message sent during quiet hours, waiting until 5 AM. Only its sender
+        // sees it and can take it back; the server (sendScheduledMessages) posts it, checking
+        // the chat's rules again then.
+        match /scheduled/{message} {
+          allow read, delete: if signedIn() && resource.data.senderID == request.auth.uid;
+          allow create: if teamIsPremium(team)
+            && canPostIn(team, chatData(team, chat))
+            && request.resource.data.keys().hasOnly(['text', 'senderID', 'senderName', 'media', 'workout', 'sendAt', 'createdAt'])
+            && request.resource.data.senderID == request.auth.uid
+            && request.resource.data.senderName == myMember(team).get('name', '')
+            && request.resource.data.text is string
+            && request.resource.data.text.size() <= 2000
+            && (request.resource.data.text.size() > 0 || 'media' in request.resource.data || 'workout' in request.resource.data)
+            && (!('media' in request.resource.data) || isOwnMedia(team, chat, request.resource.data.media))
+            && (!('workout' in request.resource.data) || isWorkoutReference(request.resource.data.workout))
+            && request.resource.data.sendAt is timestamp
+            && request.resource.data.sendAt > request.time
+            && request.resource.data.sendAt < request.time + duration.value(9, 'h')
+            && request.resource.data.createdAt == request.time;
+          allow update: if false;
         }
 
         // reads/{uid}: when each person last opened the chat, for read receipts.
@@ -458,7 +555,9 @@ service cloud.firestore {
           && reportMatchesMessage(team, request.resource.data)
           && request.resource.data.reporterID == request.auth.uid
           && request.resource.data.status == 'open';
-        allow read, update, delete: if can(team, 'chats');
+        // Reports are kept on record: dismissed, never deleted, even with the team.
+        allow read, update: if can(team, 'chats');
+        allow delete: if false;
       }
 
       // notices/{id}: the server's notes on what it already announced (e.g. a week's plan), so

@@ -8,11 +8,11 @@ How TracKing handles youth safety behind the scenes: what the app does, and what
 | --- | --- | --- |
 | No one-on-one chats with a coach. Athletes message a "coaches chat" that every coach can read. | Every athlete on a High school team, and any athlete under 18 (by birth year) on any team | App and Firestore rules |
 | At least two coaches on the team before any chat with these athletes opens. Announcements are allowed with one coach (one way, everyone sees them). | Same | App and rules (`coachCount`, kept by the `countAthletes` function) |
-| Messages only from 5 AM to 9 PM, on the phone's clock. | Same | App only. Rules have no time zone, so a modified app could post at night. See "Open items". |
-| Messages kept on record. Removing a message hides it but keeps the text, who removed it, and when. Deleting a chat archives it. | Same | App and rules. Only the head coach can hard-delete, which happens when the whole team is deleted. |
-| Parent accounts: view only, linked to one athlete. Parents see their athlete's workouts, times, check-ins, analytics, announcements, and the coaches chat if it includes parents. They never see group chats and never post. | Any team | App and rules |
+| Messages only go out from 5 AM to 9 PM, on the sender's phone clock. Messages sent at night wait (`chats/{chat}/scheduled`) and the server posts them at 5 AM after re-checking the chat's rules. Coaches can send a message marked Urgent at night; it's labeled for everyone and kept on record. | Same | App, plus `sendScheduledMessages`. Rules have no time zone, so a modified app could still post at night. |
+| Messages kept on record. Removing a message hides it but keeps the text, who removed it, and when. Deleting a chat archives it. No one can delete these from the app, not even the head coach; deleting the team leaves them for the retention period. Reports are never deleted from the app. | Same | Rules, plus `retainDeletedTeam` and `purgeRetainedTeams` |
+| Parent accounts: view only, following up to 4 athletes on one team (siblings). Parents see their athletes' workouts, times, check-in scores (not the note to the coach, via `mirrorCheckInScores`), analytics, announcements, and the coaches chat if it includes parents. They never see group chats and never post. | Any team | App and rules |
 | Parent "Turn Off Coach Messages": coaches can't post in that athlete's coaches chat. Announcements still reach the athlete. | Any team | App and rules (`contactPrefs`) |
-| Birth year at sign-up. Under 13 can't make an account. Coach and parent accounts must be 18+. Birth year can't be changed once set. | Everyone | App, and rules for the "can't change" part |
+| Full birthday at sign-up. Days that would make someone under 13 (athletes) or under 18 (coaches, parents) are grayed out. It can't be changed once set. Youth protections end on the athlete's 18th birthday. | Everyone | App and rules (rules work out the age from the birthday in UTC) |
 | Report, block, and coach removal of messages. | Everyone | App and rules |
 | Head coach can export any chat's transcript, including removed messages. | Head coach | App |
 
@@ -44,7 +44,8 @@ Platforms that host user images must remove reported non-consensual intimate ima
 
 ## Data retention
 
-- Messages in chats kept on record: kept while the team exists. Deleted when the head coach deletes the team, or 2 years after the team's last activity (to build: a scheduled cleanup function).
+- Messages in chats kept on record: kept while the team exists, and for 2 years after the team is deleted (`RETENTION_YEARS` in functions/index.js). `retainedTeams/{team}` shows when each will be purged.
+- To pull records after an incident: in Firebase console > Firestore, open `teams/{teamID}/chats` (the team document itself may be gone; the chats are still there), or `retainedTeams` to find a deleted team by name. Set `legalHold: true` on `retainedTeams/{teamID}` to stop the purge while a case is open.
 - Removed messages: kept with the chat, visible only in the head coach's export.
 - Reports: kept 1 year after they're closed.
 - Anything reported to NCMEC: 1 year, as above.
@@ -53,7 +54,7 @@ Platforms that host user images must remove reported non-consensual intimate ima
 
 ## Open items
 
-- Quiet hours are only enforced in the app. A server check would need each team's time zone (a `timeZone` field on the team, then a rule or function check).
+- Quiet hours rely on the app. A modified app could still post at night; a server check would need each team's time zone.
 - Apple's Declared Age Range API (iOS 26): ask the system for the user's age range alongside the birth year. Texas's app store age law requires app stores to share age and parental consent with apps; Utah and Louisiana have similar laws coming.
 - Parental consent for athletes under 18 is covered by the terms ("with a parent's or guardian's permission"), not checked in the app.
 - District mode (an athletic director who can view every chat): later.

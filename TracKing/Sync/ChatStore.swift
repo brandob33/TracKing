@@ -318,7 +318,7 @@ final class ChatStore {
     /// - Chats with protected athletes need at least two coaches on the team. Announcements
     ///   only go one way, so one coach can post them.
     /// - A parent can turn off coach messages to their athlete.
-    /// - Protected chats are open from 5 AM to 9 PM.
+    /// Quiet hours (9 PM to 5 AM) don't block: see `isQuietHours(in:)`.
     func postingBlock(in chat: Chat, at date: Date = .now) -> String? {
         guard canPost(in: chat), !isDemo else { return nil }
         guard isProtected(chat) else { return nil }
@@ -333,10 +333,13 @@ final class ChatStore {
         if isCoach, let athlete = chat.coachesAthleteID, noCoachMessages.contains(athlete) {
             return "A parent turned off coach messages to \(members[athlete]?.displayName ?? "this athlete"). Team announcements still reach them."
         }
-        if !QuietHours.isOpen(at: date) {
-            return "Messages can be sent from \(QuietHours.window)."
-        }
         return nil
+    }
+
+    /// Quiet hours in a chat with protected athletes: messages wait until 5 AM, unless a coach
+    /// sends one as urgent.
+    func isQuietHours(in chat: Chat, at date: Date = .now) -> Bool {
+        !isDemo && isProtected(chat) && !QuietHours.isOpen(at: date)
     }
 
     // MARK: Start and stop
@@ -493,7 +496,7 @@ final class ChatStore {
                 role: AppRole(rawValue: data["role"] as? String ?? "") ?? .athlete,
                 eventGroupID: data["eventGroupID"] as? String ?? "",
                 genderGroupID: data["genderGroupID"] as? String ?? "",
-                isMinor: data["isMinor"] as? Bool ?? false,
+                isMinor: BirthDate.isMinor(adultOn: data["adultOn"] as? String) ?? true,
                 linkedAthleteID: data["athleteID"] as? String ?? ""
             )
         }
