@@ -332,6 +332,22 @@ struct AthleteJoiningView: View {
                 }
 
                 Section {
+                    Picker("Team Level", selection: Binding(
+                        get: { team.teamLevel },
+                        set: { level in
+                            errorMessage = nil
+                            Task {
+                                do { try await auth.setTeamLevel(level) } catch { errorMessage = error.localizedDescription }
+                            }
+                        }
+                    )) {
+                        ForEach(TeamLevel.allCases) { Text($0.title).tag($0) }
+                    }
+                } footer: {
+                    Text(team.teamLevel.detail)
+                }
+
+                Section {
                     Toggle("Let Athletes Join Automatically", isOn: Binding(
                         get: { team.acceptsAthletesAutomatically },
                         set: { isOn in run { try await $0.setAutoAccept(isOn, team: team) } }
@@ -360,7 +376,7 @@ struct AthleteJoiningView: View {
                 }
             }
         }
-        .navigationTitle("Athlete Joining")
+        .navigationTitle("Team Level & Joining")
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Make a new team code?", isPresented: $isConfirmingNewCode, titleVisibility: .visible) {
             Button("Make New Code") {

@@ -312,6 +312,7 @@ private struct RepTimeRow: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.athleteProfile) private var profile
+    @Environment(\.isViewOnly) private var isViewOnly
     @State private var text = ""
 
     private var key: RepKey {
@@ -362,13 +363,15 @@ private struct RepTimeRow: View {
                 .keyboardType(.numbersAndPunctuation)
                 .multilineTextAlignment(.center)
                 .monospacedDigit()
+                // Parents see the athlete's times but can't change them.
+                .disabled(isViewOnly)
                 .focused(focus, equals: key)
                 .frame(width: 88)
                 .padding(.vertical, 6)
                 .background(.fill.tertiary, in: .rect(cornerRadius: 8))
             }
 
-            if restSeconds > 0 {
+            if restSeconds > 0, !isViewOnly {
                 RestTimerButton(key: key, seconds: restSeconds, restTimer: $restTimer)
             }
         }

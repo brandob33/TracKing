@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 import PhotosUI
 import AVKit
 
@@ -17,6 +18,13 @@ struct ChatThreadView: View {
     @State private var attachment: ChatAttachment?
     @State private var isPreparingMedia = false
     @State private var mediaError: String?
+    /// The session the next message is about.
+    @State private var workout: WorkoutReference?
+    @State private var transcript: ExportedChat?
+    @State private var isExporting = false
+    @State private var removing: ChatMessage?
+    /// Recent and upcoming sessions, to attach one to a message.
+    @Query(sort: \Workout.date, order: .reverse) private var workouts: [Workout]
     private let chatID: String
 
     init(chatID: String) {
@@ -47,6 +55,11 @@ struct ChatThreadView: View {
             model?.start()
             // This chat's own messages shouldn't pop up as banners while it's open.
             NotificationRouter.shared.visibleChatID = chatID
+            // "Ask Coaches About This" brings the workout along.
+            if let pending = NotificationRouter.shared.pendingWorkout {
+                workout = pending
+                NotificationRouter.shared.pendingWorkout = nil
+            }
         }
         .onDisappear {
             model?.stop()
@@ -65,6 +78,13 @@ struct ChatThreadView: View {
 
         return ScrollView {
             LazyVStack(spacing: 2) {
+                if chat.isCoachesChat {
+                    CoachesChatNote(
+                        coachNames: store.coaches.map(\.displayName),
+                        includesParents: chat.includeParents,
+                        isAthlete: chat.coachesAthleteID == store.uid
+                    )
+                }
                 if hiddenCount > 0 {
                     Label(hiddenCount == 1 ? "1 message from someone you blocked is hidden" : "\(hiddenCount) messages from people you blocked are hidden", systemImage: "eye.slash")
                         .font(.caption)
@@ -90,8 +110,9 @@ struct ChatThreadView: View {
                         isMine: model.isMine(message),
                         showsSender: !model.isMine(message) && previous?.senderID != message.senderID,
                         canDelete: model.canDelete(message),
+                        removeTitle: model.keepsRecord ? "Remove" : "Delete",
                         onInfo: { infoMessage = message },
-                        onDelete: { model.delete(message) },
+                        onDelete: { removing = message },
                         onReport: { reporting = message },
                         onBlock: { blocking = message }
                     )
@@ -109,10 +130,18 @@ struct ChatThreadView: View {
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if model.canPost {
+            if model.canPost, let block = model.postingBlock {
+                Label(block, systemImage: "lock.shield")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(.bar)
+            } else if model.canPost {
                 composer(model: model)
             } else {
-                Label("Only coaches post in this chat.", systemImage: "megaphone")
+                Label(closedText(chat), systemImage: chat.isArchived ? "archivebox" : "megaphone")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
@@ -124,8 +153,38 @@ struct ChatThreadView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button("Members", systemImage: "person.2") { isShowingMembers = true }
+                Menu("Chat Options", systemImage: "ellipsis.circle") {
+                    Button("Members", systemImage: "person.2") { isShowingMembers = true }
+                    Button(store.isPinned(chat) ? "Unpin" : "Pin to Top", systemImage: store.isPinned(chat) ? "pin.slash" : "pin") {
+                        store.togglePin(chat)
+                    }
+                    if chat.isCoachesChat, store.isCoach || chat.coachesAthleteID == store.uid {
+                        Button(chat.includeParents ? "Remove Parents" : "Add Parents", systemImage: "figure.and.child.holdinghands") {
+                            Task { try? await store.setIncludeParents(!chat.includeParents, in: chat) }
+                        }
+                    }
+                    if store.access.isHeadCoach {
+                        Button("Export Chat", systemImage: "square.and.arrow.up") { export(model: model) }
+                            .disabled(isExporting)
+                    }
+                }
             }
+        }
+        .sheet(item: $transcript) { exported in
+            ExportChatView(exported: exported)
+        }
+        .confirmationDialog(
+            model.keepsRecord ? "Remove this message?" : "Delete this message?",
+            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+            titleVisibility: .visible,
+            presenting: removing
+        ) { message in
+            Button(model.keepsRecord ? "Remove" : "Delete", role: .destructive) { model.delete(message) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text(model.keepsRecord
+                 ? "It's hidden for everyone, with a note that you removed it. It stays on record, so the head coach can still export it."
+                 : "It's deleted for everyone.")
         }
         .navigationDestination(item: $infoMessage) { message in
             MessageInfoView(message: message, model: model)
@@ -157,7 +216,7 @@ struct ChatThreadView: View {
 
     private func composer(model: ChatThreadModel) -> some View {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        let canSend = (!trimmed.isEmpty || attachment != nil) && trimmed.count <= ChatThreadModel.maxLength
+        let canSend = (!trimmed.isEmpty || attachment != nil || workout != nil) && trimmed.count <= ChatThreadModel.maxLength
         return VStack(alignment: .leading, spacing: 8) {
             if let mediaError {
                 Text(mediaError)
@@ -171,7 +230,20 @@ struct ChatThreadView: View {
             } else if let attachment {
                 AttachmentPreview(attachment: attachment) { self.attachment = nil }
             }
+            if let workout {
+                HStack {
+                    Label(workout.label, systemImage: "figure.run")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.blue)
+                        .lineLimit(1)
+                    Spacer()
+                    Button("Remove Workout", systemImage: "xmark.circle.fill") { self.workout = nil }
+                        .labelStyle(.iconOnly)
+                        .foregroundStyle(.secondary)
+                }
+            }
             HStack(alignment: .bottom, spacing: 8) {
+                workoutMenu
                 // Photos and videos are part of the Team plan, like chat itself.
                 if auth.isOnTeamPlan {
                     PhotosPicker(selection: $pickedItem, matching: .any(of: [.images, .videos]), photoLibrary: .shared()) {
@@ -210,17 +282,62 @@ struct ChatThreadView: View {
     private func send(model: ChatThreadModel) {
         let text = draft
         let sending = attachment
+        let about = workout
         draft = ""
         attachment = nil
+        workout = nil
         mediaError = nil
         Task {
             do {
-                try await model.send(text, attachment: sending)
+                try await model.send(text, attachment: sending, workout: about)
             } catch {
                 // Put it back so nothing typed or picked is lost.
                 draft = text
                 attachment = sending
+                workout = about
                 mediaError = "Couldn't send: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    /// Sessions from the last two weeks and the next week, to ask or talk about.
+    private var attachableWorkouts: [Workout] {
+        let start = Calendar.current.date(byAdding: .day, value: -14, to: .now) ?? .now
+        let end = Calendar.current.date(byAdding: .day, value: 7, to: .now) ?? .now
+        return workouts.filter { $0.date >= start && $0.date <= end }.prefix(20).map { $0 }
+    }
+
+    /// Attach a session, so the message is about that workout.
+    private var workoutMenu: some View {
+        Menu {
+            if attachableWorkouts.isEmpty {
+                Text("No sessions in the last two weeks")
+            }
+            ForEach(attachableWorkouts) { session in
+                Button(WorkoutReference(workout: session).label) {
+                    workout = WorkoutReference(workout: session)
+                }
+            }
+        } label: {
+            Image(systemName: "figure.run.square.stack")
+                .font(.system(size: 22))
+                .frame(width: 34, height: 38)
+        }
+        .accessibilityLabel("Attach a Workout")
+    }
+
+    private func closedText(_ chat: Chat) -> String {
+        if chat.isArchived { return "This chat is archived. Its messages are kept on record." }
+        if store.isParent { return "Parents can read along. Only coaches and athletes post." }
+        return "Only coaches post in this chat."
+    }
+
+    private func export(model: ChatThreadModel) {
+        isExporting = true
+        Task {
+            defer { isExporting = false }
+            if let text = try? await model.transcript() {
+                transcript = ExportedChat(text: text, title: store.title(of: model.chat ?? Chat()))
             }
         }
     }
@@ -387,6 +504,7 @@ private struct MessageBubble: View {
     let isMine: Bool
     let showsSender: Bool
     let canDelete: Bool
+    var removeTitle = "Delete"
     let onInfo: () -> Void
     let onDelete: () -> Void
     let onReport: () -> Void
@@ -402,7 +520,23 @@ private struct MessageBubble: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 12)
                 }
+                if message.isRemoved {
+                    Label("Message removed by \(message.removedByName?.isEmpty == false ? message.removedByName! : "a coach")", systemImage: "archivebox")
+                        .font(.footnote.italic())
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(.fill.quaternary, in: .rect(cornerRadius: 18))
+                } else {
                 VStack(alignment: isMine ? .trailing : .leading, spacing: 4) {
+                    if let workout = message.workout {
+                        Label(workout.label, systemImage: "figure.run")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Theme.blue)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Theme.blue.opacity(0.1), in: .capsule)
+                    }
                     if let media = message.media {
                         ChatMediaView(media: media)
                     }
@@ -422,7 +556,7 @@ private struct MessageBubble: View {
                     }
                     Button("Info", systemImage: "info.circle", action: onInfo)
                     if canDelete {
-                        Button("Delete", systemImage: "trash", role: .destructive, action: onDelete)
+                        Button(removeTitle, systemImage: "trash", role: .destructive, action: onDelete)
                     }
                     if !isMine {
                         Divider()
@@ -433,6 +567,7 @@ private struct MessageBubble: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("\(isMine ? "You" : message.senderName): \(message.summary)")
                 .accessibilityValue(message.sentAt.formatted(date: .omitted, time: .shortened))
+                }
             }
             if !isMine { Spacer(minLength: 48) }
         }
@@ -597,6 +732,65 @@ struct MessageInfoView: View {
     }
 }
 
+/// At the top of a coaches chat: who reads it, so an athlete knows they're never messaging
+/// one coach alone.
+private struct CoachesChatNote: View {
+    let coachNames: [String]
+    let includesParents: Bool
+    let isAthlete: Bool
+
+    var body: some View {
+        let names = coachNames.isEmpty ? "your coaches" : coachNames.formatted(.list(type: .and))
+        Label {
+            Text(isAthlete
+                 ? "Messages here go to all of your coaches: \(names)\(includesParents ? ", and your parents" : ""). You're never messaging one coach alone."
+                 : "Every coach is in this chat: \(names)\(includesParents ? ". The athlete's parents can read it" : "").")
+        } icon: {
+            Image(systemName: "person.2.fill")
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.blue.opacity(0.08), in: .rect(cornerRadius: 12))
+        .padding(.vertical, 8)
+    }
+}
+
+/// A chat's transcript, ready to share.
+struct ExportedChat: Identifiable {
+    let id = UUID()
+    let text: String
+    let title: String
+}
+
+private struct ExportChatView: View {
+    let exported: ExportedChat
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                Text(exported.text)
+                    .font(.footnote.monospaced())
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+            }
+            .navigationTitle("Export \(exported.title)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    ShareLink(item: exported.text, subject: Text("TracKing chat: \(exported.title)"))
+                }
+            }
+        }
+    }
+}
+
 private struct MemberRow<Trailing: View>: View {
     let member: ChatMember
     @ViewBuilder let trailing: Trailing
@@ -605,8 +799,8 @@ private struct MemberRow<Trailing: View>: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(member.displayName)
-                if member.role == .coach {
-                    Text("Coach")
+                if member.role != .athlete {
+                    Text(member.role == .coach ? "Coach" : "Parent")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -632,13 +826,17 @@ private struct ChatMembersView: View {
         NavigationStack {
             List {
                 Section {
-                    if !chat.isDirect {
+                    if !chat.isDirect && !chat.isCoachesChat {
                         LabeledContent("Type", value: chat.isAnnouncement ? "Announcements" : "Open")
                     }
                     LabeledContent("Who's In", value: chat.audienceSummary(eventGroupNames: eventGroupNames))
                 } footer: {
                     if chat.isDirect {
                         Text("The head coach can also read direct messages with athletes.")
+                    } else if chat.isCoachesChat {
+                        Text("Every coach on the team is in this chat, so no athlete messages a coach alone. The athlete or a coach can add the athlete's parents.")
+                    } else if store.isProtected(chat) {
+                        Text("Youth protections are on: this chat is open from \(QuietHours.window), and removed messages stay on record.")
                     }
                 }
                 Section("\(store.audience(of: chat).count) Members") {
@@ -653,7 +851,7 @@ private struct ChatMembersView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
-                if store.canManageChats && !chat.isDirect {
+                if store.canManageChats && !chat.isDirect && !chat.isCoachesChat {
                     ToolbarItem(placement: .primaryAction) {
                         Button("Edit") { isEditing = true }
                     }

@@ -25,14 +25,30 @@ setGlobalOptions({maxInstances: 10});
 initializeApp();
 
 /** Whether a team member is in a chat, the same way the app decides. A direct message is just
- * its coach and athlete. */
+ * its coach and athlete. A coaches chat is one athlete and every coach, plus that athlete's
+ * parents when the chat includes them. Parents only see announcements for their athlete's groups
+ * and their athlete's coaches chat. */
 function isInChat(member, uid, chat) {
+  if (chat.isArchived === true) return false;
   if (chat.kind === "direct") {
     return uid === chat.directCoachID || uid === chat.directAthleteID;
+  }
+  if (chat.kind === "coaches") {
+    if (member.role === "coach") return true;
+    if (member.role === "parent") {
+      return chat.includeParents === true && member.athleteID === chat.coachesAthleteID;
+    }
+    return uid === chat.coachesAthleteID;
   }
   if (member.role === "coach") return true;
   if (member.status === "pending") return false;
   const groupIDs = chat.groupIDs || [];
+  if (member.role === "parent") {
+    if (chat.isAnnouncement !== true) return false;
+    return chat.isWholeTeam === true ||
+      groupIDs.includes(member.eventGroupID) ||
+      groupIDs.includes(member.genderGroupID);
+  }
   return chat.isWholeTeam === true ||
     (chat.memberIDs || []).includes(uid) ||
     groupIDs.includes(member.eventGroupID) ||
@@ -100,7 +116,8 @@ exports.notifyOnChatMessage = onDocumentCreated(
       const sender = message.senderName || "Someone";
       const notification = {
         // A direct message is titled with who sent it, like a text.
-        title: chat.kind === "direct" ? sender : (chat.name || "Team chat"),
+        title: chat.kind === "direct" ? sender :
+          chat.kind === "coaches" ? (chat.name || "Coaches") : (chat.name || "Team chat"),
         body: chat.kind === "direct" ?
           (text.length > 180 ? text.slice(0, 177) + "..." : text) :
           `${sender}: ${text.length > 180 ? text.slice(0, 177) + "..." : text}`,
@@ -367,16 +384,25 @@ exports.appStoreNotifications = onRequest(async (req, res) => {
 });
 
 // countAthletes: keeps `athleteCount` on the team (athletes on it or waiting for approval), so
-// the security rules can hold Free teams to 5 athletes.
+// the security rules can hold Free teams to 5 athletes. It also keeps `coachCount`, which the
+// rules use to require at least two coaches in every chat that protects a minor.
 exports.countAthletes = onDocumentWritten("teams/{teamID}/members/{uid}", async (event) => {
   const before = event.data.before.exists ? event.data.before.data() : null;
   const after = event.data.after.exists ? event.data.after.data() : null;
-  if ((before && before.role) !== "athlete" && (after && after.role) !== "athlete") return;
+  const counted = ["athlete", "coach"];
+  if (!counted.includes(before && before.role) && !counted.includes(after && after.role)) return;
 
   const db = getFirestore();
   const teamRef = db.doc(`teams/${event.params.teamID}`);
   const team = await teamRef.get();
   if (!team.exists) return; // The team is being deleted.
-  const count = await teamRef.collection("members").where("role", "==", "athlete").count().get();
-  await teamRef.update({athleteCount: count.data().count});
+  const members = teamRef.collection("members");
+  const [athletes, coaches] = await Promise.all([
+    members.where("role", "==", "athlete").count().get(),
+    members.where("role", "==", "coach").count().get(),
+  ]);
+  await teamRef.update({
+    athleteCount: athletes.data().count,
+    coachCount: coaches.data().count,
+  });
 });

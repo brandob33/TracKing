@@ -10,10 +10,51 @@ struct ChatMessage: Identifiable, Hashable {
     var sentAt: Date
     /// A photo or video, if the message has one. The text can be empty then.
     var media: ChatMedia?
+    /// The session the message is about, from "Ask Coaches About This" or the composer.
+    var workout: WorkoutReference?
+    /// Who removed it, in a chat kept on record: the message stays, hidden behind a note.
+    var removedBy: String?
+    var removedByName: String?
+
+    var isRemoved: Bool { removedBy != nil }
 
     /// What the message says in previews, reports, and copies.
     var summary: String {
-        text.isEmpty ? (media?.summary ?? "") : text
+        if !text.isEmpty { return text }
+        if let media { return media.summary }
+        return workout.map { "About \($0.title)" } ?? ""
+    }
+}
+
+/// A session a message is about: enough to show it and open it, even if it's later deleted.
+struct WorkoutReference: Hashable {
+    var id: String
+    var title: String
+    var day: Date
+
+    init(id: String, title: String, day: Date) {
+        self.id = id
+        self.title = title
+        self.day = day
+    }
+
+    init(workout: Workout) {
+        self.init(id: workout.syncID, title: workout.title.isEmpty ? "Session \(workout.sessionNumber)" : workout.title, day: workout.date)
+    }
+
+    init?(data: [String: Any]?) {
+        guard let data, let id = data["id"] as? String, let title = data["title"] as? String,
+              let day = (data["day"] as? Timestamp)?.dateValue() else { return nil }
+        self.init(id: id, title: title, day: day)
+    }
+
+    var fields: [String: Any] {
+        ["id": id, "title": String(title.prefix(200)), "day": Timestamp(date: day)]
+    }
+
+    /// e.g. "Speed Endurance · Tue, Mar 3"
+    var label: String {
+        "\(title) · \(day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))"
     }
 }
 
@@ -56,6 +97,11 @@ final class ChatThreadModel {
         chat.map(store.canPost) ?? false
     }
 
+    /// Why sending is closed right now (two coaches, a parent's choice, or quiet hours).
+    var postingBlock: String? {
+        chat.flatMap { store.postingBlock(in: $0) }
+    }
+
     // MARK: Listening
 
     func start() {
@@ -95,7 +141,10 @@ final class ChatThreadModel {
                 senderID: data["senderID"] as? String ?? "",
                 senderName: data["senderName"] as? String ?? "",
                 sentAt: (data["sentAt"] as? Timestamp)?.dateValue() ?? .now,
-                media: ChatMedia(data: data["media"] as? [String: Any])
+                media: ChatMedia(data: data["media"] as? [String: Any]),
+                workout: WorkoutReference(data: data["workout"] as? [String: Any]),
+                removedBy: data["removedBy"] as? String,
+                removedByName: data["removedByName"] as? String
             )
         }
         markRead()
@@ -135,14 +184,15 @@ final class ChatThreadModel {
         Task { try? await send(text, attachment: nil) }
     }
 
-    /// Sends a message, with a photo or video if there is one. The file uploads first, so the
-    /// message only appears once its attachment is ready to show.
-    func send(_ text: String, attachment: ChatAttachment?) async throws {
+    /// Sends a message, with a photo or video and a workout if there are. The file uploads
+    /// first, so the message only appears once its attachment is ready to show.
+    func send(_ text: String, attachment: ChatAttachment?, workout: WorkoutReference? = nil) async throws {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.count <= Self.maxLength, canPost, !trimmed.isEmpty || attachment != nil else { return }
+        guard trimmed.count <= Self.maxLength, canPost, postingBlock == nil,
+              !trimmed.isEmpty || attachment != nil || workout != nil else { return }
         if store.isDemo {
             let media = try attachment.map(ChatMediaStorage.saveLocally)
-            messages = store.postDemoMessage(trimmed, media: media, in: chatID)
+            messages = store.postDemoMessage(trimmed, media: media, workout: workout, in: chatID)
             return
         }
         guard let uid = store.uid, let teamID = store.teamID, let ref = store.chatReference(id: chatID) else { return }
@@ -162,7 +212,8 @@ final class ChatThreadModel {
             "sentAt": FieldValue.serverTimestamp(),
         ]
         if let media { fields["media"] = media.fields }
-        let preview = trimmed.isEmpty ? (media?.summary ?? "") : trimmed
+        if let workout { fields["workout"] = workout.fields }
+        let preview = trimmed.isEmpty ? (media?.summary ?? workout.map { "About \($0.title)" } ?? "") : trimmed
         let batch = ref.firestore.batch()
         batch.setData(fields, forDocument: ref.collection("messages").document())
         batch.updateData([
@@ -175,7 +226,12 @@ final class ChatThreadModel {
     }
 
     func canDelete(_ message: ChatMessage) -> Bool {
-        store.canDeleteMessage(from: message.senderID)
+        !message.isRemoved && store.canDeleteMessage(from: message.senderID)
+    }
+
+    /// Whether removing a message here keeps it on record (hidden) instead of deleting it.
+    var keepsRecord: Bool {
+        chat.map(store.keepsRecord) ?? false
     }
 
     func delete(_ message: ChatMessage) {
@@ -184,8 +240,43 @@ final class ChatThreadModel {
             messages = store.deleteDemoMessage(message, in: chatID)
             return
         }
-        guard let ref = store.chatReference(id: chatID) else { return }
-        Task { try? await ChatStore.deleteMessage(message.id, in: ref) }
+        Task { try? await store.removeMessage(message.id, in: chatID) }
+    }
+
+    // MARK: Export
+
+    /// The whole chat as text, removed messages included, for the head coach to save or share
+    /// (e.g. when a school asks for its records).
+    func transcript() async throws -> String {
+        let title = chat.map(store.title) ?? "Chat"
+        var lines = ["TracKing chat: \(title)", "Exported \(Date.now.formatted(date: .abbreviated, time: .shortened))", ""]
+        var all = messages
+        if !store.isDemo, let ref = store.chatReference(id: chatID) {
+            let snapshot = try await ref.collection("messages").order(by: "sentAt").getDocuments()
+            all = snapshot.documents.map { document in
+                let data = document.data()
+                return ChatMessage(
+                    id: document.documentID,
+                    text: data["text"] as? String ?? "",
+                    senderID: data["senderID"] as? String ?? "",
+                    senderName: data["senderName"] as? String ?? "",
+                    sentAt: (data["sentAt"] as? Timestamp)?.dateValue() ?? .now,
+                    media: ChatMedia(data: data["media"] as? [String: Any]),
+                    workout: WorkoutReference(data: data["workout"] as? [String: Any]),
+                    removedBy: data["removedBy"] as? String,
+                    removedByName: data["removedByName"] as? String
+                )
+            }
+        }
+        for message in all {
+            let time = message.sentAt.formatted(date: .numeric, time: .shortened)
+            var line = "[\(time)] \(message.senderName.isEmpty ? "Unnamed" : message.senderName): \(message.text)"
+            if let media = message.media { line += " [\(media.summary)]" }
+            if let workout = message.workout { line += " [About: \(workout.label)]" }
+            if message.isRemoved { line += " (removed by \(message.removedByName ?? "a coach"))" }
+            lines.append(line)
+        }
+        return lines.joined(separator: "\n")
     }
 
     // MARK: Read receipts

@@ -11,9 +11,13 @@ struct AthleteWorkoutView: View {
     @Query private var athletes: [Athlete]
     @Environment(\.athleteProfile) private var profile
     @Environment(TrackBoardModel.self) private var board
+    @Environment(ChatStore.self) private var chats
+    @Environment(AuthModel.self) private var auth
+    @Environment(\.isViewOnly) private var isViewOnly
     @Query private var checkIns: [WorkoutCheckIn]
     @State private var mode = Mode.plan
     @State private var showsCheckIn = false
+    @State private var chatError: String?
 
     enum Mode: String, CaseIterable {
         case plan = "Plan"
@@ -31,12 +35,15 @@ struct AthleteWorkoutView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("View", selection: $mode) {
-                ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            // A parent sees the plan and times, but doesn't time or log anything.
+            if !isViewOnly {
+                Picker("View", selection: $mode) {
+                    ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal)
+                .padding(.bottom, 10)
             }
-            .pickerStyle(.segmented)
-            .padding(.horizontal)
-            .padding(.bottom, 10)
 
             switch mode {
             case .timing:
@@ -54,24 +61,39 @@ struct AthleteWorkoutView: View {
         .navigationTitle("Session \(workout.sessionNumber)")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    showsCheckIn = true
-                } label: {
-                    Label(hasCheckedIn ? "Edit Check-In" : "Check In", systemImage: hasCheckedIn ? "face.smiling.inverse" : "face.smiling")
+            if !isViewOnly {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        showsCheckIn = true
+                    } label: {
+                        Label(hasCheckedIn ? "Edit Check-In" : "Check In", systemImage: hasCheckedIn ? "face.smiling.inverse" : "face.smiling")
+                    }
+                }
+                if auth.isOnTeamPlan && chats.isActive {
+                    ToolbarItem(placement: .secondaryAction) {
+                        Button("Ask Coaches About This", systemImage: "bubble.left.and.text.bubble.right") {
+                            askCoaches()
+                        }
+                    }
                 }
             }
+        }
+        .alert("Couldn't Open Chat", isPresented: Binding(get: { chatError != nil }, set: { if !$0 { chatError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(chatError ?? "")
         }
         .sheet(isPresented: $showsCheckIn) {
             CheckInSheet(workout: workout, athleteID: profile.athleteID)
         }
         // Once the last rep has a time, ask how it went, unless they already said.
         .onChange(of: workout.isFinished(by: profile)) { wasFinished, isFinished in
-            if !wasFinished, isFinished, !hasCheckedIn, !profile.athleteID.isEmpty {
+            if !wasFinished, isFinished, !hasCheckedIn, !profile.athleteID.isEmpty, !isViewOnly {
                 showsCheckIn = true
             }
         }
         .onAppear {
+            guard !isViewOnly else { return }
             board.workoutTitle = workout.title
             // Coming back mid-rep or mid-rest: open on the clock instead of the plan.
             if let athlete {
@@ -79,6 +101,21 @@ struct AthleteWorkoutView: View {
                 if lane.isRunning || lane.rest != nil {
                     mode = .timing
                 }
+            }
+        }
+    }
+}
+
+extension AthleteWorkoutView {
+    /// Opens the athlete's chat with their coaches, with this workout attached to the next message.
+    private func askCoaches() {
+        Task {
+            do {
+                guard let chatID = try await chats.openMyCoachesChat() else { return }
+                NotificationRouter.shared.pendingWorkout = WorkoutReference(workout: workout)
+                NotificationRouter.shared.pendingChatID = chatID
+            } catch {
+                chatError = error.localizedDescription
             }
         }
     }

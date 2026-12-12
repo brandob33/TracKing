@@ -29,11 +29,11 @@ struct ChatReportsView: View {
                     }
                     LabeledContent("Reported by", value: "\(report.reporterName.isEmpty ? "Unnamed" : report.reporterName) · \(report.createdAt.formatted(date: .abbreviated, time: .shortened))")
                     if store.canDeleteMessage(from: report.senderID) {
-                        Button("Delete Message", systemImage: "trash", role: .destructive) {
-                            run { try await model.deleteMessage(report) }
+                        Button("Remove Message", systemImage: "trash", role: .destructive) {
+                            run { try await model.deleteMessage(report, store: store) }
                         }
                     } else {
-                        Label("A coach sent this. Only the head coach can delete it.", systemImage: "lock")
+                        Label("A coach sent this. Only the head coach can remove it.", systemImage: "lock")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }

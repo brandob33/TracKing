@@ -93,6 +93,8 @@ enum NotificationPermission {
 final class NotificationRouter {
     static let shared = NotificationRouter()
     var pendingChatID: String?
+    /// A workout to attach to the next message in `pendingChatID`, from "Ask Coaches About This".
+    var pendingWorkout: WorkoutReference?
     /// A tapped "new week" notification: switch to the athlete's Today tab.
     var opensToday = false
     @ObservationIgnored var visibleChatID: String?

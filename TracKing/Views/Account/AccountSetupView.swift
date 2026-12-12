@@ -7,8 +7,18 @@ struct AccountSetupView: View {
 
     @State private var name = ""
     @State private var role: AppRole?
+    @State private var birthYear: Int?
+    @State private var isShowingProtections = false
     @State private var isWorking = false
     @State private var message: String?
+
+    /// Shown before Continue, so no one picks a role they can't have.
+    private var ageProblem: String? {
+        guard let birthYear else { return nil }
+        if BirthYear.isTooYoung(birthYear) { return AccountError.tooYoung.errorDescription }
+        if let role, role != .athlete, !BirthYear.isAdult(birthYear) { return AccountError.adultsOnly.errorDescription }
+        return nil
+    }
 
     private var trimmedName: String {
         name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -49,6 +59,8 @@ struct AccountSetupView: View {
                     .padding(14)
                     .background(.background, in: .rect(cornerRadius: 12))
 
+                BirthYearField(year: $birthYear)
+
                 VStack(spacing: 12) {
                     RoleChoice(
                         title: "I'm a coach",
@@ -62,6 +74,23 @@ struct AccountSetupView: View {
                         systemImage: "figure.run",
                         isSelected: role == .athlete
                     ) { role = .athlete }
+                    RoleChoice(
+                        title: "I'm a parent",
+                        detail: "Follow your athlete's workouts, times, and team announcements.",
+                        systemImage: "figure.and.child.holdinghands",
+                        isSelected: role == .parent
+                    ) { role = .parent }
+                }
+
+                if let birthYear, BirthYear.isMinor(birthYear), !BirthYear.isTooYoung(birthYear), role != .coach, role != .parent {
+                    YouthNotice { isShowingProtections = true }
+                }
+
+                if let ageProblem {
+                    Text(ageProblem)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                        .multilineTextAlignment(.center)
                 }
 
                 Button {
@@ -75,7 +104,7 @@ struct AccountSetupView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Theme.blue)
-                .disabled(trimmedName.isEmpty || role == nil || isWorking)
+                .disabled(trimmedName.isEmpty || role == nil || birthYear == nil || ageProblem != nil || isWorking)
 
                 if let message {
                     Text(message)
@@ -89,15 +118,18 @@ struct AccountSetupView: View {
             .padding(.horizontal, 24)
             .padding(.bottom, 32)
         }
+        .sheet(isPresented: $isShowingProtections) {
+            YouthProtectionsView()
+        }
     }
 
     private func save() {
-        guard let role else { return }
+        guard let role, let birthYear else { return }
         isWorking = true
         message = nil
         Task {
             do {
-                try await auth.createAccount(name: trimmedName, role: role)
+                try await auth.createAccount(name: trimmedName, role: role, birthYear: birthYear)
             } catch {
                 message = error.localizedDescription
             }
@@ -114,6 +146,7 @@ struct TeamSetupView: View {
 
     @Environment(AuthModel.self) private var auth
     @State private var coachChoice = CoachChoice.create
+    @State private var level = TeamLevel.highSchool
     @State private var text = ""
     @State private var isWorking = false
     @State private var message: String?
@@ -124,20 +157,23 @@ struct TeamSetupView: View {
     }
 
     private var isCoach: Bool { auth.account?.role == .coach }
+    private var isParent: Bool { auth.account?.role == .parent }
     private var isCreating: Bool { isCoach && coachChoice == .create }
-    /// Athletes' team codes are 6 characters; coach invites are 8.
-    private var codeLength: Int { isCoach ? 8 : 6 }
+    /// Athletes' team codes are 6 characters; coach and parent invites are 8.
+    private var codeLength: Int { isCoach || isParent ? 8 : 6 }
 
     private var trimmed: String {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private var title: String {
+        if isParent { return "Follow Your Athlete" }
         if !isCoach { return "Join Your Team" }
         return isCreating ? "Create Your Team" : "Join Your Team"
     }
 
     private var subtitle: String {
+        if isParent { return "Enter the 8-character parent invite. Your athlete makes one in Profile > Invite a Parent, or their coach can." }
         if !isCoach { return "Ask your coach for the team's 6-character code." }
         return isCreating
             ? "You'll be the head coach, with a code to share with your athletes."
@@ -171,7 +207,11 @@ struct TeamSetupView: View {
                     }
                 }
 
-                TextField(isCreating ? "Team name, e.g. UCI Sprints & Hurdles" : (isCoach ? "Coach invite" : "Team code"), text: $text)
+                if isCreating {
+                    TeamLevelPicker(level: $level)
+                }
+
+                TextField(isCreating ? "Team name, e.g. UCI Sprints & Hurdles" : (isCoach ? "Coach invite" : isParent ? "Parent invite" : "Team code"), text: $text)
                     .font(isCreating ? .title3 : .system(.title2, design: .monospaced).weight(.semibold))
                     .multilineTextAlignment(isCreating ? .leading : .center)
                     .textInputAutocapitalization(isCreating ? .words : .characters)
@@ -187,7 +227,7 @@ struct TeamSetupView: View {
                     submit()
                 } label: {
                     Group {
-                        if isWorking { ProgressView() } else { Text(isCreating ? "Create Team" : "Join Team") }
+                        if isWorking { ProgressView() } else { Text(isCreating ? "Create Team" : isParent ? "Follow Athlete" : "Join Team") }
                     }
                     .font(.cardTitle)
                     .frame(maxWidth: .infinity, minHeight: 32)
@@ -218,7 +258,9 @@ struct TeamSetupView: View {
         Task {
             do {
                 if isCreating {
-                    try await auth.createTeam(named: trimmed)
+                    try await auth.createTeam(named: trimmed, level: level)
+                } else if isParent {
+                    try await auth.joinTeamAsParent(code: trimmed)
                 } else if isCoach {
                     try await auth.joinTeamAsCoach(code: trimmed)
                 } else {
@@ -258,7 +300,183 @@ struct PendingApprovalView: View {
     }
 }
 
-/// A big tappable card for picking coach or athlete.
+/// High school, college, or personal training, picked when a coach makes a team.
+struct TeamLevelPicker: View {
+    @Binding var level: TeamLevel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Team Level")
+                .font(.subheadline.weight(.semibold))
+            Picker("Team Level", selection: $level) {
+                ForEach(TeamLevel.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            Text(level.detail)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// The birth year, asked of everyone at sign-up.
+struct BirthYearField: View {
+    @Binding var year: Int?
+
+    var body: some View {
+        HStack {
+            Text("Birth Year")
+                .font(.title3)
+            Spacer()
+            Picker("Birth Year", selection: $year) {
+                Text("Choose").tag(Int?.none)
+                ForEach(BirthYear.choices, id: \.self) { year in
+                    Text(String(year)).tag(Int?.some(year))
+                }
+            }
+            .pickerStyle(.menu)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(.background, in: .rect(cornerRadius: 12))
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// "Some features work differently for athletes under 18", with an info button.
+struct YouthNotice: View {
+    let onInfo: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "shield.lefthalf.filled")
+                .foregroundStyle(Theme.blue)
+            Text("Some features work differently for athletes under 18, to keep everyone safe.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("What's different", systemImage: "info.circle", action: onInfo)
+                .labelStyle(.iconOnly)
+                .font(.title3)
+        }
+        .padding(12)
+        .background(Theme.blue.opacity(0.08), in: .rect(cornerRadius: 12))
+    }
+}
+
+/// What works differently for athletes under 18.
+struct YouthProtectionsView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(YouthProtections.items, id: \.title) { item in
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.title).font(.headline)
+                                Text(item.detail)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                        } icon: {
+                            Image(systemName: item.systemImage)
+                                .foregroundStyle(Theme.blue)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                } footer: {
+                    Text("High school teams use these for every athlete. They follow U.S. Center for SafeSport and high school federation guidance for coaches.")
+                }
+            }
+            .navigationTitle("For Athletes Under 18")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+/// Asks once for the birth year of an account made before sign-up asked for it.
+struct BirthYearPromptView: View {
+    @Environment(AuthModel.self) private var auth
+    @State private var year: Int?
+    @State private var isShowingProtections = false
+    @State private var isWorking = false
+    @State private var message: String?
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 20) {
+                VStack(spacing: 8) {
+                    LogoMark(size: 72)
+                    Text("One More Thing")
+                        .font(.system(size: 28, weight: .bold))
+                    Text("TracKing now asks for your birth year, so athletes under 18 get the right protections.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(.top, 40)
+
+                BirthYearField(year: $year)
+
+                if let year, BirthYear.isMinor(year), auth.account?.role == .athlete {
+                    YouthNotice { isShowingProtections = true }
+                }
+
+                Button {
+                    save()
+                } label: {
+                    Group {
+                        if isWorking { ProgressView() } else { Text("Continue") }
+                    }
+                    .font(.cardTitle)
+                    .frame(maxWidth: .infinity, minHeight: 32)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Theme.blue)
+                .disabled(year == nil || isWorking)
+
+                if let message {
+                    Text(message)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                        .multilineTextAlignment(.center)
+                }
+
+                Button("Sign Out", role: .destructive) { auth.signOut() }
+                    .font(.subheadline)
+            }
+            .padding(.horizontal, 24)
+        }
+        .background(Color.screenBackground)
+        .sheet(isPresented: $isShowingProtections) {
+            YouthProtectionsView()
+        }
+    }
+
+    private func save() {
+        guard let year else { return }
+        isWorking = true
+        message = nil
+        Task {
+            do {
+                try await auth.setBirthYear(year)
+            } catch {
+                message = error.localizedDescription
+            }
+            isWorking = false
+        }
+    }
+}
+
+/// A big tappable card for picking coach, athlete, or parent.
 private struct RoleChoice: View {
     let title: String
     let detail: String

@@ -83,7 +83,7 @@ struct CoachProfileView: View {
                             NavigationLink {
                                 AthleteJoiningView()
                             } label: {
-                                Label("Athlete Joining", systemImage: "person.badge.key")
+                                Label("Team Level & Joining", systemImage: "person.badge.key")
                             }
                         }
                     } else {
@@ -96,7 +96,7 @@ struct CoachProfileView: View {
                 } footer: {
                     if let team = auth.team {
                         Text(team.isJoinCodeExpired
-                            ? "This code has expired. Make a new one in Athlete Joining."
+                            ? "This code has expired. Make a new one in Team Level & Joining."
                             : "Athletes enter this code when they set up their account.")
                     }
                 }

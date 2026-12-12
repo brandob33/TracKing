@@ -139,6 +139,7 @@ struct PastWorkoutDetailView: View {
     @Query private var allResults: [RepResult]
     @Query private var checkIns: [WorkoutCheckIn]
     @Environment(\.athleteProfile) private var profile
+    @Environment(\.isViewOnly) private var isViewOnly
 
     var body: some View {
         let sets = workout.visibleSets(for: profile)
@@ -183,9 +184,11 @@ struct PastWorkoutDetailView: View {
         .navigationTitle("Session \(workout.sessionNumber)")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                NavigationLink(value: EditTimesRoute(workout: workout)) {
-                    Label("Edit Times", systemImage: "pencil")
+            if !isViewOnly {
+                ToolbarItem(placement: .primaryAction) {
+                    NavigationLink(value: EditTimesRoute(workout: workout)) {
+                        Label("Edit Times", systemImage: "pencil")
+                    }
                 }
             }
         }

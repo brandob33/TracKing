@@ -743,7 +743,8 @@ final class TeamSync {
     // MARK: Sending local changes
 
     private func contextDidSave(changed: [PersistentIdentifier], deleted: [PersistentIdentifier]) {
-        guard !isApplyingRemote, let context, teamRef != nil else { return }
+        // A parent's phone shows their athlete's data and never changes the team's.
+        guard !isApplyingRemote, !access.isParent, let context, teamRef != nil else { return }
 
         var workoutsToSend: [String: Workout] = [:]
         for id in changed {

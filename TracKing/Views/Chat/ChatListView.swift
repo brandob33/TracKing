@@ -11,18 +11,100 @@ struct ChatListView: View {
     @State private var path = NavigationPath()
     /// Open message reports, watched for coaches who manage chats.
     @State private var reports: ChatReportsModel?
+    @State private var search = ""
+    @State private var filter = ChatFilter.all
+    @State private var errorMessage: String?
 
     private enum Destination: Hashable {
         case reports, blocked
     }
 
+    /// Ways to narrow a long chat list, for coaches with many groups.
+    enum ChatFilter: String, CaseIterable, Identifiable {
+        case all = "All"
+        case unread = "Unread"
+        case groups = "Groups"
+        case athletes = "Athletes"
+        case announcements = "Announcements"
+
+        var id: Self { self }
+    }
+
     private var openReportCount: Int { reports?.reports.count ?? 0 }
+
+    /// Chats matching the search (chat names, and athletes in them) and the filter.
+    private var shownChats: [Chat] {
+        store.myChats.filter { chat in
+            switch filter {
+            case .all: break
+            case .unread: guard store.isUnread(chat) else { return false }
+            case .groups: guard !chat.isAnnouncement && !chat.isDirect && !chat.isCoachesChat else { return false }
+            case .athletes: guard chat.isDirect || chat.isCoachesChat else { return false }
+            case .announcements: guard chat.isAnnouncement else { return false }
+            }
+            guard !search.isEmpty else { return true }
+            if store.title(of: chat).localizedCaseInsensitiveContains(search) { return true }
+            if chat.lastMessageText?.localizedCaseInsensitiveContains(search) == true { return true }
+            return store.audience(of: chat).contains { $0.role == .athlete && $0.displayName.localizedCaseInsensitiveContains(search) }
+        }
+    }
+
+    /// With no search or filter, coaches see chats in sections: pinned, announcements, group
+    /// chats under their event group, then athletes' chats.
+    private var sections: [(title: String, chats: [Chat])] {
+        let chats = shownChats
+        guard store.isCoach, search.isEmpty, filter == .all, chats.count > 6 else { return [("", chats)] }
+        var result: [(String, [Chat])] = []
+        let pinned = chats.filter(store.isPinned)
+        if !pinned.isEmpty { result.append(("Pinned", pinned)) }
+        let rest = chats.filter { !store.isPinned($0) }
+        let announcements = rest.filter(\.isAnnouncement)
+        if !announcements.isEmpty { result.append(("Announcements", announcements)) }
+        let groups = rest.filter { !$0.isAnnouncement && !$0.isDirect && !$0.isCoachesChat }
+        let byGroup = Dictionary(grouping: groups) { chat -> String in
+            if chat.isWholeTeam { return "Whole Team" }
+            guard let first = chat.groupIDs.first else { return "Other Chats" }
+            return TrainingGroup.name(for: first, eventGroupNames: eventGroupNames)
+        }
+        for key in byGroup.keys.sorted(by: { ($0 == "Whole Team" ? "" : $0) < ($1 == "Whole Team" ? "" : $1) }) {
+            result.append((key, byGroup[key] ?? []))
+        }
+        let athletes = rest.filter { $0.isDirect || $0.isCoachesChat }
+        if !athletes.isEmpty { result.append(("Athletes", athletes)) }
+        return result
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
             List {
-                ForEach(store.myChats) { chat in
-                    row(chat)
+                if store.isCoach && store.isActive {
+                    Picker("Show", selection: $filter) {
+                        ForEach(ChatFilter.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.menu)
+                }
+                if let errorMessage {
+                    Text(errorMessage).foregroundStyle(.red)
+                }
+                ForEach(sections, id: \.title) { section in
+                    Section {
+                        ForEach(section.chats) { chat in
+                            row(chat)
+                        }
+                    } header: {
+                        if !section.title.isEmpty { Text(section.title) }
+                    }
+                }
+                if !store.archivedChats.isEmpty && search.isEmpty && filter == .all {
+                    Section {
+                        ForEach(store.archivedChats) { chat in
+                            row(chat)
+                        }
+                    } header: {
+                        Text("Archived")
+                    } footer: {
+                        Text("Archived chats are read-only and kept on record.")
+                    }
                 }
                 if !store.staffDirectChats.isEmpty {
                     Section {
@@ -49,11 +131,14 @@ struct ChatListView: View {
                         systemImage: "bubble.left.and.bubble.right",
                         description: Text(store.canManageChats
                             ? "Start a chat for the whole team, a group, or a few athletes."
-                            : "Chats your coach adds you to will show up here.")
+                            : store.isParent
+                                ? "Your athlete's team announcements show up here, and their chat with their coaches if they add you."
+                                : "Chats your coach adds you to will show up here.")
                     )
                 }
             }
             .navigationTitle("Chat")
+            .searchable(text: $search, prompt: store.isCoach ? "Search chats and athletes" : "Search chats")
             .navigationDestination(for: String.self) { chatID in
                 ChatThreadView(chatID: chatID)
             }
@@ -85,13 +170,18 @@ struct ChatListView: View {
                         .accessibilityLabel(openReportCount > 0 ? "Chat options, \(openReportCount) open reports" : "Chat options")
                     }
                 }
-                if store.isActive {
+                if store.isActive && !store.isParent {
                     ToolbarItem(placement: .primaryAction) {
                         if store.canManageChats {
                             Menu("New", systemImage: "square.and.pencil") {
                                 Button("New Group Chat", systemImage: "bubble.left.and.bubble.right") { isAddingChat = true }
-                                Button("New Direct Message", systemImage: "person") { isStartingDirect = true }
+                                Button("Message an Athlete", systemImage: "person") { isStartingDirect = true }
                             }
+                        } else if store.isCoach {
+                            Button("Message an Athlete", systemImage: "square.and.pencil") { isStartingDirect = true }
+                        } else if store.isProtected(athleteID: store.uid ?? "") {
+                            // Athletes with youth protections message all of their coaches at once.
+                            Button("Message Your Coaches", systemImage: "square.and.pencil") { openCoachesChat() }
                         } else {
                             Button("New Message", systemImage: "square.and.pencil") { isStartingDirect = true }
                         }
@@ -126,16 +216,36 @@ struct ChatListView: View {
         }
     }
 
+    /// An athlete's chat with all of their coaches. Before the first one opens, they're told
+    /// every coach will be in it.
+    private func openCoachesChat() {
+        errorMessage = nil
+        Task {
+            do {
+                if let chatID = try await store.openMyCoachesChat() { path.append(chatID) }
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
     private func row(_ chat: Chat) -> some View {
         let fromBlocked = chat.lastSenderID.map(auth.blockedIDs.contains) ?? false
         return NavigationLink(value: chat.id) {
             ChatRow(
                 chat: chat,
                 title: store.title(of: chat),
+                isPinned: store.isPinned(chat),
                 isUnread: store.isUnread(chat) && !fromBlocked,
                 summary: chat.audienceSummary(eventGroupNames: eventGroupNames),
                 isFromBlocked: fromBlocked
             )
+        }
+        .swipeActions(edge: .leading) {
+            Button(store.isPinned(chat) ? "Unpin" : "Pin", systemImage: store.isPinned(chat) ? "pin.slash" : "pin") {
+                store.togglePin(chat)
+            }
+            .tint(Theme.goldText)
         }
     }
 }
@@ -161,13 +271,30 @@ private struct NewDirectMessageView: View {
                 if let errorMessage {
                     Text(errorMessage).foregroundStyle(.red)
                 }
+                Section {
                 ForEach(people) { person in
                     Button {
                         start(with: person)
                     } label: {
-                        Label(person.displayName, systemImage: "person.crop.circle")
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(person.displayName)
+                                if store.isCoach && store.isProtected(athleteID: person.id) {
+                                    Text("Opens their chat with every coach")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        } icon: {
+                            Image(systemName: "person.crop.circle")
+                        }
                     }
                     .disabled(isStarting)
+                }
+                } footer: {
+                    if store.isCoach && store.coaches.count < 2 && store.level.protectsEveryAthlete {
+                        Text("Chats with athletes open once your team has a second coach.")
+                    }
                 }
             }
             .overlay {
@@ -209,6 +336,7 @@ private struct NewDirectMessageView: View {
 private struct ChatRow: View {
     let chat: Chat
     let title: String
+    var isPinned = false
     let isUnread: Bool
     let summary: String
     /// The latest message is from someone this person blocked, so its text isn't shown.
@@ -216,14 +344,20 @@ private struct ChatRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: chat.isDirect ? "person.fill" : chat.isAnnouncement ? "megaphone.fill" : "bubble.left.and.bubble.right.fill")
+            Image(systemName: chat.isArchived ? "archivebox.fill" : chat.isCoachesChat ? "person.2.fill" : chat.isDirect ? "person.fill" : chat.isAnnouncement ? "megaphone.fill" : "bubble.left.and.bubble.right.fill")
                 .font(.body)
                 .foregroundStyle(.white)
                 .frame(width: 40, height: 40)
-                .background(chat.isDirect ? Theme.goldText : chat.isAnnouncement ? Theme.navy : Theme.blue, in: .circle)
+                .background(chat.isArchived ? Color.gray : (chat.isDirect || chat.isCoachesChat) ? Theme.goldText : chat.isAnnouncement ? Theme.navy : Theme.blue, in: .circle)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline) {
+                    if isPinned {
+                        Image(systemName: "pin.fill")
+                            .font(.caption)
+                            .foregroundStyle(Theme.goldText)
+                            .accessibilityLabel("Pinned")
+                    }
                     Text(title)
                         .font(.body.weight(isUnread ? .bold : .semibold))
                         .lineLimit(1)
@@ -315,7 +449,7 @@ struct ChatEditorView: View {
                 Section {
                     Toggle("Whole Team", isOn: $draft.isWholeTeam)
                 } footer: {
-                    Text("\(store.audience(of: draft).count) people, including coaches. Coaches are in every chat.")
+                    Text("\(store.audience(of: draft).filter { $0.role != .parent }.count) people, including coaches. Coaches are in every chat.")
                 }
 
                 if !draft.isWholeTeam {
@@ -350,7 +484,15 @@ struct ChatEditorView: View {
 
                 if !isNew {
                     Section {
-                        Button("Delete Chat", role: .destructive) { isConfirmingDelete = true }
+                        if draft.isArchived {
+                            Button("Unarchive Chat") { unarchive() }
+                        } else {
+                            Button(store.keepsRecord(draft) ? "Archive Chat" : "Delete Chat", role: .destructive) { isConfirmingDelete = true }
+                        }
+                    } footer: {
+                        if store.keepsRecord(draft) {
+                            Text("Chats with youth protections are archived instead of deleted, so their messages stay on record.")
+                        }
                     }
                 }
 
@@ -371,10 +513,12 @@ struct ChatEditorView: View {
                         .disabled(!canSave)
                 }
             }
-            .confirmationDialog("Delete this chat?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
-                Button("Delete Chat", role: .destructive, action: delete)
+            .confirmationDialog(store.keepsRecord(draft) ? "Archive this chat?" : "Delete this chat?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
+                Button(store.keepsRecord(draft) ? "Archive Chat" : "Delete Chat", role: .destructive, action: delete)
             } message: {
-                Text("All its messages are deleted for everyone.")
+                Text(store.keepsRecord(draft)
+                     ? "No one can post in it anymore. Its messages stay on record under Archived."
+                     : "All its messages are deleted for everyone.")
             }
         }
     }
@@ -407,6 +551,17 @@ struct ChatEditorView: View {
             } catch {
                 errorMessage = error.localizedDescription
                 isSaving = false
+            }
+        }
+    }
+
+    private func unarchive() {
+        Task {
+            do {
+                try await store.archive(draft, false)
+                dismiss()
+            } catch {
+                errorMessage = error.localizedDescription
             }
         }
     }

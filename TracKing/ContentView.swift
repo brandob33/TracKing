@@ -6,6 +6,8 @@ import SwiftData
 enum AppRole: String, Codable {
     case coach
     case athlete
+    /// A parent or guardian following one athlete: read-only.
+    case parent
 }
 
 /// Debug builds only: lets a coach switch to the athlete's tabs to try them out, without a
@@ -83,6 +85,8 @@ struct ContentView: View {
                         .buttonStyle(.borderedProminent)
                     Button("Sign Out", role: .destructive) { auth.signOut() }
                 }
+            case .ready where auth.needsBirthYear:
+                BirthYearPromptView()
             case .ready:
                 switch auth.account?.role {
                 case .coach? where AthletePreview.isAvailable && isPreviewingAsAthlete:
@@ -91,6 +95,10 @@ struct ContentView: View {
                 case .coach?: coachTabs
                 case .athlete? where auth.isPendingApproval: PendingApprovalView()
                 case .athlete?: athleteTabs
+                case .parent? where auth.linkedAthleteID == nil:
+                    // Signed up as a parent but hasn't used an invite yet.
+                    TeamSetupView(onDone: {})
+                case .parent?: parentTabs
                 case nil: AccountSetupView()
                 }
             }
@@ -113,6 +121,7 @@ struct ContentView: View {
         .environment(\.teamAccess, auth.access)
         .environment(\.eventGroupNames, Dictionary(eventGroups.map { ($0.groupID, $0.name) }, uniquingKeysWith: { first, _ in first }))
         .onChange(of: auth.account) { linkDeviceAthlete() }
+        .onChange(of: auth.linkedAthleteName) { linkDeviceAthlete() }
         .onChange(of: syncKey, initial: true) { selectedTab = firstTab }
         .onChange(of: isPreviewingAsAthlete) { selectedTab = firstTab }
         .onChange(of: TeamIdentity(uid: auth.uid, teamID: auth.account?.teamID)) { old, new in
@@ -172,13 +181,16 @@ struct ContentView: View {
 
     /// Ties this phone's athlete to the signed-in account, so times they log are saved under
     /// their account ID, ready to sync to Firestore.
+    /// A parent's phone stands in for their athlete instead, read-only.
     private func linkDeviceAthlete() {
         guard let uid = auth.uid, let account = auth.account, let deviceAthlete else { return }
-        if deviceAthlete.athleteID != uid {
-            deviceAthlete.athleteID = uid
+        let athleteID = account.role == .parent ? (auth.linkedAthleteID ?? "") : uid
+        let name = account.role == .parent ? (auth.linkedAthleteName ?? "") : account.name
+        if deviceAthlete.athleteID != athleteID {
+            deviceAthlete.athleteID = athleteID
         }
-        if deviceAthlete.name != account.name {
-            deviceAthlete.name = account.name
+        if !name.isEmpty, deviceAthlete.name != name {
+            deviceAthlete.name = name
         }
     }
 
@@ -190,7 +202,7 @@ struct ContentView: View {
     /// The first tab this person has: Today for athletes, and for coaches the first their
     /// permissions show.
     private var firstTab: AppTab {
-        if showsAthleteTabs { return .today }
+        if showsAthleteTabs || auth.account?.role == .parent { return .today }
         let access = auth.access
         if access.can(.timing) || access.can(.plan) { return .workout }
         if access.can(.results) { return .results }
@@ -205,6 +217,7 @@ struct ContentView: View {
             auth.uid, auth.account?.teamID, auth.account?.role.rawValue,
             access.isHeadCoach ? "head" : "", access.permissions.map(\.rawValue).sorted().joined(separator: ","),
             auth.isPendingApproval ? "pending" : "",
+            auth.linkedAthleteID, auth.team?.teamLevel.rawValue,
         ].map { $0 ?? "" }.joined(separator: "|")
     }
 
@@ -216,8 +229,20 @@ struct ContentView: View {
             return
         }
         linkDeviceAthlete()
+        let level = auth.team?.teamLevel ?? .highSchool
+        if account.role == .parent {
+            // A parent syncs their athlete's plan and times, and sends nothing up.
+            guard let athleteID = auth.linkedAthleteID else {
+                TeamSync.shared.stop()
+                chats.stop()
+                return
+            }
+            TeamSync.shared.start(teamID: teamID, uid: athleteID, access: .parent, context: modelContext)
+            chats.start(teamID: teamID, uid: uid, access: .parent, level: level, linkedAthleteID: athleteID)
+            return
+        }
         TeamSync.shared.start(teamID: teamID, uid: uid, access: auth.access, context: modelContext)
-        chats.start(teamID: teamID, uid: uid, access: auth.access)
+        chats.start(teamID: teamID, uid: uid, access: auth.access, level: level)
     }
 
     /// The coach's tabs, limited to what the head coach lets them do.
@@ -281,6 +306,39 @@ struct ContentView: View {
         .padding(.horizontal)
         .padding(.vertical, 6)
         .background(.bar)
+    }
+
+    /// A parent's tabs: their athlete's plan, history, and analytics, read-only, plus the
+    /// team's announcements and any chat the athlete added them to.
+    private var parentTabs: some View {
+        TabView(selection: $selectedTab) {
+            Tab("Today", systemImage: "figure.run", value: AppTab.today) {
+                DashboardView()
+            }
+            Tab("History", systemImage: "clock.arrow.circlepath", value: AppTab.history) {
+                PastWorkoutsView()
+            }
+            Tab("Analytics", systemImage: "chart.xyaxis.line", value: AppTab.analytics) {
+                if auth.isOnTeamPlan {
+                    AnalyticsView()
+                } else {
+                    PlanLockedView(title: "Analytics", systemImage: "chart.xyaxis.line", description: "Progress at every distance, on-pace rates, and training bests come with the team's Team plan.")
+                }
+            }
+            Tab("Chat", systemImage: "bubble.left.and.bubble.right.fill", value: AppTab.chat) {
+                if auth.isOnTeamPlan {
+                    ChatListView()
+                } else {
+                    PlanLockedView(title: "Chat", systemImage: "bubble.left.and.bubble.right", description: "Team announcements come with the team's Team plan.")
+                }
+            }
+            .badge(chats.unreadCount)
+            Tab("Profile", systemImage: "person.crop.circle.fill", value: AppTab.profile) {
+                ParentProfileView()
+            }
+        }
+        .environment(\.athleteProfile, athleteProfile)
+        .environment(\.isViewOnly, true)
     }
 
     private var athleteTabs: some View {

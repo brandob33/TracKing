@@ -10,6 +10,7 @@ struct ProfileView: View {
     @Environment(AuthModel.self) private var auth
     @State private var isJoiningTeam = false
     @State private var isAddingRecord = false
+    @State private var isInvitingParent = false
 
     /// Records in event order, so the list reads 60m, 100m, 200m, and so on.
     private var sortedRecords: [PersonalRecord] {
@@ -110,6 +111,16 @@ struct ProfileView: View {
 
                 LegalSupportSection()
 
+                if auth.team != nil, let uid = auth.uid, uid == athlete.athleteID {
+                    Section {
+                        Button("Invite a Parent", systemImage: "figure.and.child.holdinghands") {
+                            isInvitingParent = true
+                        }
+                    } footer: {
+                        Text("A parent or guardian can follow your workouts, times, and team announcements. They can't change anything.")
+                    }
+                }
+
                 Section("Account") {
                     if let team = auth.team {
                         LabeledContent("Team", value: team.name)
@@ -130,6 +141,11 @@ struct ProfileView: View {
             .navigationTitle("Profile")
             .sheet(isPresented: $isJoiningTeam) {
                 TeamSetupView { isJoiningTeam = false }
+            }
+            .sheet(isPresented: $isInvitingParent) {
+                if let uid = auth.uid {
+                    InviteParentView(athleteID: uid, athleteName: "you")
+                }
             }
             .sheet(isPresented: $isAddingRecord) {
                 AddRecordView { record in

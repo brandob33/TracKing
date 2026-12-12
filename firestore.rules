@@ -17,6 +17,12 @@ rules_version = '2';
 // - Check-ins (how an athlete felt after a session): athletes write their own; coaches who see
 //   times read them.
 // - Chats: members read the chats they're in, and post unless it's announcements.
+// - Parents join with a single-use invite for one athlete. They read that athlete's plan, times,
+//   check-ins, and announcement chats (and the athlete's coaches chat, if parents were added to
+//   it), and write nothing but their own read receipts and their athlete's contact choice.
+// - Youth protections (high school teams, and athletes who may be under 18): no one-on-one
+//   coach-athlete chats, chats with athletes need two coaches on the team, a parent can turn off
+//   coach messages, and messages are hidden with a note instead of deleted.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -50,6 +56,41 @@ service cloud.firestore {
       return isMember(team) && myMember(team).role == 'coach';
     }
 
+    function isParent(team) {
+      return isMember(team) && myMember(team).role == 'parent';
+    }
+
+    // A parent of this athlete on the team.
+    function isParentOf(team, athleteID) {
+      return isParent(team) && myMember(team).get('athleteID', '') == athleteID;
+    }
+
+    // Youth protections: every athlete on a high school team (and teams made before the level
+    // was asked), and athletes who may be under 18 anywhere.
+    function protectsEveryone(team) {
+      return get(teamPath(team)).data.get('level', 'highSchool') == 'highSchool';
+    }
+
+    function athleteProtected(team, athleteID) {
+      return protectsEveryone(team)
+        || (exists(memberPath(team, athleteID)) && get(memberPath(team, athleteID)).data.get('isMinor', false) == true);
+    }
+
+    // Coaches on the team, counted by the server (countAthletes in functions/index.js).
+    function hasTwoCoaches(team) {
+      return get(teamPath(team)).data.get('coachCount', 0) >= 2;
+    }
+
+    function contactPrefsPath(team, athleteID) {
+      return /databases/$(database)/documents/teams/$(team)/contactPrefs/$(athleteID);
+    }
+
+    // A parent turned off coach messages to this athlete.
+    function coachMessagesOff(team, athleteID) {
+      return exists(contactPrefsPath(team, athleteID))
+        && get(contactPrefsPath(team, athleteID)).data.get('noCoachMessages', false) == true;
+    }
+
     function headCoachOf(teamData) {
       return teamData.get('headCoachID', teamData.createdBy);
     }
@@ -73,8 +114,25 @@ service cloud.firestore {
       return ['team', 'group:' + me.get('eventGroupID', ''), 'group:' + me.get('genderGroupID', ''), 'athlete:' + request.auth.uid];
     }
 
+    // The same, for a parent's athlete.
+    function athleteTokens(team, athleteID) {
+      let athlete = get(memberPath(team, athleteID)).data;
+      return ['team', 'group:' + athlete.get('eventGroupID', ''), 'group:' + athlete.get('genderGroupID', ''), 'athlete:' + athleteID];
+    }
+
+    // Coaches see every chat. Athletes see chats they're in. Parents see their athlete's
+    // announcement chats, and their athlete's coaches chat if parents were added to it.
     function canSeeChat(team, chat) {
-      return isCoach(team) || (isMember(team) && chat.audience.hasAny(chatTokens(team)));
+      return isCoach(team)
+        || (isMember(team) && myMember(team).role == 'athlete' && chat.audience.hasAny(chatTokens(team)))
+        || (isParent(team) && parentSeesChat(team, chat, myMember(team).get('athleteID', '')));
+    }
+
+    function parentSeesChat(team, chat, athleteID) {
+      return athleteID != ''
+        && ((chat.isAnnouncement == true && chat.audience.hasAny(athleteTokens(team, athleteID)))
+          || (chat.get('kind', '') == 'coaches' && chat.get('coachesAthleteID', '') == athleteID
+              && chat.get('includeParents', false) == true));
     }
 
     // Whether a message's sender is one of the team's coaches. Someone no longer on the team counts
@@ -83,14 +141,39 @@ service cloud.firestore {
       return exists(memberPath(team, senderID)) && get(memberPath(team, senderID)).data.role == 'coach';
     }
 
-    // Announcement chats are coach-only; everyone in an open chat can post.
+    // Announcement chats are coach-only; coaches and athletes in an open chat can post. Parents
+    // never post, and no one posts in an archived chat. Youth protections on top:
+    // - no one-on-one chats with a protected athlete;
+    // - chats with protected athletes need two coaches on the team (announcements don't);
+    // - a coach can't post in a coaches chat whose athlete's parent turned off coach messages.
     function canPostIn(team, chat) {
-      return isCoach(team) || (canSeeChat(team, chat) && chat.isAnnouncement == false);
+      return !isParent(team)
+        && chat.get('isArchived', false) != true
+        && (isCoach(team) || (canSeeChat(team, chat) && chat.isAnnouncement == false))
+        && youthRulesAllow(team, chat);
+    }
+
+    function youthRulesAllow(team, chat) {
+      let kind = chat.get('kind', '');
+      let athlete = kind == 'coaches' ? chat.get('coachesAthleteID', '') : (kind == 'direct' ? chat.get('directAthleteID', '') : '');
+      return !(kind == 'direct' && athleteProtected(team, athlete))
+        && (chat.isAnnouncement == true || hasTwoCoaches(team)
+            || !(protectsEveryone(team) || (athlete != '' && athleteProtected(team, athlete))))
+        && !(kind == 'coaches' && isCoach(team) && coachMessagesOff(team, athlete));
+    }
+
+    // Who can remove (or, where allowed, delete) a message: its sender, the head coach and chat
+    // coaches, or any coach if an athlete sent it.
+    function canRemoveMessage(team, senderID) {
+      return !isParent(team) && (senderID == request.auth.uid
+        || can(team, 'chats')
+        || (isCoach(team) && !senderIsCoach(team, senderID)));
     }
 
     // The fields only coaches set on a member: their role, groups, approval, and permissions.
     function keepsCoachFields() {
       return request.resource.data.role == resource.data.role
+        && request.resource.data.get('athleteID', '') == resource.data.get('athleteID', '')
         && request.resource.data.get('eventGroupID', '') == resource.data.get('eventGroupID', '')
         && request.resource.data.get('genderGroupID', '') == resource.data.get('genderGroupID', '')
         && request.resource.data.get('status', 'active') == resource.data.get('status', 'active')
@@ -101,10 +184,14 @@ service cloud.firestore {
     match /users/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
       allow create: if signedIn() && request.auth.uid == uid
-        && request.resource.data.role in ['coach', 'athlete'];
-      // The account type is picked once and can't be changed afterward.
+        && request.resource.data.role in ['coach', 'athlete', 'parent']
+        && (!('birthYear' in request.resource.data) || request.resource.data.birthYear is int);
+      // The account type is picked once and can't be changed afterward, and neither can the
+      // birth year once it's set.
       allow update: if signedIn() && request.auth.uid == uid
-        && request.resource.data.role == resource.data.role;
+        && request.resource.data.role == resource.data.role
+        && (!('birthYear' in resource.data) || request.resource.data.get('birthYear', null) == resource.data.birthYear)
+        && (!('birthYear' in request.resource.data) || request.resource.data.birthYear is int);
       // Deleting the account in the app removes this document.
       allow delete: if signedIn() && request.auth.uid == uid;
 
@@ -126,6 +213,17 @@ service cloud.firestore {
         && headCoachOf(getAfter(teamPath(request.resource.data.teamID)).data) == request.auth.uid
         && getAfter(teamPath(request.resource.data.teamID)).data.joinCode == code;
       allow update, delete: if isHeadCoach(resource.data.teamID);
+    }
+
+    // parentInviteCodes/{code}: points a parent invite at its team, like coachInviteCodes.
+    match /parentInviteCodes/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if isMember(request.resource.data.teamID)
+        && getAfter(/databases/$(database)/documents/teams/$(request.resource.data.teamID)/parentInvites/$(code)).data.createdBy == request.auth.uid;
+      allow delete: if isHeadCoach(resource.data.teamID)
+        || get(/databases/$(database)/documents/teams/$(resource.data.teamID)/parentInvites/$(code)).data.createdBy == request.auth.uid;
+      allow update: if false;
     }
 
     // coachInviteCodes/{code}: points a coach invite at its team, like joinCodes.
@@ -177,6 +275,14 @@ service cloud.firestore {
                 == (get(teamPath(team)).data.get('autoAcceptAthletes', true) ? 'active' : 'pending')
             && !('permissions' in request.resource.data)
             && athleteSpotOpen(team))
+          // A parent with an unused, unexpired invite for one athlete, marked used in the same
+          // batch, following exactly that athlete.
+          || (request.resource.data.role == 'parent'
+            && get(/databases/$(database)/documents/users/$(uid)).data.role == 'parent'
+            && validParentInvite(team, request.resource.data.inviteCode)
+            && getAfter(parentInvitePath(team, request.resource.data.inviteCode)).data.usedBy == uid
+            && request.resource.data.athleteID == get(parentInvitePath(team, request.resource.data.inviteCode)).data.athleteID
+            && request.resource.data.keys().hasOnly(['name', 'role', 'athleteID', 'inviteCode', 'eventGroupID', 'genderGroupID']))
         );
 
         allow update: if isHeadCoach(team)
@@ -205,10 +311,39 @@ service cloud.firestore {
           && getAfter(memberPath(team, request.auth.uid)).data.role == 'coach';
       }
 
-      // Logged times. Each result names the athlete who ran the rep.
+      // Invites for parents. The code is the document ID. An athlete makes one for themselves; a
+      // roster coach for any athlete. Single-use, like coach invites.
+      match /parentInvites/{code} {
+        allow get: if signedIn();
+        allow list: if isHeadCoach(team);
+        allow create: if request.resource.data.keys().hasOnly(['athleteID', 'createdBy', 'createdAt', 'expiresAt', 'usedBy'])
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.usedBy == null
+          && request.resource.data.expiresAt is timestamp
+          && activeMemberRole(team, request.resource.data.athleteID) == 'athlete'
+          && ((isMember(team) && request.resource.data.athleteID == request.auth.uid) || can(team, 'roster'));
+        allow delete: if isHeadCoach(team) || (signedIn() && resource.data.createdBy == request.auth.uid);
+        allow update: if signedIn() && validParentInvite(team, code)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy', 'usedAt'])
+          && request.resource.data.usedBy == request.auth.uid
+          && getAfter(memberPath(team, request.auth.uid)).data.role == 'parent';
+      }
+
+      // contactPrefs/{athleteID}: a parent's choice to turn off coach messages to their athlete.
+      match /contactPrefs/{athleteID} {
+        allow read: if isCoach(team) || (isMember(team) && request.auth.uid == athleteID) || isParentOf(team, athleteID);
+        allow create, update: if isParentOf(team, athleteID)
+          && request.resource.data.keys().hasOnly(['noCoachMessages', 'updatedBy', 'updatedAt'])
+          && request.resource.data.noCoachMessages is bool
+          && request.resource.data.updatedBy == request.auth.uid;
+        allow delete: if isHeadCoach(team);
+      }
+
+      // Logged times. Each result names the athlete who ran the rep. Parents read their athlete's.
       match /results/{result} {
         allow read: if can(team, 'results') || can(team, 'timing')
-          || (isMember(team) && resource.data.athleteID == request.auth.uid);
+          || (isMember(team) && resource.data.athleteID == request.auth.uid)
+          || isParentOf(team, resource.data.athleteID);
         allow create: if can(team, 'timing')
           || (isMember(team) && request.resource.data.athleteID == request.auth.uid
               && request.resource.data.loggedByCoach == false);
@@ -228,7 +363,8 @@ service cloud.firestore {
       // "<workoutID>_<their uid>"; coaches who see times read them.
       match /checkIns/{checkIn} {
         allow read: if can(team, 'results') || can(team, 'timing')
-          || (isMember(team) && resource.data.athleteID == request.auth.uid);
+          || (isMember(team) && resource.data.athleteID == request.auth.uid)
+          || isParentOf(team, resource.data.athleteID);
         allow create, update: if isMember(team)
           && request.resource.data.athleteID == request.auth.uid
           && checkIn == request.resource.data.workoutID + '_' + request.auth.uid
@@ -247,22 +383,32 @@ service cloud.firestore {
         allow read: if canSeeChat(team, resource.data);
         // Chat coaches make group chats. Anyone starts a direct message between one coach and
         // one athlete, as one of the two (see isNewDirectChat).
-        allow create: if teamIsPremium(team) && (can(team, 'chats') || isNewDirectChat(team, chat));
-        allow delete: if can(team, 'chats');
+        allow create: if teamIsPremium(team) && (can(team, 'chats') || isNewDirectChat(team, chat) || isNewCoachesChat(team, chat));
+        // Chats with youth protections are archived instead (kept on record). Only the head
+        // coach deletes them, when deleting the whole team.
+        allow delete: if can(team, 'chats') && (isHeadCoach(team) || !keepsRecord(team, resource.data));
         // Chat coaches edit anything. Anyone who can post updates the last-message preview, under
         // their own name. When the newest message is deleted, its sender or a coach clears it.
-        allow update: if can(team, 'chats') || (
-          canPostIn(team, resource.data)
-          && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['lastMessageText', 'lastSenderName', 'lastSenderID', 'lastMessageAt'])
-          && request.resource.data.lastSenderID == request.auth.uid
-          && request.resource.data.lastSenderName == myMember(team).get('name', '')
+        // Each branch checks which fields change first, so the costly checks only run for the
+        // change they're about (rules stop after 1000 expressions).
+        allow update: if (
+          // The athlete or any coach adds or removes the athlete's parents in a coaches chat.
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['includeParents'])
+          && resource.data.get('kind', '') == 'coaches'
+          && request.resource.data.includeParents is bool
+          && (isCoach(team) || (isMember(team) && resource.data.coachesAthleteID == request.auth.uid))
         ) || (
-          (isCoach(team) || (canSeeChat(team, resource.data) && resource.data.get('lastSenderID', '') == request.auth.uid))
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessageText', 'lastSenderName'])
+          request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['lastMessageText', 'lastSenderName', 'lastSenderID', 'lastMessageAt'])
+          && request.resource.data.get('lastSenderID', '') == request.auth.uid
+          && request.resource.data.get('lastSenderName', '') == myMember(team).get('name', '')
+          && canPostIn(team, resource.data)
+        ) || (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessageText', 'lastSenderName'])
           && !('lastMessageText' in request.resource.data)
           && !('lastSenderName' in request.resource.data)
-        );
+          && (isCoach(team) || (canSeeChat(team, resource.data) && resource.data.get('lastSenderID', '') == request.auth.uid))
+        ) || can(team, 'chats');
 
         // Messages can't be edited, and go out under the sender's team name. Anyone deletes their
         // own; any coach deletes athletes' messages; the head coach and chat coaches delete any.
@@ -276,12 +422,20 @@ service cloud.firestore {
             && request.resource.data.text is string
             && request.resource.data.text.size() <= 2000
             // Text, a photo or video, or both. The file must be in the sender's own folder.
-            && (request.resource.data.text.size() > 0 || 'media' in request.resource.data)
-            && (!('media' in request.resource.data) || isOwnMedia(team, chat, request.resource.data.media));
-          allow update: if false;
-          allow delete: if resource.data.senderID == request.auth.uid
-            || can(team, 'chats')
-            || (isCoach(team) && !senderIsCoach(team, resource.data.senderID));
+            && (request.resource.data.text.size() > 0 || 'media' in request.resource.data || 'workout' in request.resource.data)
+            && (!('media' in request.resource.data) || isOwnMedia(team, chat, request.resource.data.media))
+            && (!('workout' in request.resource.data) || isWorkoutReference(request.resource.data.workout))
+            && !request.resource.data.keys().hasAny(['removedBy', 'removedByName', 'removedAt']);
+          // Messages can't be edited. Removing one in a chat kept on record hides it: the text
+          // stays, with who removed it and when.
+          allow update: if canRemoveMessage(team, resource.data.senderID)
+            && !('removedBy' in resource.data)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['removedBy', 'removedByName', 'removedAt'])
+            && request.resource.data.removedBy == request.auth.uid;
+          // Outside youth protections, removing deletes. With them, only the head coach deletes,
+          // when deleting the whole team.
+          allow delete: if canRemoveMessage(team, resource.data.senderID)
+            && (isHeadCoach(team) || !keepsRecord(team, chatData(team, chat)));
         }
 
         // reads/{uid}: when each person last opened the chat, for read receipts.
@@ -347,6 +501,8 @@ service cloud.firestore {
         && chatID == 'dm_' + d.directCoachID + '_' + d.directAthleteID
         && request.auth.uid in [d.directCoachID, d.directAthleteID]
         && d.createdBy == request.auth.uid
+        // Athletes with youth protections get a coaches chat instead.
+        && !athleteProtected(team, d.directAthleteID)
         && activeMemberRole(team, d.directCoachID) == 'coach'
         && activeMemberRole(team, d.directAthleteID) == 'athlete'
         && d.isAnnouncement == false
@@ -354,6 +510,55 @@ service cloud.firestore {
         && d.groupIDs.size() == 0
         && d.memberIDs == [d.directAthleteID]
         && d.audience == ['athlete:' + d.directAthleteID];
+    }
+
+    // An athlete's chat with every coach: filed as "coaches_<athlete>", started by the athlete
+    // or any coach. Coaches see every chat, so the athlete is its only audience.
+    function isNewCoachesChat(team, chatID) {
+      let d = request.resource.data;
+      return isMember(team) && !isParent(team)
+        && d.keys().hasOnly(['name', 'kind', 'coachesAthleteID', 'includeParents', 'isAnnouncement', 'isWholeTeam',
+                             'groupIDs', 'memberIDs', 'audience', 'createdBy', 'createdAt'])
+        && d.kind == 'coaches'
+        && d.coachesAthleteID is string && isDocID(d.coachesAthleteID)
+        && chatID == 'coaches_' + d.coachesAthleteID
+        && (isCoach(team) || request.auth.uid == d.coachesAthleteID)
+        && d.createdBy == request.auth.uid
+        && activeMemberRole(team, d.coachesAthleteID) == 'athlete'
+        && d.includeParents is bool
+        && d.isAnnouncement == false
+        && d.isWholeTeam == false
+        && d.groupIDs.size() == 0
+        && d.memberIDs == [d.coachesAthleteID]
+        && d.audience == ['athlete:' + d.coachesAthleteID];
+    }
+
+    // Chats whose messages are kept on record: every chat on a high school team, and athlete
+    // chats with an athlete who may be under 18.
+    function keepsRecord(team, chat) {
+      let kind = chat.get('kind', '');
+      let athlete = kind == 'coaches' ? chat.get('coachesAthleteID', '') : (kind == 'direct' ? chat.get('directAthleteID', '') : '');
+      return protectsEveryone(team) || (athlete != '' && athleteProtected(team, athlete));
+    }
+
+    // The session a message is about.
+    function isWorkoutReference(workout) {
+      return workout is map
+        && workout.keys().hasOnly(['id', 'title', 'day'])
+        && workout.id is string && workout.id.size() <= 200
+        && workout.title is string && workout.title.size() <= 200
+        && workout.day is timestamp;
+    }
+
+    function parentInvitePath(team, code) {
+      return /databases/$(database)/documents/teams/$(team)/parentInvites/$(code);
+    }
+
+    function validParentInvite(team, code) {
+      let invite = get(parentInvitePath(team, code));
+      return invite != null
+        && invite.data.get('usedBy', null) == null
+        && request.time < invite.data.expiresAt;
     }
 
     // A photo or video on a message: uploaded by the sender into this chat's folder in Storage.
@@ -377,7 +582,7 @@ service cloud.firestore {
 
     // Team fields only the server writes: the paid plan and how many athletes there are.
     function serverTeamFields() {
-      return ['plan', 'planExpiresAt', 'athleteCount'];
+      return ['plan', 'planExpiresAt', 'athleteCount', 'coachCount'];
     }
 
     // Whether the team's Team plan is paid up (set by verifyTeamSubscription).
