@@ -13,7 +13,7 @@ Built and live: coach-only times, Analytics, athlete view, team chat (read recei
 3. ~~Publish the legal pages~~ done: live at trackingreps.com (`/terms/`, `/privacy/`, `/support/`, `/delete-account/`), from the TracKing-site repo, which is now the only copy. The app links there (`LegalLinks.swift`). Still to do: add the privacy and support URLs in App Store Connect.
 4. **App Check for release builds:** the App Attest capability is in the entitlements (production). Still to do: register App Attest for the iOS app in Firebase console > App Check > Apps.
 5. **Age:** the terms and sign-in line say 13+, with a parent's or guardian's permission under 18. Rate the app 13+ (or higher) in App Store Connect. If under-13 athletes will use it, COPPA parental consent is needed first.
-6. **TestFlight round on real phones:** team sync, chat audiences and announcements, coach permissions, Delete Account, push notifications in a release build, and two or three real weekly plans through import.
+6. **TestFlight round on real phones** (full checklist in `TESTING.md`): team sync, chat audiences and announcements, coach permissions, Delete Account, push notifications in a release build, and two or three real weekly plans through import.
 
 **Cleanup:**
 
