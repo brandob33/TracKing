@@ -11,11 +11,13 @@ struct AccountSetupView: View {
     @State private var isShowingProtections = false
     @State private var isWorking = false
     @State private var message: String?
+    @State private var isUnavailable = false
 
-    /// Birthdays that would make someone too young for this role are grayed out: 13 for
-    /// athletes, 18 for coaches and parents.
+    /// Athletes can pick any birthday, so the question doesn't hint at an age cutoff (the FTC's
+    /// "neutral age screen"); under 13 is turned away after Continue. Coaches and parents must be
+    /// 18, so later days are grayed out for them.
     private var latestBirthday: Date {
-        BirthDate.latest(forAge: role == .athlete ? BirthDate.minimumAge : BirthDate.adultAge)
+        role == .athlete ? Calendar.current.startOfDay(for: .now) : BirthDate.latest(forAge: BirthDate.adultAge)
     }
 
     private var trimmedName: String {
@@ -24,7 +26,9 @@ struct AccountSetupView: View {
 
     var body: some View {
         Group {
-            if auth.account == nil {
+            if isUnavailable {
+                NotAvailableView { isUnavailable = false }
+            } else if auth.account == nil {
                 accountStep
             } else {
                 // Account saved: create or join a team, or skip for now.
@@ -82,7 +86,7 @@ struct AccountSetupView: View {
                     BirthDateField(date: $birthday, latest: latestBirthday)
                 }
 
-                if role == .athlete, let birthday, BirthDate(birthday).isMinor {
+                if role == .athlete, let birthday, BirthDate(birthday).isMinor, !BirthDate(birthday).isTooYoung {
                     YouthNotice { isShowingProtections = true }
                 }
 
@@ -122,6 +126,11 @@ struct AccountSetupView: View {
 
     private func save() {
         guard let role, let birthday else { return }
+        // Under 13: nothing is saved. They can go back and change the date.
+        if BirthDate(birthday).isTooYoung {
+            isUnavailable = true
+            return
+        }
         isWorking = true
         message = nil
         Task {
@@ -317,8 +326,8 @@ struct TeamLevelPicker: View {
     }
 }
 
-/// The birthday, asked of everyone at sign-up. Days that would make someone too young are
-/// grayed out in the picker, so there's nothing to refuse afterward.
+/// The birthday, asked of everyone at sign-up. Days after `latest` are grayed out (only coaches
+/// and parents get a cutoff; athletes can pick any past day).
 struct BirthDateField: View {
     @Binding var date: Date?
     let latest: Date
@@ -409,9 +418,8 @@ struct YouthProtectionsView: View {
     }
 }
 
-/// Asks once for the birthday of an account made before sign-up asked for it. Days that would
-/// make someone too young for their account type are grayed out, so an account under 13 can't
-/// go past this screen.
+/// Asks once for the birthday of an account made before sign-up asked for it. An athlete
+/// birthday under 13 shows NotAvailableView, so an account under 13 can't go past this screen.
 struct BirthDatePromptView: View {
     @Environment(AuthModel.self) private var auth
     @State private var birthday: Date?
@@ -419,11 +427,21 @@ struct BirthDatePromptView: View {
     @State private var isWorking = false
     @State private var message: String?
 
+    @State private var isUnavailable = false
+
     private var latestBirthday: Date {
-        BirthDate.latest(forAge: auth.account?.role == .athlete ? BirthDate.minimumAge : BirthDate.adultAge)
+        auth.account?.role == .athlete ? Calendar.current.startOfDay(for: .now) : BirthDate.latest(forAge: BirthDate.adultAge)
     }
 
     var body: some View {
+        if isUnavailable {
+            NotAvailableView { isUnavailable = false }
+        } else {
+            prompt
+        }
+    }
+
+    private var prompt: some View {
         ScrollView {
             VStack(spacing: 20) {
                 VStack(spacing: 8) {
@@ -439,7 +457,7 @@ struct BirthDatePromptView: View {
 
                 BirthDateField(date: $birthday, latest: latestBirthday)
 
-                if auth.account?.role == .athlete, let birthday, BirthDate(birthday).isMinor {
+                if auth.account?.role == .athlete, let birthday, BirthDate(birthday).isMinor, !BirthDate(birthday).isTooYoung {
                     YouthNotice { isShowingProtections = true }
                 }
 
@@ -476,6 +494,10 @@ struct BirthDatePromptView: View {
 
     private func save() {
         guard let birthday else { return }
+        if BirthDate(birthday).isTooYoung {
+            isUnavailable = true
+            return
+        }
         isWorking = true
         message = nil
         Task {
@@ -486,6 +508,35 @@ struct BirthDatePromptView: View {
             }
             isWorking = false
         }
+    }
+}
+
+/// Shown instead of signing up when the birthday is under 13. It doesn't say why, so it doesn't
+/// tell anyone which date to pick. Nothing has been saved.
+struct NotAvailableView: View {
+    @Environment(AuthModel.self) private var auth
+    let onBack: () -> Void
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Spacer()
+            LogoMark(size: 72)
+            Text("TracKing Isn't Available")
+                .font(.system(size: 26, weight: .bold))
+            Text("Sorry, you can't make a TracKing account right now.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            Spacer()
+            Button("Go Back", action: onBack)
+                .buttonStyle(.bordered)
+            Button("Sign Out", role: .destructive) { auth.signOut() }
+                .font(.subheadline)
+                .padding(.bottom, 32)
+        }
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity)
+        .background(Color.screenBackground)
     }
 }
 

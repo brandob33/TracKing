@@ -44,8 +44,10 @@ Platforms that host user images must remove reported non-consensual intimate ima
 
 ## Data retention
 
-- Messages in chats kept on record: kept while the team exists, and for 2 years after the team is deleted (`RETENTION_YEARS` in functions/index.js). `retainedTeams/{team}` shows when each will be purged.
+- Messages in chats kept on record: kept while the team exists, and for 1 year after the team is deleted (`RETENTION_YEARS` in functions/index.js). `retainedTeams/{team}` shows when each will be purged.
 - To pull records after an incident: in Firebase console > Firestore, open `teams/{teamID}/chats` (the team document itself may be gone; the chats are still there), or `retainedTeams` to find a deleted team by name. Set `legalHold: true` on `retainedTeams/{teamID}` to stop the purge while a case is open.
+- Only the owner (BurnsDev) can open retained records, through the Firebase console. No coach, athlete or parent can read them in the app.
+- School or district deletion requests: if a school or district asks for its students' records to be deleted, delete them within 30 days (delete the team's chats and Storage files, or set `retainUntil` to now so the daily purge takes them). Exceptions: an open report, a `legalHold`, or anything reported to NCMEC. Reply in writing with what was deleted and what was kept and why.
 - Removed messages: kept with the chat, visible only in the head coach's export.
 - Reports: kept 1 year after they're closed.
 - Anything reported to NCMEC: 1 year, as above.

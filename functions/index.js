@@ -526,7 +526,7 @@ exports.sendScheduledMessages = onSchedule("every 5 minutes", async () => {
 
 // How long chats, messages, reports, and photos kept on record stay after a team is deleted,
 // so they can be pulled in case of an incident. See SAFETY_OPERATIONS.md.
-const RETENTION_YEARS = 2;
+const RETENTION_YEARS = 1;
 
 // retainDeletedTeam: the app deletes a team's plan and times, but chats kept on record and
 // reports stay (the security rules refuse deleting them). No one on the team can read them once

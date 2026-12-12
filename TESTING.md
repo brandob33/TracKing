@@ -191,7 +191,7 @@ Do this outdoors with people running, if you can.
 
 Use a High school team for most of these. A1 is 16 (birth year), A2 is 19.
 
-- [ ] Sign-up: pick a role, then a birthday. Athletes can't pick a day less than 13 years ago (grayed out); coaches and parents can't pick one less than 18 years ago. Switching from athlete to coach clears a birthday that's now too recent.
+- [ ] Sign-up: pick a role, then a birthday. Athletes can pick any date; a date under 13 shows "TracKing Isn't Available" after Continue, and Go Back lets them change it (nothing is saved). Coaches and parents can't pick one less than 18 years ago. Switching from athlete to coach clears a birthday that's now too recent.
 - [ ] Sign-up as an athlete under 18: the "Some features aren't available under 18" note shows, and its info button lists the protections.
 - [ ] An existing account without a full birthday is asked for it once, then not again. An athlete account whose real birthday is under 13 can't get past it.
 - [ ] An athlete who turns 18 today (on a College team): one-on-one chats open for them today, not before.
@@ -205,7 +205,7 @@ Use a High school team for most of these. A1 is 16 (birth year), A2 is 19.
 - [ ] Quiet hours as a coach: turn on Urgent and send: it goes now, with a red "Urgent" label and "Urgent:" in the notification. Athletes have no Urgent button.
 - [ ] A message waiting overnight in a chat that gets archived, or after a parent turns off coach messages, is dropped instead of sent.
 - [ ] Remove a message on a High school team: it shows "Message removed by …" for everyone; the text is kept in Firebase console. Deleting a chat archives it (Archived section), and nobody can post in it.
-- [ ] Delete a High school test team: in Firebase console, its chats, messages, and reports are still under teams/{id}, and retainedTeams/{id} shows a retainUntil 2 years out. No member can open them.
+- [ ] Delete a High school test team: in Firebase console, its chats, messages, and reports are still under teams/{id}, and retainedTeams/{id} shows a retainUntil 1 year out. No member can open them.
 - [ ] Head coach: Export Chat shares a transcript that includes removed messages.
 - [ ] Attach a workout to a message (the workout button in the composer): the bubble shows the workout. From the athlete's workout screen, "Ask Coaches About This" opens the coaches chat with the workout attached.
 - [ ] Chat tab as HC with 7+ chats: search, the filter menu (Unread, Groups, Athletes, Announcements), sections, and pinning all work.
