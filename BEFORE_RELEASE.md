@@ -9,11 +9,11 @@ Built: coach-only times, Analytics with check-in flags, athlete view, team chat 
 **Next, in order** (details in the sections below):
 
 1. ~~AI consent sheet~~, ~~terms and support email in the app~~, ~~legal pages live at trackingreps.com~~: done.
-2. **Deploy the Team plan:** `firebase deploy --only firestore:rules,storage,functions`. This turns on the Free limits for every team, including the test team (chat, analytics, PDF import, and coach invites need the Team plan; Free teams take 5 athletes).
+2. ~~Deploy the Team plan~~ deployed 2026-12-12. It turned on the Free limits for every team, including the test team (chat, analytics, PDF import, and coach invites need the Team plan; Free teams take 5 athletes).
 3. **App Store Connect, for the Team plan:**
    - Create the app (bundle ID `BurnsDev.TracKing`) if it isn't there yet.
    - Subscriptions: a group named "TracKing Team" with `BurnsDev.TracKing.team.monthly` ($14.99, 1 month) and `BurnsDev.TracKing.team.yearly` ($99.99, 1 year), each with a display name, description, and review screenshot.
-   - App Information > App Store Server Notifications (Version 2): set Production and Sandbox URLs to the `appStoreNotifications` function's URL (`firebase functions:list` shows it).
+   - App Information > App Store Server Notifications (Version 2): set Production and Sandbox URLs to `https://us-central1-tracking-1c17a.cloudfunctions.net/appStoreNotifications`.
    - Copy the app's Apple ID (App Information) into `APP_APPLE_ID` in `functions/index.js` and redeploy functions. Needed for App Store (production) purchases; TestFlight works without it.
    - Agreements, Tax, and Banking: the Paid Apps agreement must be active, or subscriptions won't load.
 4. **App Check:** App Attest looks registered in Firebase console > App Check; confirm the iOS app shows App Attest there before TestFlight.
