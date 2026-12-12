@@ -45,32 +45,66 @@ enum TeamLevel: String, CaseIterable, Identifiable, Codable {
     var protectsEveryAthlete: Bool { self == .highSchool }
 }
 
-/// Ages from a birth year. With only the year, someone's exact age isn't known, so each check
-/// leans toward safety: someone counts as under 18 through the whole year they turn 18.
-enum BirthYear {
+/// A birthday, saved as year, month, and day (no time zone). Ages are worked out from it the
+/// same way the security rules do.
+struct BirthDate: Equatable, Codable {
+    var year: Int
+    var month: Int
+    var day: Int
+
     static let minimumAge = 13
     static let adultAge = 18
 
-    static var currentYear: Int { Calendar.current.component(.year, from: .now) }
-
-    /// The years offered at sign-up, newest first.
-    static var choices: [Int] {
-        Array((currentYear - 100)...(currentYear - 5)).reversed()
+    init(year: Int, month: Int, day: Int) {
+        self.year = year
+        self.month = month
+        self.day = day
     }
 
-    /// Too young for TracKing: under 13 all year.
-    static func isTooYoung(_ year: Int) -> Bool {
-        currentYear - year < minimumAge
+    /// From a date picked on this phone, in this phone's calendar.
+    init(_ date: Date, calendar: Calendar = .current) {
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        self.init(year: parts.year ?? 2000, month: parts.month ?? 1, day: parts.day ?? 1)
     }
 
-    /// Could be under 18 at some point this year, so youth protections apply.
-    static func isMinor(_ year: Int) -> Bool {
-        currentYear - year <= adultAge
+    /// The person's age in whole years on a day.
+    func age(on date: Date = .now, calendar: Calendar = .current) -> Int {
+        let today = calendar.dateComponents([.year, .month, .day], from: date)
+        var age = (today.year ?? year) - year
+        if (today.month ?? 1, today.day ?? 1) < (month, day) { age -= 1 }
+        return age
     }
 
-    /// Turns 18 or older this year. Coach and parent accounts need this.
-    static func isAdult(_ year: Int) -> Bool {
-        currentYear - year >= adultAge
+    func isAtLeast(_ years: Int, on date: Date = .now) -> Bool { age(on: date) >= years }
+
+    var isTooYoung: Bool { !isAtLeast(Self.minimumAge) }
+    var isMinor: Bool { !isAtLeast(Self.adultAge) }
+    var isAdult: Bool { isAtLeast(Self.adultAge) }
+
+    /// The day they turn 18, as "YYYY-MM-DD". Saved on an athlete's team member document, so
+    /// coaches' phones know who gets youth protections without seeing the birthday itself.
+    var adultOn: String {
+        String(format: "%04d-%02d-%02d", year + Self.adultAge, month, day)
+    }
+
+    /// The latest birthday someone can pick to be at least this old today. Later days are
+    /// grayed out in the date picker.
+    static func latest(forAge years: Int, calendar: Calendar = .current) -> Date {
+        calendar.date(byAdding: .year, value: -years, to: calendar.startOfDay(for: .now)) ?? .now
+    }
+
+    /// The oldest birthday offered.
+    static var earliest: Date {
+        Calendar.current.date(byAdding: .year, value: -100, to: .now) ?? .distantPast
+    }
+
+    /// Who gets youth protections, from the "YYYY-MM-DD" day they turn 18 (today's date in the
+    /// same form sorts before it while they're under 18).
+    static func isMinor(adultOn: String?, on date: Date = .now, calendar: Calendar = .current) -> Bool? {
+        guard let adultOn else { return nil }
+        let today = calendar.dateComponents([.year, .month, .day], from: date)
+        let todayString = String(format: "%04d-%02d-%02d", today.year ?? 0, today.month ?? 0, today.day ?? 0)
+        return todayString < adultOn
     }
 }
 
@@ -82,6 +116,13 @@ enum QuietHours {
     static func isOpen(at date: Date = .now, calendar: Calendar = .current) -> Bool {
         let hour = calendar.component(.hour, from: date)
         return hour >= opens && hour < closes
+    }
+
+    /// When messages open again: the next 5 AM.
+    static func nextOpening(after date: Date = .now, calendar: Calendar = .current) -> Date {
+        let today = calendar.startOfDay(for: date)
+        let opening = calendar.date(byAdding: .hour, value: opens, to: today) ?? date
+        return opening > date ? opening : (calendar.date(byAdding: .day, value: 1, to: opening) ?? date)
     }
 
     /// "5 AM to 9 PM", in this phone's format.
@@ -99,8 +140,8 @@ enum QuietHours {
 enum YouthProtections {
     static let items: [(systemImage: String, title: String, detail: String)] = [
         ("person.2.fill", "No one-on-one messages with a coach", "Messages to coaches go to a chat with at least two of your coaches. You can add a parent too."),
-        ("clock", "Messages from 5 AM to 9 PM", "Chats with athletes under 18 are open from 5 AM to 9 PM. Team announcements can still be read any time."),
-        ("figure.and.child.holdinghands", "Parent accounts", "You can invite a parent or guardian to see your workouts, times, and team announcements. They can't change anything."),
+        ("clock", "Messages from 5 AM to 9 PM", "Messages sent after 9 PM wait until 5 AM to go out. Coaches can mark something urgent, like a change to the bus time."),
+        ("figure.and.child.holdinghands", "Parent accounts", "You can invite a parent or guardian to see your workouts, times, and team announcements. They can't change anything, and they don't see your notes to your coach."),
         ("hand.raised.fill", "Parents can turn off coach messages", "A parent can stop coach messages to you. Team announcements still come through."),
         ("archivebox.fill", "Messages are kept on record", "Removed messages stay on record, so your school or club can review them if needed."),
     ]

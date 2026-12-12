@@ -191,22 +191,29 @@ Do this outdoors with people running, if you can.
 
 Use a High school team for most of these. A1 is 16 (birth year), A2 is 19.
 
-- [ ] Sign-up: birth year is asked; a year that makes someone 12 or younger is refused; a coach or parent who would be under 18 is refused.
+- [ ] Sign-up: pick a role, then a birthday. Athletes can pick any date; a date under 13 shows "TracKing Isn't Available" after Continue, and Go Back lets them change it (nothing is saved). Coaches and parents can't pick one less than 18 years ago. Switching from athlete to coach clears a birthday that's now too recent.
 - [ ] Sign-up as an athlete under 18: the "Some features aren't available under 18" note shows, and its info button lists the protections.
-- [ ] An existing account without a birth year is asked for it once, then not again.
+- [ ] An existing account without a full birthday is asked for it once, then not again. An athlete account whose real birthday is under 13 can't get past it.
+- [ ] An athlete who turns 18 today (on a College team): one-on-one chats open for them today, not before.
 - [ ] Creating a team asks for the level (High school, College, Personal training); HC can change it in Profile > Team Level & Joining.
 - [ ] High school: A1 taps the compose button and gets "Message Your Coaches", not a list of coaches. The chat says every coach can read it.
 - [ ] High school with only HC on the team: group chats and coaches chats say chats need at least two coaches; announcements still post.
 - [ ] Add AC: the same chats open up without reopening the app.
 - [ ] HC taps "Message an Athlete" on A1: it opens "A1 & Coaches", not a private chat.
 - [ ] College team: A2 (19) still gets a one-on-one chat with a coach; A1 (16) gets the coaches chat.
-- [ ] Quiet hours: at 9:00 PM the composer is replaced by "Messages can be sent from 5 AM to 9 PM", for coaches and athletes, announcements included. At 5:00 AM it comes back.
+- [ ] Quiet hours: after 9:00 PM the composer says messages go out at 5:00 AM. Send one: it shows as a dashed "Sends at 5:00 AM" bubble only on your phone; press and hold > Don't Send takes it back. One left in place arrives for everyone by about 5:05 AM, with a notification.
+- [ ] Quiet hours as a coach: turn on Urgent and send: it goes now, with a red "Urgent" label and "Urgent:" in the notification. Athletes have no Urgent button.
+- [ ] A message waiting overnight in a chat that gets archived, or after a parent turns off coach messages, is dropped instead of sent.
 - [ ] Remove a message on a High school team: it shows "Message removed by …" for everyone; the text is kept in Firebase console. Deleting a chat archives it (Archived section), and nobody can post in it.
+- [ ] Delete a High school test team: in Firebase console, its chats, messages, and reports are still under teams/{id}, and retainedTeams/{id} shows a retainUntil 1 year out. No member can open them.
 - [ ] Head coach: Export Chat shares a transcript that includes removed messages.
 - [ ] Attach a workout to a message (the workout button in the composer): the bubble shows the workout. From the athlete's workout screen, "Ask Coaches About This" opens the coaches chat with the workout attached.
 - [ ] Chat tab as HC with 7+ chats: search, the filter menu (Unread, Groups, Athletes, Announcements), sections, and pinning all work.
+- [ ] Plans > Redeem Offer Code opens Apple's sheet; a TestFlight offer code turns on the Team plan for the head coach's team.
 - [ ] **Parents:** A1 opens Profile > Invite a Parent and shares the code; a new account picks "I'm a parent", enters it, and lands on A1's Today, History, Analytics, and Chat.
 - [ ] The parent can't edit times, check in, start timing, or post anywhere. They see announcements for A1's groups only, no group chats.
+- [ ] A1 checks in with a note: the parent sees the feel and soreness scores within a few seconds, but not the note.
+- [ ] Siblings: A2 makes a parent invite; the parent taps Profile > Add Another Athlete and enters it. Both names show under Your Athletes; tapping one switches Today, History, Analytics, and Chat to that athlete. An invite from another team is refused.
 - [ ] A1 (or a coach) taps Add Parents in A1's coaches chat: the parent can now read it, still can't post. Remove Parents hides it again.
 - [ ] Parent turns on "Turn Off Coach Messages": coaches can't post in A1's coaches chat (A1 still can, and gets announcements). Turning it off reopens it.
 - [ ] A used or 7-day-old parent invite is refused.

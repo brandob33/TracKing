@@ -4,6 +4,9 @@
 // team's athletes once ("Your coach posted the plan for the week of Mar 1"). Later sessions that
 // week and edits to existing ones don't notify. Coaches don't get it.
 //
+// Youth safety (bottom of the file): mirrorCheckInScores, sendScheduledMessages,
+// retainDeletedTeam, purgeRetainedTeams.
+//
 // notifyOnChatMessage: when someone posts in a team chat, push it to everyone else in that
 // chat. Who's in a chat matches the app (ChatStore / Chat.includes): every coach, plus athletes
 // on the team who match the chat's audience (whole team, a group, or picked by name). People who
@@ -13,6 +16,7 @@
 const {setGlobalOptions} = require("firebase-functions");
 const {onDocumentCreated, onDocumentDeleted, onDocumentWritten} = require("firebase-functions/v2/firestore");
 const {onCall, onRequest, HttpsError} = require("firebase-functions/v2/https");
+const {onSchedule} = require("firebase-functions/v2/scheduler");
 const fs = require("fs");
 const path = require("path");
 const logger = require("firebase-functions/logger");
@@ -26,17 +30,20 @@ initializeApp();
 
 /** Whether a team member is in a chat, the same way the app decides. A direct message is just
  * its coach and athlete. A coaches chat is one athlete and every coach, plus that athlete's
- * parents when the chat includes them. Parents only see announcements for their athlete's groups
- * and their athlete's coaches chat. */
-function isInChat(member, uid, chat) {
+ * parents when the chat includes them. Parents only get announcements for their athletes'
+ * groups, and their athletes' coaches chats. `members` maps every member ID to its data, to
+ * look up a parent's athletes (siblings too). */
+function isInChat(member, uid, chat, members = {}) {
   if (chat.isArchived === true) return false;
   if (chat.kind === "direct") {
     return uid === chat.directCoachID || uid === chat.directAthleteID;
   }
+  const parentOf = member.role === "parent" ?
+    (member.athleteIDs || (member.athleteID ? [member.athleteID] : [])) : [];
   if (chat.kind === "coaches") {
     if (member.role === "coach") return true;
     if (member.role === "parent") {
-      return chat.includeParents === true && member.athleteID === chat.coachesAthleteID;
+      return chat.includeParents === true && parentOf.includes(chat.coachesAthleteID);
     }
     return uid === chat.coachesAthleteID;
   }
@@ -45,9 +52,11 @@ function isInChat(member, uid, chat) {
   const groupIDs = chat.groupIDs || [];
   if (member.role === "parent") {
     if (chat.isAnnouncement !== true) return false;
-    return chat.isWholeTeam === true ||
-      groupIDs.includes(member.eventGroupID) ||
-      groupIDs.includes(member.genderGroupID);
+    return chat.isWholeTeam === true || parentOf.some((athleteID) => {
+      const athlete = members[athleteID];
+      return athlete && (groupIDs.includes(athlete.eventGroupID) || groupIDs.includes(athlete.genderGroupID) ||
+        (chat.memberIDs || []).includes(athleteID));
+    });
   }
   return chat.isWholeTeam === true ||
     (chat.memberIDs || []).includes(uid) ||
@@ -97,8 +106,9 @@ exports.notifyOnChatMessage = onDocumentCreated(
       const chat = chatDoc.data();
 
       const members = await db.collection(`teams/${teamID}/members`).get();
+      const byID = Object.fromEntries(members.docs.map((doc) => [doc.id, doc.data()]));
       const recipients = members.docs
-          .filter((doc) => doc.id !== message.senderID && isInChat(doc.data(), doc.id, chat))
+          .filter((doc) => doc.id !== message.senderID && isInChat(doc.data(), doc.id, chat, byID))
           .map((doc) => doc.id);
       if (recipients.length === 0) return;
 
@@ -114,13 +124,14 @@ exports.notifyOnChatMessage = onDocumentCreated(
       const mediaText = mediaKind === "video" ? "🎥 Video" : mediaKind === "image" ? "📷 Photo" : "";
       const text = String(message.text || mediaText || "New message");
       const sender = message.senderName || "Someone";
+      const urgent = message.urgent === true ? "Urgent: " : "";
       const notification = {
         // A direct message is titled with who sent it, like a text.
         title: chat.kind === "direct" ? sender :
           chat.kind === "coaches" ? (chat.name || "Coaches") : (chat.name || "Team chat"),
-        body: chat.kind === "direct" ?
+        body: urgent + (chat.kind === "direct" ?
           (text.length > 180 ? text.slice(0, 177) + "..." : text) :
-          `${sender}: ${text.length > 180 ? text.slice(0, 177) + "..." : text}`,
+          `${sender}: ${text.length > 180 ? text.slice(0, 177) + "..." : text}`),
       };
       const data = {chatID, teamID};
 
@@ -325,7 +336,10 @@ exports.verifyTeamSubscription = onCall({enforceAppCheck: true}, async (request)
     }, {merge: true});
   });
 
-  const expires = await applyToTeam(db, teamID, tx, !!tx.revocationDate, {environment, purchasedBy: uid});
+  // Offer codes (founding teams, free codes for coaches) arrive as the same products; keep which
+  // offer was used.
+  const offer = tx.offerIdentifier ? {offerType: tx.offerType || null, offerIdentifier: tx.offerIdentifier} : {};
+  const expires = await applyToTeam(db, teamID, tx, !!tx.revocationDate, {environment, purchasedBy: uid, ...offer});
   logger.info("team plan verified", {teamID, environment, expires});
   return {active: expires > Date.now(), expiresAt: expires};
 });
@@ -405,4 +419,153 @@ exports.countAthletes = onDocumentWritten("teams/{teamID}/members/{uid}", async 
     athleteCount: athletes.data().count,
     coachCount: coaches.data().count,
   });
+});
+
+// --- Youth safety ---
+
+// mirrorCheckInScores: parents see their athlete's check-in scores but not the note to the
+// coach. Firestore rules can't hide one field, so the scores are copied to `checkInScores`.
+exports.mirrorCheckInScores = onDocumentWritten("teams/{teamID}/checkIns/{checkInID}", async (event) => {
+  const {teamID, checkInID} = event.params;
+  const ref = getFirestore().doc(`teams/${teamID}/checkInScores/${checkInID}`);
+  const after = event.data.after.exists ? event.data.after.data() : null;
+  if (!after) {
+    await ref.delete();
+    return;
+  }
+  await ref.set({
+    workoutID: after.workoutID,
+    day: after.day,
+    athleteID: after.athleteID,
+    feel: after.feel,
+    soreness: after.soreness,
+    note: "",
+    updatedAt: after.updatedAt,
+  });
+});
+
+/** The chat rules the app and security rules apply, checked again when a waiting message goes
+ * out. Returns why it can't be sent, or null. */
+async function scheduledMessageProblem(db, teamID, chat, senderID) {
+  const team = await db.doc(`teams/${teamID}`).get();
+  if (!team.exists) return "team deleted";
+  const teamData = team.data();
+  const premium = teamData.planExpiresAt && teamData.planExpiresAt.toMillis() > Date.now();
+  if (!premium) return "team plan ended";
+  if (chat.isArchived === true) return "chat archived";
+  const sender = await db.doc(`teams/${teamID}/members/${senderID}`).get();
+  if (!sender.exists || sender.data().role === "parent" || sender.data().status === "pending") return "sender not on team";
+  const isCoach = sender.data().role === "coach";
+  if (chat.isAnnouncement === true && !isCoach) return "announcements are coach-only";
+
+  const athleteID = chat.kind === "coaches" ? chat.coachesAthleteID : chat.kind === "direct" ? chat.directAthleteID : "";
+  const protectsEveryone = (teamData.level || "highSchool") === "highSchool";
+  let athleteIsMinor = false;
+  if (athleteID) {
+    const athlete = await db.doc(`teams/${teamID}/members/${athleteID}`).get();
+    const adultOn = athlete.exists ? athlete.data().adultOn : null;
+    athleteIsMinor = !adultOn || new Date().toISOString().slice(0, 10) < adultOn;
+  }
+  if (chat.kind === "direct" && (protectsEveryone || athleteIsMinor)) return "no one-on-one chats with this athlete";
+  if (chat.isAnnouncement !== true && (protectsEveryone || athleteIsMinor) && (teamData.coachCount || 0) < 2) {
+    return "needs two coaches";
+  }
+  if (chat.kind === "coaches" && isCoach) {
+    const prefs = await db.doc(`teams/${teamID}/contactPrefs/${athleteID}`).get();
+    if (prefs.exists && prefs.data().noCoachMessages === true) return "parent turned off coach messages";
+  }
+  return null;
+}
+
+// sendScheduledMessages: messages sent during quiet hours (9 PM to 5 AM) wait in
+// chats/{chat}/scheduled until 5 AM on the sender's phone. Every 5 minutes, this posts the ones
+// that are due, after checking the chat's rules again, as if they were sent then.
+exports.sendScheduledMessages = onSchedule("every 5 minutes", async () => {
+  const db = getFirestore();
+  const due = await db.collectionGroup("scheduled")
+      .where("sendAt", "<=", Timestamp.now())
+      .limit(200)
+      .get();
+  for (const doc of due.docs) {
+    const chatRef = doc.ref.parent.parent;
+    const teamID = chatRef.parent.parent.id;
+    const waiting = doc.data();
+    const chatDoc = await chatRef.get();
+    const problem = chatDoc.exists ?
+      await scheduledMessageProblem(db, teamID, chatDoc.data(), waiting.senderID) :
+      "chat deleted";
+    if (problem) {
+      logger.info("scheduled message dropped", {teamID, chatID: chatRef.id, problem});
+      await doc.ref.delete();
+      continue;
+    }
+    const message = {
+      text: waiting.text || "",
+      senderID: waiting.senderID,
+      senderName: waiting.senderName || "",
+      sentAt: FieldValue.serverTimestamp(),
+    };
+    if (waiting.media) message.media = waiting.media;
+    if (waiting.workout) message.workout = waiting.workout;
+    const preview = message.text ||
+      (waiting.media ? (waiting.media.kind === "video" ? "🎥 Video" : "📷 Photo") :
+        waiting.workout ? `About ${waiting.workout.title}` : "");
+    const batch = db.batch();
+    batch.set(chatRef.collection("messages").doc(), message);
+    batch.update(chatRef, {
+      lastMessageText: String(preview).slice(0, 200),
+      lastSenderName: message.senderName,
+      lastSenderID: message.senderID,
+      lastMessageAt: FieldValue.serverTimestamp(),
+    });
+    batch.delete(doc.ref);
+    await batch.commit();
+  }
+  if (due.size > 0) logger.info("scheduled messages sent", {count: due.size});
+});
+
+// How long chats, messages, reports, and photos kept on record stay after a team is deleted,
+// so they can be pulled in case of an incident. See SAFETY_OPERATIONS.md.
+const RETENTION_YEARS = 1;
+
+// retainDeletedTeam: the app deletes a team's plan and times, but chats kept on record and
+// reports stay (the security rules refuse deleting them). No one on the team can read them once
+// the team is gone. This notes when to purge them.
+exports.retainDeletedTeam = onDocumentDeleted("teams/{teamID}", async (event) => {
+  const team = event.data && event.data.data();
+  const retainUntil = new Date();
+  retainUntil.setFullYear(retainUntil.getFullYear() + RETENTION_YEARS);
+  await getFirestore().doc(`retainedTeams/${event.params.teamID}`).set({
+    name: (team && team.name) || "",
+    level: (team && team.level) || "highSchool",
+    headCoachID: (team && (team.headCoachID || team.createdBy)) || "",
+    deletedAt: FieldValue.serverTimestamp(),
+    retainUntil: Timestamp.fromDate(retainUntil),
+  });
+  logger.info("deleted team's records retained", {teamID: event.params.teamID});
+});
+
+// purgeRetainedTeams: once a deleted team's retention period is over, delete what was kept:
+// everything left under teams/{team} in Firestore and its chat photos and videos in Storage.
+// A team under a legal hold (retainedTeams/{team}.legalHold == true) is skipped.
+exports.purgeRetainedTeams = onSchedule("every day 03:00", async () => {
+  const db = getFirestore();
+  const expired = await db.collection("retainedTeams")
+      .where("retainUntil", "<=", Timestamp.now())
+      .limit(20)
+      .get();
+  for (const doc of expired.docs) {
+    if (doc.data().legalHold === true) continue;
+    const teamID = doc.id;
+    const teamRef = db.doc(`teams/${teamID}`);
+    if ((await teamRef.get()).exists) {
+      // The ID came back into use; nothing to purge.
+      await doc.ref.delete();
+      continue;
+    }
+    await db.recursiveDelete(teamRef);
+    await getStorage().bucket().deleteFiles({prefix: `teams/${teamID}/`});
+    await doc.ref.delete();
+    logger.info("retained team purged", {teamID});
+  }
 });

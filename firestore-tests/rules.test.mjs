@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
-import { addDoc, Timestamp } from 'firebase/firestore';
+import { addDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
 
 const TEAM = 'team1';
 const OTHER_TEAM = 'team2';
@@ -30,7 +30,9 @@ beforeEach(async () => {
   await env.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore();
     await setDoc(doc(db, 'users/coach'), { name: 'Coach', role: 'coach', teamID: TEAM });
-    await setDoc(doc(db, 'users/athlete'), { name: 'Athlete', role: 'athlete', teamID: TEAM });
+    // Both athletes are adults; the youth protection tests make one younger.
+    await setDoc(doc(db, 'users/athlete'), { name: 'Athlete', role: 'athlete', teamID: TEAM, birthYear: 2000, birthMonth: 6, birthDay: 15 });
+    await setDoc(doc(db, 'users/athlete2'), { name: 'Athlete 2', role: 'athlete', teamID: TEAM, birthYear: 2001, birthMonth: 1, birthDay: 2 });
     // team1 is on the Team plan, so chat and coach invites work; see 'team plan' for Free.
     await setDoc(doc(db, `teams/${TEAM}`), { name: 'Team', joinCode: CODE, createdBy: 'coach', coachCount: 2, planExpiresAt: Timestamp.fromMillis(Date.now() + 86400000) });
     await setDoc(doc(db, `joinCodes/${CODE}`), { teamID: TEAM });
@@ -247,6 +249,8 @@ describe('chats', () => {
   });
 
   test('only coaches make, change, and delete chats', async () => {
+    // Deleting only happens outside youth protections (see 'youth protections').
+    await setTeam({ level: 'college' });
     await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/chats/new`), { name: 'Mine', audience: ['team'], isAnnouncement: false }));
     await assertFails(updateDoc(doc(as('athlete'), `teams/${TEAM}/chats/men`), { audience: ['team'] }));
     await assertSucceeds(setDoc(doc(as('coach'), `teams/${TEAM}/chats/new`), { name: 'New', audience: ['team'], isAnnouncement: false }));
@@ -311,6 +315,8 @@ describe('chats', () => {
   });
 
   test("messages can't be edited; senders and coaches delete them", async () => {
+    // Deleting only happens outside youth protections (see 'youth protections').
+    await setTeam({ level: 'college' });
     await assertFails(updateDoc(doc(as('coach'), `teams/${TEAM}/chats/men/messages/m1`), { text: 'Changed' }));
     await assertFails(deleteDoc(doc(as('athlete'), `teams/${TEAM}/chats/men/messages/m1`)));
     await assertSucceeds(deleteDoc(doc(as('coach'), `teams/${TEAM}/chats/men/messages/m1`)));
@@ -442,6 +448,8 @@ describe('chat reports', () => {
     await assertFails(getDoc(doc(as('asst'), `teams/${TEAM}/reports/r1`)));
     await assertSucceeds(getDocs(collection(as('coach'), `teams/${TEAM}/reports`)));
     await assertSucceeds(updateDoc(doc(as('coach'), `teams/${TEAM}/reports/r1`), { status: 'resolved' }));
+    // Reports are kept on record.
+    await assertFails(deleteDoc(doc(as('coach'), `teams/${TEAM}/reports/r1`)));
   });
 });
 
@@ -567,7 +575,8 @@ describe('youth protections', () => {
 
   test('on a college team, an athlete who may be under 18 still gets no direct messages', async () => {
     await setTeam({ level: 'college' });
-    await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), `teams/${TEAM}/members/athlete`), { isMinor: true }));
+    const year = new Date().getUTCFullYear();
+    await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), 'users/athlete'), { birthYear: year - 16 }));
     await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/chats/dm_asst_athlete`), dm('athlete')));
     await assertSucceeds(setDoc(doc(as('athlete2'), `teams/${TEAM}/chats/dm_asst_athlete2`), dm('athlete2', 'asst', 'athlete2')));
   });
@@ -607,7 +616,7 @@ describe('youth protections', () => {
     await assertSucceeds(post('athlete', 'coaches_athlete'));
   });
 
-  test('in a chat kept on record, removing a message hides it and only the head coach deletes', async () => {
+  test('in a chat kept on record, removing a message hides it and no one deletes it', async () => {
     await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), `teams/${TEAM}/chats/men/messages/fromAthlete`), { text: 'Hi', senderID: 'athlete', senderName: 'Athlete' }));
     const ref = (uid) => doc(as(uid), `teams/${TEAM}/chats/men/messages/fromAthlete`);
     await assertFails(deleteDoc(ref('asst')));
@@ -615,7 +624,8 @@ describe('youth protections', () => {
     await assertFails(updateDoc(ref('asst'), { text: 'Changed', removedBy: 'asst', removedByName: 'Asst', removedAt: Timestamp.now() }));
     await assertSucceeds(updateDoc(ref('asst'), { removedBy: 'asst', removedByName: 'Asst', removedAt: Timestamp.now() }));
     await assertFails(updateDoc(ref('coach'), { removedBy: 'coach', removedByName: 'Coach', removedAt: Timestamp.now() }));
-    await assertSucceeds(deleteDoc(ref('coach')));
+    await assertFails(deleteDoc(ref('coach')));
+    await assertFails(deleteDoc(doc(as('coach'), `teams/${TEAM}/chats/men`)));
   });
 
   test("new messages can't arrive already removed, and can name a workout", async () => {
@@ -670,6 +680,16 @@ describe('youth protections', () => {
     });
     const db = as('parent');
     await assertSucceeds(getDoc(doc(db, `teams/${TEAM}/results/coachTime`)));
+    // Check-in scores come from the server's copy, without the note to the coach.
+    await env.withSecurityRulesDisabled(async (c) => {
+      const admin = c.firestore();
+      await setDoc(doc(admin, `teams/${TEAM}/checkIns/w1_athlete`), { workoutID: 'w1', athleteID: 'athlete', feel: 7, soreness: 3, note: 'Private', day: Timestamp.now(), updatedAt: Timestamp.now() });
+      await setDoc(doc(admin, `teams/${TEAM}/checkInScores/w1_athlete`), { workoutID: 'w1', athleteID: 'athlete', feel: 7, soreness: 3, note: '', day: Timestamp.now(), updatedAt: Timestamp.now() });
+    });
+    await assertFails(getDoc(doc(db, `teams/${TEAM}/checkIns/w1_athlete`)));
+    await assertSucceeds(getDoc(doc(db, `teams/${TEAM}/checkInScores/w1_athlete`)));
+    await assertFails(setDoc(doc(db, `teams/${TEAM}/checkInScores/w1_athlete`), { feel: 1 }));
+    await assertFails(getDoc(doc(as('athlete2'), `teams/${TEAM}/checkInScores/w1_athlete`)));
     await assertFails(getDoc(doc(db, `teams/${TEAM}/results/otherTime`)));
     await assertFails(updateDoc(doc(db, `teams/${TEAM}/results/coachTime`), { seconds: 10 }));
     await assertSucceeds(getDoc(doc(db, `teams/${TEAM}/chats/news`)));
@@ -694,9 +714,70 @@ describe('youth protections', () => {
     await assertFails(getDocs(collection(db, `teams/${TEAM}/chats`)));
   });
 
-  test('birth year is a whole number and stays once set', async () => {
-    await assertFails(updateDoc(doc(as('athlete'), 'users/athlete'), { birthYear: '2010' }));
-    await assertSucceeds(updateDoc(doc(as('athlete'), 'users/athlete'), { birthYear: 2010 }));
-    await assertFails(updateDoc(doc(as('athlete'), 'users/athlete'), { birthYear: 2000 }));
+  test('a birthday is set once, as whole numbers, 13+ for athletes and 18+ for coaches and parents', async () => {
+    const year = new Date().getUTCFullYear();
+    const db = as('newbie');
+    await assertFails(updateDoc(doc(db, 'users/newbie'), { birthYear: '2010', birthMonth: 1, birthDay: 1 }));
+    await assertFails(updateDoc(doc(db, 'users/newbie'), { birthYear: year - 12, birthMonth: 1, birthDay: 1 }));
+    await assertFails(updateDoc(doc(db, 'users/newbie'), { birthYear: year - 15 }));
+    await assertSucceeds(updateDoc(doc(db, 'users/newbie'), { birthYear: year - 15, birthMonth: 1, birthDay: 1 }));
+    await assertFails(updateDoc(doc(db, 'users/newbie'), { birthYear: year - 20 }));
+    await assertFails(updateDoc(doc(db, 'users/newbie'), { birthDay: 2 }));
+    // Coaches and parents must be adults.
+    await assertFails(setDoc(doc(as('kid'), 'users/kid'), { name: 'Kid', role: 'coach', birthYear: year - 17, birthMonth: 1, birthDay: 1 }));
+    await assertSucceeds(setDoc(doc(as('grownup'), 'users/grownup'), { name: 'Grown Up', role: 'parent', birthYear: year - 40, birthMonth: 1, birthDay: 1 }));
+  });
+
+  test("an athlete's adultOn copy must match their birthday", async () => {
+    const ref = doc(as('athlete'), `teams/${TEAM}/members/athlete`);
+    await assertFails(updateDoc(ref, { adultOn: '2001-01-01' }));
+    await assertSucceeds(updateDoc(ref, { adultOn: '2018-06-15' }));
+    await assertFails(updateDoc(doc(as('coach'), `teams/${TEAM}/members/athlete`), { adultOn: '2030-01-01' }));
+  });
+
+  test('a parent follows siblings on the same team, adding each with an invite, and switches', async () => {
+    await addParent();
+    await env.withSecurityRulesDisabled(async (c) => {
+      const db = c.firestore();
+      await setDoc(doc(db, `teams/${TEAM}/parentInvites/SIB22222`), { athleteID: 'athlete2', createdBy: 'athlete2', createdAt: Timestamp.now(), expiresAt: later(), usedBy: null });
+      await setDoc(doc(db, `teams/${TEAM}/results/w1_s_1_athlete2`), { athleteID: 'athlete2', loggedByCoach: true, seconds: 13 });
+    });
+    const db = as('parent');
+    const me = doc(db, `teams/${TEAM}/members/parent`);
+    await assertFails(updateDoc(me, { athleteID: 'athlete2' }));
+    await assertFails(getDoc(doc(db, `teams/${TEAM}/results/otherTime`)));
+    const add = (athleteIDs) => {
+      const batch = writeBatch(db);
+      batch.update(me, { athleteIDs, athleteID: 'athlete2', inviteCode: 'SIB22222' });
+      batch.update(doc(db, `teams/${TEAM}/parentInvites/SIB22222`), { usedBy: 'parent' });
+      return batch.commit();
+    };
+    await assertFails(add(['athlete2']));
+    await assertSucceeds(add(['athlete', 'athlete2']));
+    await assertSucceeds(getDoc(doc(db, `teams/${TEAM}/results/otherTime`)));
+    await assertSucceeds(updateDoc(me, { athleteID: 'athlete' }));
+    await assertFails(updateDoc(me, { athleteID: 'asst' }));
+  });
+
+  test('during quiet hours a message can wait until 5 AM; only its sender sees or cancels it', async () => {
+    const inHours = (h) => Timestamp.fromMillis(Date.now() + h * 3600000);
+    const waiting = (uid, sendAt, extra = {}) => ({ text: 'Tomorrow', senderID: uid, senderName: uid === 'coach' ? 'Coach' : 'Athlete', sendAt, createdAt: serverTimestamp(), ...extra });
+    const ref = (uid, id) => doc(as(uid), `teams/${TEAM}/chats/men/scheduled/${id}`);
+    await assertSucceeds(setDoc(ref('athlete', 's1'), waiting('athlete', inHours(6))));
+    await assertFails(setDoc(ref('athlete', 's2'), waiting('athlete', inHours(20))));
+    await assertFails(setDoc(ref('athlete', 's3'), waiting('athlete', inHours(-1))));
+    await assertFails(setDoc(ref('athlete', 's4'), waiting('coach', inHours(6))));
+    await assertFails(setDoc(ref('athlete', 's5'), waiting('athlete', inHours(6), { urgent: true })));
+    await assertSucceeds(getDoc(ref('athlete', 's1')));
+    await assertFails(getDoc(ref('coach', 's1')));
+    await assertSucceeds(getDocs(query(collection(as('athlete'), `teams/${TEAM}/chats/men/scheduled`), where('senderID', '==', 'athlete'))));
+    await assertFails(updateDoc(ref('athlete', 's1'), { text: 'Changed' }));
+    await assertSucceeds(deleteDoc(ref('athlete', 's1')));
+  });
+
+  test('only coaches send a message marked urgent', async () => {
+    await assertSucceeds(post('coach', 'men', { urgent: true }));
+    await assertFails(post('athlete', 'men', { urgent: true }));
+    await assertFails(post('coach', 'men', { urgent: false }));
   });
 });

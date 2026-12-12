@@ -43,6 +43,8 @@ struct ContentView: View {
     @State private var chats = ChatStore()
     @State private var subscription = TeamSubscription()
     @State private var isShowingSplash = true
+    /// For a parent following siblings: whose data this phone holds now.
+    @State private var syncedParentAthleteID: String?
     @AppStorage(AthletePreview.key) private var isPreviewingAsAthlete = false
     /// The open tab, so a tapped chat notification can switch to Chat.
     @State private var selectedTab: AppTab = .workout
@@ -85,8 +87,8 @@ struct ContentView: View {
                         .buttonStyle(.borderedProminent)
                     Button("Sign Out", role: .destructive) { auth.signOut() }
                 }
-            case .ready where auth.needsBirthYear:
-                BirthYearPromptView()
+            case .ready where auth.needsBirthDate:
+                BirthDatePromptView()
             case .ready:
                 switch auth.account?.role {
                 case .coach? where AthletePreview.isAvailable && isPreviewingAsAthlete:
@@ -237,6 +239,15 @@ struct ContentView: View {
                 chats.stop()
                 return
             }
+            if let previous = syncedParentAthleteID, previous != athleteID {
+                // Switched to a sibling: clear the other athlete's plan and times first.
+                TeamSync.shared.stop()
+                chats.stop()
+                board.clearAll()
+                LocalTeamData.erase(in: modelContext, forgetDeviceAthlete: false)
+                linkDeviceAthlete()
+            }
+            syncedParentAthleteID = athleteID
             TeamSync.shared.start(teamID: teamID, uid: athleteID, access: .parent, context: modelContext)
             chats.start(teamID: teamID, uid: uid, access: .parent, level: level, linkedAthleteID: athleteID)
             return

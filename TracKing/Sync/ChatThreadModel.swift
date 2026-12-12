@@ -15,6 +15,8 @@ struct ChatMessage: Identifiable, Hashable {
     /// Who removed it, in a chat kept on record: the message stays, hidden behind a note.
     var removedBy: String?
     var removedByName: String?
+    /// Sent by a coach during quiet hours as urgent.
+    var isUrgent = false
 
     var isRemoved: Bool { removedBy != nil }
 
@@ -58,6 +60,22 @@ struct WorkoutReference: Hashable {
     }
 }
 
+/// A message waiting for quiet hours to end. Only its sender sees it; the server sends it at
+/// `sendAt` (see `sendScheduledMessages` in functions/index.js).
+struct ScheduledMessage: Identifiable, Hashable {
+    var id: String
+    var text: String
+    var sendAt: Date
+    var workout: WorkoutReference?
+    var media: ChatMedia?
+
+    var summary: String {
+        if !text.isEmpty { return text }
+        if let media { return media.summary }
+        return workout.map { "About \($0.title)" } ?? ""
+    }
+}
+
 /// The messages and read receipts of one open chat, kept live from Firestore.
 ///
 /// Read receipts are one document per person (`reads/{uid}`) holding when they last had the
@@ -73,6 +91,8 @@ final class ChatThreadModel {
     private(set) var messages: [ChatMessage] = []
     /// When each person last read the chat, by account ID.
     private(set) var reads: [String: Date] = [:]
+    /// This person's messages waiting for quiet hours to end.
+    private(set) var scheduled: [ScheduledMessage] = []
 
     @ObservationIgnored private let store: ChatStore
     @ObservationIgnored private var listeners: [ListenerRegistration] = []
@@ -97,10 +117,18 @@ final class ChatThreadModel {
         chat.map(store.canPost) ?? false
     }
 
-    /// Why sending is closed right now (two coaches, a parent's choice, or quiet hours).
+    /// Why sending is closed right now (two coaches or a parent's choice).
     var postingBlock: String? {
         chat.flatMap { store.postingBlock(in: $0) }
     }
+
+    /// Quiet hours: messages sent now wait until 5 AM, unless a coach marks one urgent.
+    var isQuietHours: Bool {
+        chat.map { store.isQuietHours(in: $0) } ?? false
+    }
+
+    /// Coaches can send an urgent message during quiet hours, like a change to the bus time.
+    var canSendUrgent: Bool { store.isCoach }
 
     // MARK: Listening
 
@@ -123,6 +151,14 @@ final class ChatThreadModel {
             guard let snapshot else { return }
             MainActor.assumeIsolated { self?.apply(reads: snapshot) }
         })
+        if let uid = store.uid {
+            listeners.append(ref.collection("scheduled")
+                .whereField("senderID", isEqualTo: uid)
+                .addSnapshotListener { [weak self] snapshot, _ in
+                    guard let snapshot else { return }
+                    MainActor.assumeIsolated { self?.apply(scheduled: snapshot) }
+                })
+        }
     }
 
     func stop() {
@@ -144,10 +180,32 @@ final class ChatThreadModel {
                 media: ChatMedia(data: data["media"] as? [String: Any]),
                 workout: WorkoutReference(data: data["workout"] as? [String: Any]),
                 removedBy: data["removedBy"] as? String,
-                removedByName: data["removedByName"] as? String
+                removedByName: data["removedByName"] as? String,
+                isUrgent: data["urgent"] as? Bool ?? false
             )
         }
         markRead()
+    }
+
+    private func apply(scheduled snapshot: QuerySnapshot) {
+        scheduled = snapshot.documents.compactMap { document in
+            let data = document.data()
+            guard let sendAt = (data["sendAt"] as? Timestamp)?.dateValue() else { return nil }
+            return ScheduledMessage(
+                id: document.documentID,
+                text: data["text"] as? String ?? "",
+                sendAt: sendAt,
+                workout: WorkoutReference(data: data["workout"] as? [String: Any]),
+                media: ChatMedia(data: data["media"] as? [String: Any])
+            )
+        }
+        .sorted { $0.sendAt < $1.sendAt }
+    }
+
+    /// Takes back a message that's waiting for quiet hours to end.
+    func cancel(_ message: ScheduledMessage) {
+        scheduled.removeAll { $0.id == message.id }
+        store.chatReference(id: chatID)?.collection("scheduled").document(message.id).delete()
     }
 
     private func apply(reads snapshot: QuerySnapshot) {
@@ -185,8 +243,9 @@ final class ChatThreadModel {
     }
 
     /// Sends a message, with a photo or video and a workout if there are. The file uploads
-    /// first, so the message only appears once its attachment is ready to show.
-    func send(_ text: String, attachment: ChatAttachment?, workout: WorkoutReference? = nil) async throws {
+    /// first, so the message only appears once its attachment is ready to show. During quiet
+    /// hours it waits until 5 AM instead, unless a coach sends it as urgent.
+    func send(_ text: String, attachment: ChatAttachment?, workout: WorkoutReference? = nil, urgent: Bool = false) async throws {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count <= Self.maxLength, canPost, postingBlock == nil,
               !trimmed.isEmpty || attachment != nil || workout != nil else { return }
@@ -213,6 +272,20 @@ final class ChatThreadModel {
         ]
         if let media { fields["media"] = media.fields }
         if let workout { fields["workout"] = workout.fields }
+
+        if isQuietHours {
+            if urgent, canSendUrgent {
+                fields["urgent"] = true
+            } else {
+                // The server sends it at 5 AM, under the same rules, as if sent then.
+                fields.removeValue(forKey: "sentAt")
+                fields["sendAt"] = Timestamp(date: QuietHours.nextOpening())
+                fields["createdAt"] = FieldValue.serverTimestamp()
+                try await ref.collection("scheduled").document().setData(fields)
+                return
+            }
+        }
+
         let preview = trimmed.isEmpty ? (media?.summary ?? workout.map { "About \($0.title)" } ?? "") : trimmed
         let batch = ref.firestore.batch()
         batch.setData(fields, forDocument: ref.collection("messages").document())

@@ -8,6 +8,7 @@ struct TeamPlanView: View {
     @Environment(TeamSubscription.self) private var subscription
     @Environment(\.dismiss) private var dismiss
     @State private var isManaging = false
+    @State private var isRedeeming = false
 
     private var isHeadCoach: Bool { auth.access.isHeadCoach }
 
@@ -70,6 +71,11 @@ struct TeamPlanView: View {
                 }
             }
             .manageSubscriptionsSheet(isPresented: $isManaging)
+            // Founding-team prices and free codes for coaches are App Store offer codes. A
+            // redeemed code arrives as a normal purchase (TeamSubscription's Transaction.updates).
+            .offerCodeRedemption(isPresented: $isRedeeming) { _ in
+                Task { await subscription.refresh() }
+            }
             .task { await subscription.loadProducts() }
         }
     }
@@ -126,6 +132,8 @@ struct TeamPlanView: View {
                 Task { await subscription.restore() }
             }
             .disabled(subscription.isPurchasing)
+            Button("Redeem Offer Code") { isRedeeming = true }
+                .disabled(subscription.isPurchasing)
         } header: {
             Text("Upgrade")
         } footer: {
