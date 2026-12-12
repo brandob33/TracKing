@@ -4,7 +4,7 @@ Things to finish before TracKing goes to TestFlight or the App Store.
 
 ## Where things stand (updated 2026-12-12)
 
-Built: coach-only times, Analytics with check-in flags, athlete view, team chat (group chats, announcements, direct messages, photos and videos, read receipts, reporting, blocking, coach moderation), push notifications, head and assistant coaches with permissions, coach invites, join approval and code expiry, AI PDF import with a consent sheet, Library folders with Schedule Again, Focus mode with swiping and a GO delay, legal pages at trackingreps.com, and the Team plan (StoreKit subscriptions, checked by the server). 53/53 rules tests pass.
+Built: coach-only times, Analytics with check-in flags, athlete view, team chat (group chats, announcements, direct messages, photos and videos, read receipts, reporting, blocking, coach moderation), push notifications, head and assistant coaches with permissions, coach invites, join approval and code expiry, AI PDF import with a consent sheet, Library folders with Schedule Again, Focus mode with swiping and a GO delay, legal pages at trackingreps.com, and the Team plan (StoreKit subscriptions, checked by the server). Youth safety and parent accounts (built 2026-12-12, not compiled yet): team level, birth year (13+), coaches chats instead of one-on-one chats for minors, two coaches per chat, quiet hours 5 AM to 9 PM, messages kept on record, workout-linked messages, parent accounts (view only) with a no-contact switch, and chat search, filters, and pins. 67/67 rules tests pass.
 
 **Next, in order** (details in the sections below):
 
@@ -12,12 +12,17 @@ Built: coach-only times, Analytics with check-in flags, athlete view, team chat 
 2. ~~Deploy the Team plan~~ deployed 2026-12-12. It turned on the Free limits for every team, including the test team (chat, analytics, PDF import, and coach invites need the Team plan; Free teams take 5 athletes).
 3. **App Store Connect, for the Team plan:**
    - Create the app (bundle ID `BurnsDev.TracKing`) if it isn't there yet.
-   - Subscriptions: a group named "TracKing Team" with `BurnsDev.TracKing.team.monthly` ($14.99, 1 month) and `BurnsDev.TracKing.team.yearly` ($99.99, 1 year), each with a display name, description, and review screenshot.
+   - Subscriptions: a group named "TracKing Team" with `BurnsDev.TracKing.team.monthly` ($11.99, 1 month) and `BurnsDev.TracKing.team.yearly` ($99.99, 1 year), each with a display name, description, and review screenshot.
+   - Introductory offer on both: Free, 1 month (the 30-day trial starts when the coach subscribes).
+   - First-year price lock: after one year, raise prices to $19.99/month and $179.99/year with "Keep current price for existing subscribers" (Subscription Prices > Planned Price Changes). Anyone subscribed before then keeps $11.99 / $99.99 while their subscription stays active. The website and the plan screen say this.
+   - Founding 10 teams at $79.99/year: not built. If still wanted, use Offer Codes on the yearly plan (one-time codes, 1 year at $79.99), then renewals at $99.99.
    - App Information > App Store Server Notifications (Version 2): set Production and Sandbox URLs to `https://us-central1-tracking-1c17a.cloudfunctions.net/appStoreNotifications`.
    - Copy the app's Apple ID (App Information) into `APP_APPLE_ID` in `functions/index.js` and redeploy functions. Needed for App Store (production) purchases; TestFlight works without it.
    - Agreements, Tax, and Banking: the Paid Apps agreement must be active, or subscriptions won't load.
+3b. **Deploy the youth safety build** (after it compiles and passes TESTING.md 10b on TestFlight): `firebase deploy --only firestore:rules,firestore:indexes,functions`. Then set `coachCount` on existing teams by touching one coach member doc per team (or run a one-off script), since the server only recounts when a member changes. Until then, existing High school teams can't post in group chats. Teams without a `level` are treated as High school.
 4. **App Check:** App Attest looks registered in Firebase console > App Check; confirm the iOS app shows App Attest there before TestFlight.
-5. **Age:** rate the app 13+ in App Store Connect (the terms and sign-in say 13+, with a parent's or guardian's permission under 18).
+5. **Age:** rate the app 13+ in App Store Connect (the terms and sign-in say 13+, with a parent's or guardian's permission under 18). Adopt Apple's Declared Age Range API (iOS 26) alongside the birth year; Texas's app store age law is in effect. See `SAFETY_OPERATIONS.md`.
+5b. **Safety operations:** read `SAFETY_OPERATIONS.md` and set up the report inbox, the removal request form, and the NCMEC registration before beta. Have an attorney review the youth safety design before the App Store launch.
 6. **TestFlight round on real phones:** everything in `TESTING.md`, including the Team plan (TestFlight purchases are free).
 7. **App Store listing:** privacy URL `https://trackingreps.com/privacy/`, support URL `https://trackingreps.com/support/`, App Privacy answers (see Account, data, and rules), and screenshots.
 

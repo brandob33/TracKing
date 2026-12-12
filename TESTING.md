@@ -175,7 +175,7 @@ Do this outdoors with people running, if you can.
 - [ ] Announcement chat: A1 can read but not post.
 - [ ] Read receipts: "Seen by" updates when A1 opens the chat; Info lists who has and hasn't seen it.
 - [ ] Unread dots and the tab badge clear when a chat is opened.
-- [ ] **Direct messages:** HC starts one with A1; A1 starts one with AC; both sides reply. Starting again opens the same conversation.
+- [ ] **Direct messages (College or Personal training team, adult athletes only):** HC starts one with A1; A1 starts one with AC; both sides reply. Starting again opens the same conversation.
 - [ ] HC sees AC's DMs under "Staff Direct Messages"; A2 can't see them; AC doesn't see HC's DMs listed.
 - [ ] **Photos and videos:** a photo, a photo with text, and the 20-second video show on the other phone; tap opens full screen; the video plays.
 - [ ] ⚠️ The 70-second video is refused with a clear message.
@@ -186,6 +186,31 @@ Do this outdoors with people running, if you can.
 - [ ] Deleting: any coach deletes an athlete's message; only the head coach or a chat coach deletes another coach's; athletes delete only their own.
 - [ ] ⚠️ A message at the 2,000-character limit sends; longer can't.
 - [ ] ⚠️ Emoji, links, and line breaks show correctly.
+
+## 10b. Youth safety and parents (Team plan)
+
+Use a High school team for most of these. A1 is 16 (birth year), A2 is 19.
+
+- [ ] Sign-up: birth year is asked; a year that makes someone 12 or younger is refused; a coach or parent who would be under 18 is refused.
+- [ ] Sign-up as an athlete under 18: the "Some features aren't available under 18" note shows, and its info button lists the protections.
+- [ ] An existing account without a birth year is asked for it once, then not again.
+- [ ] Creating a team asks for the level (High school, College, Personal training); HC can change it in Profile > Team Level & Joining.
+- [ ] High school: A1 taps the compose button and gets "Message Your Coaches", not a list of coaches. The chat says every coach can read it.
+- [ ] High school with only HC on the team: group chats and coaches chats say chats need at least two coaches; announcements still post.
+- [ ] Add AC: the same chats open up without reopening the app.
+- [ ] HC taps "Message an Athlete" on A1: it opens "A1 & Coaches", not a private chat.
+- [ ] College team: A2 (19) still gets a one-on-one chat with a coach; A1 (16) gets the coaches chat.
+- [ ] Quiet hours: at 9:00 PM the composer is replaced by "Messages can be sent from 5 AM to 9 PM", for coaches and athletes, announcements included. At 5:00 AM it comes back.
+- [ ] Remove a message on a High school team: it shows "Message removed by …" for everyone; the text is kept in Firebase console. Deleting a chat archives it (Archived section), and nobody can post in it.
+- [ ] Head coach: Export Chat shares a transcript that includes removed messages.
+- [ ] Attach a workout to a message (the workout button in the composer): the bubble shows the workout. From the athlete's workout screen, "Ask Coaches About This" opens the coaches chat with the workout attached.
+- [ ] Chat tab as HC with 7+ chats: search, the filter menu (Unread, Groups, Athletes, Announcements), sections, and pinning all work.
+- [ ] **Parents:** A1 opens Profile > Invite a Parent and shares the code; a new account picks "I'm a parent", enters it, and lands on A1's Today, History, Analytics, and Chat.
+- [ ] The parent can't edit times, check in, start timing, or post anywhere. They see announcements for A1's groups only, no group chats.
+- [ ] A1 (or a coach) taps Add Parents in A1's coaches chat: the parent can now read it, still can't post. Remove Parents hides it again.
+- [ ] Parent turns on "Turn Off Coach Messages": coaches can't post in A1's coaches chat (A1 still can, and gets announcements). Turning it off reopens it.
+- [ ] A used or 7-day-old parent invite is refused.
+- [ ] HC invites a parent from the roster (athlete > Invite a Parent).
 
 ## 11. Notifications
 

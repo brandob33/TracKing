@@ -32,7 +32,7 @@ beforeEach(async () => {
     await setDoc(doc(db, 'users/coach'), { name: 'Coach', role: 'coach', teamID: TEAM });
     await setDoc(doc(db, 'users/athlete'), { name: 'Athlete', role: 'athlete', teamID: TEAM });
     // team1 is on the Team plan, so chat and coach invites work; see 'team plan' for Free.
-    await setDoc(doc(db, `teams/${TEAM}`), { name: 'Team', joinCode: CODE, createdBy: 'coach', planExpiresAt: Timestamp.fromMillis(Date.now() + 86400000) });
+    await setDoc(doc(db, `teams/${TEAM}`), { name: 'Team', joinCode: CODE, createdBy: 'coach', coachCount: 2, planExpiresAt: Timestamp.fromMillis(Date.now() + 86400000) });
     await setDoc(doc(db, `joinCodes/${CODE}`), { teamID: TEAM });
     await setDoc(doc(db, `teams/${TEAM}/members/coach`), { name: 'Coach', role: 'coach', eventGroupID: '', genderGroupID: '' });
     await setDoc(doc(db, `teams/${TEAM}/members/athlete`), { name: 'Athlete', role: 'athlete', eventGroupID: 'shortSprint', genderGroupID: 'men', joinCode: CODE });
@@ -67,6 +67,9 @@ beforeEach(async () => {
 });
 
 const as = (uid) => env.authenticatedContext(uid).firestore();
+
+// Team level, and other team fields only the server or setup writes.
+const setTeam = (fields) => env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), `teams/${TEAM}`), fields));
 
 describe('accounts', () => {
   test("the account type can't be changed", async () => {
@@ -251,6 +254,8 @@ describe('chats', () => {
   });
 
   test('either side starts a direct message between one coach and one athlete', async () => {
+    // Direct messages are only for teams without youth protections (see 'youth protections').
+    await setTeam({ level: 'college' });
     const dm = (by, coach = 'asst', athlete = 'athlete') => ({
       name: '', kind: 'direct', directCoachID: coach, directAthleteID: athlete,
       isAnnouncement: false, isWholeTeam: false, groupIDs: [], memberIDs: [athlete],
@@ -312,6 +317,8 @@ describe('chats', () => {
   });
 
   test("any coach deletes athletes' messages; only the head coach deletes another coach's", async () => {
+    // On a team without youth protections, removing a message deletes it.
+    await setTeam({ level: 'college' });
     await env.withSecurityRulesDisabled(async (c) => {
       const db = c.firestore();
       await setDoc(doc(db, `teams/${TEAM}/chats/men/messages/fromAthlete`), { text: 'Hi', senderID: 'athlete', senderName: 'Athlete' });
@@ -528,5 +535,168 @@ describe('team plan', () => {
       await updateDoc(doc(c.firestore(), `teams/${TEAM}`), { athleteCount: 40, planExpiresAt: Timestamp.fromMillis(Date.now() + 86400000) });
     });
     await assertSucceeds(join());
+  });
+});
+
+describe('youth protections', () => {
+  const later = () => Timestamp.fromMillis(Date.now() + 7 * 86400000);
+  const coachesChat = (by, athlete = 'athlete', includeParents = false) => ({
+    name: '', kind: 'coaches', coachesAthleteID: athlete, includeParents,
+    isAnnouncement: false, isWholeTeam: false, groupIDs: [], memberIDs: [athlete],
+    audience: [`athlete:${athlete}`], createdBy: by,
+  });
+  const dm = (by, coach = 'asst', athlete = 'athlete') => ({
+    name: '', kind: 'direct', directCoachID: coach, directAthleteID: athlete,
+    isAnnouncement: false, isWholeTeam: false, groupIDs: [], memberIDs: [athlete],
+    audience: [`athlete:${athlete}`], createdBy: by,
+  });
+  const post = (uid, chat, extra = {}) => addDoc(collection(as(uid), `teams/${TEAM}/chats/${chat}/messages`),
+    { text: 'Hi', senderID: uid, senderName: uid === 'coach' ? 'Coach' : uid === 'asst' ? 'Asst' : uid === 'athlete' ? 'Athlete' : 'Athlete 2', ...extra });
+
+  // A parent of `athlete`, joined with an invite.
+  const addParent = () => env.withSecurityRulesDisabled(async (c) => {
+    const db = c.firestore();
+    await setDoc(doc(db, 'users/parent'), { name: 'Parent', role: 'parent', teamID: TEAM });
+    await setDoc(doc(db, `teams/${TEAM}/members/parent`), { name: 'Parent', role: 'parent', athleteID: 'athlete', inviteCode: 'PAR11111', eventGroupID: 'shortSprint', genderGroupID: 'men' });
+  });
+
+  test('teams made before the level was asked count as high school: no direct messages', async () => {
+    await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/chats/dm_asst_athlete`), dm('athlete')));
+    await assertFails(setDoc(doc(as('asst'), `teams/${TEAM}/chats/dm_asst_athlete`), dm('asst')));
+  });
+
+  test('on a college team, an athlete who may be under 18 still gets no direct messages', async () => {
+    await setTeam({ level: 'college' });
+    await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), `teams/${TEAM}/members/athlete`), { isMinor: true }));
+    await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/chats/dm_asst_athlete`), dm('athlete')));
+    await assertSucceeds(setDoc(doc(as('athlete2'), `teams/${TEAM}/chats/dm_asst_athlete2`), dm('athlete2', 'asst', 'athlete2')));
+  });
+
+  test('an athlete starts their own coaches chat, and every coach reads and replies', async () => {
+    await assertSucceeds(setDoc(doc(as('athlete'), `teams/${TEAM}/chats/coaches_athlete`), coachesChat('athlete')));
+    await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/chats/coaches_athlete2`), coachesChat('athlete', 'athlete2')));
+    await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/chats/other`), coachesChat('athlete')));
+    await assertSucceeds(post('athlete', 'coaches_athlete'));
+    await assertSucceeds(post('asst', 'coaches_athlete'));
+    await assertSucceeds(getDoc(doc(as('coach'), `teams/${TEAM}/chats/coaches_athlete`)));
+    await assertFails(getDoc(doc(as('athlete2'), `teams/${TEAM}/chats/coaches_athlete`)));
+  });
+
+  test('chats with protected athletes need two coaches on the team; announcements do not', async () => {
+    await setTeam({ coachCount: 1 });
+    await assertFails(post('coach', 'men'));
+    await assertFails(post('athlete', 'men'));
+    await assertSucceeds(post('coach', 'news'));
+    await setTeam({ coachCount: 2 });
+    await assertSucceeds(post('athlete', 'men'));
+  });
+
+  test('only the server sets the coach count', async () => {
+    await assertFails(updateDoc(doc(as('coach'), `teams/${TEAM}`), { coachCount: 5 }));
+  });
+
+  test("a parent's no-contact choice stops coaches posting in that athlete's coaches chat", async () => {
+    await addParent();
+    await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), `teams/${TEAM}/chats/coaches_athlete`), coachesChat('athlete')));
+    const prefs = doc(as('parent'), `teams/${TEAM}/contactPrefs/athlete`);
+    await assertFails(setDoc(doc(as('parent'), `teams/${TEAM}/contactPrefs/athlete2`), { noCoachMessages: true, updatedBy: 'parent', updatedAt: Timestamp.now() }));
+    await assertFails(setDoc(doc(as('coach'), `teams/${TEAM}/contactPrefs/athlete`), { noCoachMessages: false, updatedBy: 'coach', updatedAt: Timestamp.now() }));
+    await assertSucceeds(setDoc(prefs, { noCoachMessages: true, updatedBy: 'parent', updatedAt: Timestamp.now() }));
+    await assertSucceeds(getDoc(doc(as('coach'), `teams/${TEAM}/contactPrefs/athlete`)));
+    await assertFails(post('coach', 'coaches_athlete'));
+    await assertSucceeds(post('athlete', 'coaches_athlete'));
+  });
+
+  test('in a chat kept on record, removing a message hides it and only the head coach deletes', async () => {
+    await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), `teams/${TEAM}/chats/men/messages/fromAthlete`), { text: 'Hi', senderID: 'athlete', senderName: 'Athlete' }));
+    const ref = (uid) => doc(as(uid), `teams/${TEAM}/chats/men/messages/fromAthlete`);
+    await assertFails(deleteDoc(ref('asst')));
+    await assertFails(deleteDoc(ref('athlete')));
+    await assertFails(updateDoc(ref('asst'), { text: 'Changed', removedBy: 'asst', removedByName: 'Asst', removedAt: Timestamp.now() }));
+    await assertSucceeds(updateDoc(ref('asst'), { removedBy: 'asst', removedByName: 'Asst', removedAt: Timestamp.now() }));
+    await assertFails(updateDoc(ref('coach'), { removedBy: 'coach', removedByName: 'Coach', removedAt: Timestamp.now() }));
+    await assertSucceeds(deleteDoc(ref('coach')));
+  });
+
+  test("new messages can't arrive already removed, and can name a workout", async () => {
+    await assertFails(post('athlete', 'men', { removedBy: 'athlete' }));
+    await assertSucceeds(post('athlete', 'men', { workout: { id: 'w1', title: 'Speed', day: Timestamp.now() } }));
+    await assertFails(post('athlete', 'men', { workout: { id: 'w1', title: 'Speed', day: Timestamp.now(), extra: 1 } }));
+  });
+
+  test('chats kept on record are archived, not deleted, and nobody posts in an archived chat', async () => {
+    await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), `teams/${TEAM}/members/asst`), { permissions: ['timing', 'chats'] }));
+    await assertFails(deleteDoc(doc(as('asst'), `teams/${TEAM}/chats/men`)));
+    await assertSucceeds(updateDoc(doc(as('asst'), `teams/${TEAM}/chats/men`), { isArchived: true }));
+    await assertFails(post('athlete', 'men'));
+    await assertFails(post('coach', 'men'));
+    await assertSucceeds(getDoc(doc(as('athlete'), `teams/${TEAM}/chats/men`)));
+  });
+
+  test('a parent joins with an open invite for one athlete, marking it used', async () => {
+    await env.withSecurityRulesDisabled(async (c) => {
+      const db = c.firestore();
+      await setDoc(doc(db, 'users/parent'), { name: 'Parent', role: 'parent' });
+      await setDoc(doc(db, `teams/${TEAM}/parentInvites/PAR11111`), { athleteID: 'athlete', createdBy: 'athlete', createdAt: Timestamp.now(), expiresAt: later(), usedBy: null });
+      await setDoc(doc(db, `teams/${TEAM}/parentInvites/OLD11111`), { athleteID: 'athlete', createdBy: 'athlete', createdAt: Timestamp.now(), expiresAt: Timestamp.fromMillis(Date.now() - 1000), usedBy: null });
+      await setDoc(doc(db, 'parentInviteCodes/PAR11111'), { teamID: TEAM });
+    });
+    const join = (code, athleteID = 'athlete') => {
+      const db = as('parent');
+      const batch = writeBatch(db);
+      batch.set(doc(db, `teams/${TEAM}/members/parent`), { name: 'Parent', role: 'parent', athleteID, inviteCode: code, eventGroupID: 'shortSprint', genderGroupID: 'men' });
+      batch.update(doc(db, `teams/${TEAM}/parentInvites/${code}`), { usedBy: 'parent' });
+      return batch.commit();
+    };
+    await assertFails(join('OLD11111'));
+    await assertFails(join('PAR11111', 'athlete2'));
+    await assertSucceeds(join('PAR11111'));
+  });
+
+  test('athletes make invites for themselves; coaches for anyone; parents and outsiders never', async () => {
+    const invite = (by, athleteID) => ({ athleteID, createdBy: by, createdAt: Timestamp.now(), expiresAt: later(), usedBy: null });
+    await assertSucceeds(setDoc(doc(as('athlete'), `teams/${TEAM}/parentInvites/AAA11111`), invite('athlete', 'athlete')));
+    await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/parentInvites/BBB11111`), invite('athlete', 'athlete2')));
+    await assertSucceeds(setDoc(doc(as('coach'), `teams/${TEAM}/parentInvites/CCC11111`), invite('coach', 'athlete2')));
+    await assertFails(setDoc(doc(as('otherCoach'), `teams/${TEAM}/parentInvites/DDD11111`), invite('otherCoach', 'athlete')));
+  });
+
+  test("a parent reads their athlete's times and announcements, never group chats, and never writes", async () => {
+    await addParent();
+    await env.withSecurityRulesDisabled(async (c) => {
+      const db = c.firestore();
+      await setDoc(doc(db, `teams/${TEAM}/chats/coaches_athlete`), coachesChat('athlete'));
+      await setDoc(doc(db, `teams/${TEAM}/chats/coaches_athlete2`), coachesChat('athlete2', 'athlete2', true));
+    });
+    const db = as('parent');
+    await assertSucceeds(getDoc(doc(db, `teams/${TEAM}/results/coachTime`)));
+    await assertFails(getDoc(doc(db, `teams/${TEAM}/results/otherTime`)));
+    await assertFails(updateDoc(doc(db, `teams/${TEAM}/results/coachTime`), { seconds: 10 }));
+    await assertSucceeds(getDoc(doc(db, `teams/${TEAM}/chats/news`)));
+    await assertFails(getDoc(doc(db, `teams/${TEAM}/chats/men`)));
+    await assertFails(getDoc(doc(db, `teams/${TEAM}/chats/coaches_athlete`)));
+    await assertFails(getDoc(doc(db, `teams/${TEAM}/chats/coaches_athlete2`)));
+    await assertFails(post('parent', 'news'));
+    // Once the athlete adds parents to their coaches chat, the parent reads it but doesn't post.
+    await assertSucceeds(updateDoc(doc(as('athlete'), `teams/${TEAM}/chats/coaches_athlete`), { includeParents: true }));
+    await assertSucceeds(getDoc(doc(db, `teams/${TEAM}/chats/coaches_athlete`)));
+    await assertFails(addDoc(collection(db, `teams/${TEAM}/chats/coaches_athlete/messages`), { text: 'Hi', senderID: 'parent', senderName: 'Parent' }));
+  });
+
+  test("a parent's queries for announcements and their athlete's coaches chat are allowed", async () => {
+    await addParent();
+    const db = as('parent');
+    await assertSucceeds(getDocs(query(collection(db, `teams/${TEAM}/chats`),
+      where('isAnnouncement', '==', true),
+      where('audience', 'array-contains-any', ['team', 'group:shortSprint', 'group:men', 'athlete:athlete']))));
+    await assertSucceeds(getDocs(query(collection(db, `teams/${TEAM}/chats`),
+      where('kind', '==', 'coaches'), where('coachesAthleteID', '==', 'athlete'), where('includeParents', '==', true))));
+    await assertFails(getDocs(collection(db, `teams/${TEAM}/chats`)));
+  });
+
+  test('birth year is a whole number and stays once set', async () => {
+    await assertFails(updateDoc(doc(as('athlete'), 'users/athlete'), { birthYear: '2010' }));
+    await assertSucceeds(updateDoc(doc(as('athlete'), 'users/athlete'), { birthYear: 2010 }));
+    await assertFails(updateDoc(doc(as('athlete'), 'users/athlete'), { birthYear: 2000 }));
   });
 });

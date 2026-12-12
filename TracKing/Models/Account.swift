@@ -20,6 +20,12 @@ struct UserAccount: Codable, Equatable {
     var createdAt: Date = .now
     /// People this person blocked in chat, by account ID. Their messages are hidden from them.
     var blockedIDs: [String]?
+    /// Asked at sign-up: no one under 13, coaches and parents 18 or older, and youth
+    /// protections for athletes under 18. Accounts made before it was asked set it once.
+    var birthYear: Int?
+
+    /// Whether youth protections apply to this person (see `BirthYear.isMinor`).
+    var isMinor: Bool { birthYear.map(BirthYear.isMinor) ?? false }
 }
 
 /// `teams/{teamID}`: a team, and the code athletes type to join it.
@@ -40,6 +46,11 @@ struct Team: Codable, Equatable {
     var planExpiresAt: Date?
     /// Athletes on the team or waiting for approval, counted by the server.
     var athleteCount: Int?
+    /// High school, college, or personal training (`TeamLevel`). Teams made before it was
+    /// asked count as high school, which has the most protections.
+    var level: String?
+
+    var teamLevel: TeamLevel { level.flatMap(TeamLevel.init) ?? .highSchool }
 
     /// Free teams have up to this many athletes.
     static let freeAthleteLimit = 5
@@ -82,8 +93,13 @@ struct TeamMember: Codable, Hashable {
     var status: String?
     /// What an assistant coach may do, as `CoachPermission` raw values. The head coach has all.
     var permissions: [String]?
-    /// The coach invite an assistant joined with.
+    /// The coach invite an assistant joined with, or the parent invite a parent joined with.
     var inviteCode: String?
+    /// The athlete may be under 18, so youth protections apply to them on any team.
+    var isMinor: Bool?
+    /// For a parent: the athlete they follow. Parents see that athlete's plan and times, and
+    /// can't change anything.
+    var athleteID: String?
 
     var isPending: Bool { status == TeamMember.pending }
 
@@ -148,6 +164,10 @@ struct TeamAccess: Equatable {
     var isCoach: Bool { role == .coach }
 
     static let athlete = TeamAccess(role: .athlete, isHeadCoach: false, permissions: [])
+    /// A parent: sees their athlete's plan, times, and announcements, and changes nothing.
+    static let parent = TeamAccess(role: .parent, isHeadCoach: false, permissions: [])
+
+    var isParent: Bool { role == .parent }
     /// Full access, for previews and teams made before assistant coaches.
     static let headCoach = TeamAccess(role: .coach, isHeadCoach: true, permissions: Set(CoachPermission.allCases))
 }
@@ -159,6 +179,9 @@ enum AccountError: LocalizedError {
     case noInviteForCode
     case inviteUsed
     case inviteExpired
+    case noParentInviteForCode
+    case tooYoung
+    case adultsOnly
     case notSignedIn
     case appleSignInFailed
     case googleSignInFailed
@@ -171,6 +194,9 @@ enum AccountError: LocalizedError {
         case .noInviteForCode: "No coach invite uses that code. Check it with your head coach."
         case .inviteUsed: "That invite has already been used. Ask your head coach for a new one."
         case .inviteExpired: "That invite has expired. Ask your head coach for a new one."
+        case .noParentInviteForCode: "No parent invite uses that code. Ask your athlete or their coach for a new one."
+        case .tooYoung: "TracKing is for ages \(BirthYear.minimumAge) and up."
+        case .adultsOnly: "Coach and parent accounts are for adults 18 and older. Athletes can pick I'm an athlete."
         case .notSignedIn: "You're signed out. Sign in and try again."
         case .appleSignInFailed: "Sign in with Apple didn't finish. Try again."
         case .googleSignInFailed: "Google sign-in didn't finish. Try again."
@@ -372,6 +398,7 @@ final class AuthModel {
     }
 
     var access: TeamAccess {
+        if account?.role == .parent { return .parent }
         guard account?.role == .coach else { return .athlete }
         // A coach not on a team yet plans on their own phone, with everything.
         guard account?.teamID != nil else { return .headCoach }
@@ -382,6 +409,19 @@ final class AuthModel {
     /// An athlete who asked to join and is waiting for a coach.
     var isPendingApproval: Bool {
         member?.isPending ?? false
+    }
+
+    /// For a parent: the athlete they follow, once they've joined with an invite.
+    var linkedAthleteID: String? {
+        account?.role == .parent ? member?.athleteID : nil
+    }
+
+    /// For a parent: the name of the athlete they follow.
+    private(set) var linkedAthleteName: String?
+
+    /// The account was made before sign-up asked for a birth year.
+    var needsBirthYear: Bool {
+        account != nil && account?.birthYear == nil
     }
 
     /// Loads the team and this person's member document, then keeps them current.
@@ -412,12 +452,25 @@ final class AuthModel {
             MainActor.assumeIsolated {
                 if snapshot.exists {
                     self?.member = try? snapshot.data(as: TeamMember.self)
+                    self?.loadLinkedAthleteName()
                 } else if !snapshot.metadata.isFromCache {
                     // Removed by a coach, or a join request was declined.
                     self?.leftTeam(teamID)
                 }
             }
         })
+    }
+
+    /// A parent's screens are titled with their athlete's name.
+    private func loadLinkedAthleteName() {
+        guard let teamID = account?.teamID, let athleteID = linkedAthleteID else {
+            linkedAthleteName = nil
+            return
+        }
+        Task {
+            let snapshot = try? await db.collection("teams").document(teamID).collection("members").document(athleteID).getDocument()
+            linkedAthleteName = snapshot?.data()?["name"] as? String
+        }
     }
 
     private func stopListeningToTeam() {
@@ -525,22 +578,52 @@ final class AuthModel {
 
     // MARK: Account and team
 
-    /// Saves the account type and name. Team setup comes next, or later from Team or Profile.
-    func createAccount(name: String, role: AppRole) async throws {
+    /// Saves the account type, name, and birth year. Team setup comes next, or later from Team
+    /// or Profile. No one under 13 can make an account, and coaches and parents must be adults.
+    func createAccount(name: String, role: AppRole, birthYear: Int) async throws {
         guard let uid else { throw AccountError.notSignedIn }
-        let account = UserAccount(name: name, role: role)
+        try Self.check(birthYear: birthYear, role: role)
+        let account = UserAccount(name: name, role: role, birthYear: birthYear)
         let batch = db.batch()
         try batch.setData(from: account, forDocument: db.collection("users").document(uid))
         try await batch.commit()
         self.account = account
     }
 
+    /// The sign-up age rules: 13 and up, and 18 and up for coaches and parents.
+    static func check(birthYear: Int, role: AppRole) throws {
+        if BirthYear.isTooYoung(birthYear) { throw AccountError.tooYoung }
+        if role != .athlete, !BirthYear.isAdult(birthYear) { throw AccountError.adultsOnly }
+    }
+
+    /// For accounts made before sign-up asked: saves the birth year once, and tells the team
+    /// whether youth protections apply.
+    func setBirthYear(_ year: Int) async throws {
+        guard let uid, let account else { throw AccountError.notSignedIn }
+        if BirthYear.isTooYoung(year) { throw AccountError.tooYoung }
+        let batch = db.batch()
+        batch.setData(["birthYear": year], forDocument: db.collection("users").document(uid), merge: true)
+        if let teamID = account.teamID, account.role == .athlete {
+            batch.setData(["isMinor": BirthYear.isMinor(year)], forDocument: db.collection("teams").document(teamID).collection("members").document(uid), merge: true)
+        }
+        try await batch.commit()
+        self.account?.birthYear = year
+    }
+
+    /// Changes whether the team is high school, college, or personal training. Head coach only.
+    func setTeamLevel(_ level: TeamLevel) async throws {
+        guard let teamID = account?.teamID else { throw AccountError.notSignedIn }
+        try await db.collection("teams").document(teamID).updateData(["level": level.rawValue])
+        team?.level = level.rawValue
+    }
+
     /// Makes a team with this coach on it, and a join code for their athletes.
-    func createTeam(named name: String) async throws {
+    func createTeam(named name: String, level: TeamLevel) async throws {
         guard let uid, let account else { throw AccountError.notSignedIn }
         let code = try await Self.unusedCode(in: "joinCodes")
         let teamRef = db.collection("teams").document()
-        let team = Team(name: name, joinCode: code, createdBy: uid, headCoachID: uid)
+        var team = Team(name: name, joinCode: code, createdBy: uid, headCoachID: uid)
+        team.level = level.rawValue
         let coach = TeamMember(name: account.name, role: .coach)
 
         // All at once, so the security rules see the team, the coach, and the code together.
@@ -567,6 +650,7 @@ final class AuthModel {
 
         // If the team approves new athletes, they wait as pending until a coach does.
         var member = TeamMember(name: account.name, role: .athlete, joinCode: code)
+        member.isMinor = account.birthYear.map(BirthYear.isMinor) ?? true
         if lookup.autoAcceptAthletes == false {
             member.status = TeamMember.pending
         }
@@ -608,6 +692,62 @@ final class AuthModel {
 
         self.account?.teamID = teamID
         await loadTeam()
+    }
+
+    /// Joins a team as a parent with an invite from an athlete or a coach. The invite names the
+    /// athlete, works once, and is marked used in the same write.
+    func joinTeamAsParent(code: String) async throws {
+        guard let uid, let account, account.role == .parent else { throw AccountError.notSignedIn }
+        let code = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !code.isEmpty else { throw AccountError.noParentInviteForCode }
+        let lookup = try await db.collection("parentInviteCodes").document(code).getDocument()
+        guard let teamID = lookup.data()?["teamID"] as? String else { throw AccountError.noParentInviteForCode }
+        let teamRef = db.collection("teams").document(teamID)
+        let inviteRef = teamRef.collection("parentInvites").document(code)
+        guard let invite = try await inviteRef.getDocument().data(),
+              let athleteID = invite["athleteID"] as? String else { throw AccountError.noParentInviteForCode }
+        if invite["usedBy"] is String { throw AccountError.inviteUsed }
+        if let expiresAt = (invite["expiresAt"] as? Timestamp)?.dateValue(), expiresAt <= .now { throw AccountError.inviteExpired }
+
+        var member = TeamMember(name: account.name, role: .parent, inviteCode: code)
+        member.athleteID = athleteID
+        let batch = db.batch()
+        try batch.setData(from: member, forDocument: teamRef.collection("members").document(uid))
+        batch.updateData(["usedBy": uid, "usedAt": FieldValue.serverTimestamp()], forDocument: inviteRef)
+        batch.setData(["teamID": teamID], forDocument: db.collection("users").document(uid), merge: true)
+        try await batch.commit()
+
+        self.account?.teamID = teamID
+        await loadTeam()
+    }
+
+    /// Makes a single-use parent invite for an athlete, good for 7 days. Athletes make their
+    /// own; coaches who manage the roster can make one for any athlete. Returns the code.
+    func makeParentInvite(for athleteID: String) async throws -> String {
+        guard let uid, let teamID = account?.teamID else { throw AccountError.notSignedIn }
+        let code = try await Self.unusedCode(in: "parentInviteCodes", length: 8)
+        let teamRef = db.collection("teams").document(teamID)
+        let batch = db.batch()
+        batch.setData([
+            "athleteID": athleteID,
+            "createdBy": uid,
+            "createdAt": FieldValue.serverTimestamp(),
+            "expiresAt": Timestamp(date: .now.addingTimeInterval(7 * 86_400)),
+            "usedBy": NSNull(),
+        ], forDocument: teamRef.collection("parentInvites").document(code))
+        batch.setData(["teamID": teamID], forDocument: db.collection("parentInviteCodes").document(code))
+        try await batch.commit()
+        return code
+    }
+
+    /// A parent's switch to stop coach messages to their athlete. Announcements still come.
+    func setCoachMessagesOff(_ isOff: Bool) async throws {
+        guard let uid, let teamID = account?.teamID, let athleteID = linkedAthleteID else { throw AccountError.notSignedIn }
+        try await db.collection("teams").document(teamID).collection("contactPrefs").document(athleteID).setData([
+            "noCoachMessages": isOff,
+            "updatedBy": uid,
+            "updatedAt": FieldValue.serverTimestamp(),
+        ])
     }
 
     /// People this person has blocked in chat.
@@ -710,7 +850,7 @@ final class AuthModel {
     private func deleteTeam(_ teamID: String) async throws {
         let teamRef = db.collection("teams").document(teamID)
         // Members last, since the rules check the coach's member document for every other delete.
-        for collection in ["results", "checkIns", "workouts", "weeks", "eventGroups", "series", "templates", "importGuide", "reports", "notices"] {
+        for collection in ["results", "checkIns", "workouts", "weeks", "eventGroups", "series", "templates", "importGuide", "reports", "notices", "contactPrefs"] {
             try await deleteAll(try await teamRef.collection(collection).getDocuments().documents.map(\.reference))
         }
         for chat in try await teamRef.collection("chats").getDocuments().documents {
@@ -718,6 +858,10 @@ final class AuthModel {
         }
         for invite in try await teamRef.collection("coachInvites").getDocuments().documents {
             try await db.collection("coachInviteCodes").document(invite.documentID).delete()
+            try await invite.reference.delete()
+        }
+        for invite in try await teamRef.collection("parentInvites").getDocuments().documents {
+            try await db.collection("parentInviteCodes").document(invite.documentID).delete()
             try await invite.reference.delete()
         }
         if let code = team?.joinCode {

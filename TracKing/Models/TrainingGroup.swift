@@ -77,4 +77,6 @@ extension EnvironmentValues {
     @Entry var eventGroupNames: [String: String] = [:]
     /// What the signed-in coach may do on their team. Full access by default, for previews.
     @Entry var teamAccess: TeamAccess = .headCoach
+    /// A parent looking at their athlete's screens: everything shows, nothing can be changed.
+    @Entry var isViewOnly: Bool = false
 }

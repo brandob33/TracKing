@@ -35,6 +35,9 @@ struct LegalSupportSection: View {
                     Label("Report a Problem or Concern", systemImage: "envelope")
                 }
             }
+            Link(destination: LegalLinks.removalRequest) {
+                Label("Request Image Removal", systemImage: "eye.slash")
+            }
         } header: {
             Text("Legal & Support")
         } footer: {

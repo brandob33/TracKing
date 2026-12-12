@@ -93,15 +93,15 @@ final class ChatReportsModel {
         listener = nil
     }
 
-    /// Deletes the reported message for everyone and closes the report.
-    func deleteMessage(_ report: ChatReport) async throws {
+    /// Removes the reported message for everyone and closes the report. In a chat kept on record
+    /// it's hidden, not deleted (see `ChatStore.removeMessage`).
+    func deleteMessage(_ report: ChatReport, store: ChatStore) async throws {
         // A bad ID would crash Firestore's path builder, so a malformed report is only closed.
         guard Self.isDocumentID(report.chatID), Self.isDocumentID(report.messageID) else {
             try await resolve(report, action: "dismissed")
             return
         }
-        let chat = Firestore.firestore().collection("teams").document(teamID).collection("chats").document(report.chatID)
-        try await ChatStore.deleteMessage(report.messageID, in: chat)
+        try await store.removeMessage(report.messageID, in: report.chatID)
         try await resolve(report, action: "deleted")
     }
 

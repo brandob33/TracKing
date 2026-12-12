@@ -197,6 +197,9 @@ struct AthleteAssignmentView: View {
     @Bindable var athlete: Athlete
 
     @Query(sort: \EventGroup.order) private var groups: [EventGroup]
+    @Environment(AuthModel.self) private var auth
+    @Environment(\.teamAccess) private var access
+    @State private var isInvitingParent = false
 
     var body: some View {
         Form {
@@ -215,6 +218,17 @@ struct AthleteAssignmentView: View {
             } footer: {
                 Text("The event group decides which sets the athlete sees. Men's and women's goal times are picked from the group.")
             }
+
+            if auth.team != nil, access.can(.roster), !athlete.athleteID.isEmpty {
+                Section {
+                    Button("Invite a Parent", systemImage: "figure.and.child.holdinghands") { isInvitingParent = true }
+                } footer: {
+                    Text("Makes a one-time code for \(athlete.name.isEmpty ? "this athlete" : athlete.name)'s parent or guardian. Parents see the athlete's workouts, times, and announcements, and change nothing.")
+                }
+            }
+        }
+        .sheet(isPresented: $isInvitingParent) {
+            InviteParentView(athleteID: athlete.athleteID, athleteName: athlete.name.isEmpty ? "your athlete" : athlete.name)
         }
         .navigationTitle(athlete.name.isEmpty ? "Athlete" : athlete.name)
         .navigationBarTitleDisplayMode(.inline)

@@ -16,14 +16,19 @@
         {
           "adHocOffers": [],
           "codeOffers": [],
-          "displayPrice": "14.99",
+          "displayPrice": "11.99",
           "familyShareable": false,
           "groupNumber": 1,
           "internalID": "11000001",
-          "introductoryOffer": null,
+          "introductoryOffer": {
+            "internalID": "31000001",
+            "numberOfPeriods": 1,
+            "paymentMode": "free",
+            "subscriptionPeriod": "P1M"
+          },
           "localizations": [
             {
-              "description": "Unlimited athletes, assistant coaches, and team chat.",
+              "description": "Unlimited athletes, assistant coaches, parents, and team chat.",
               "displayName": "Team Monthly",
               "locale": "en_US"
             }
@@ -41,10 +46,15 @@
           "familyShareable": false,
           "groupNumber": 1,
           "internalID": "11000002",
-          "introductoryOffer": null,
+          "introductoryOffer": {
+            "internalID": "31000002",
+            "numberOfPeriods": 1,
+            "paymentMode": "free",
+            "subscriptionPeriod": "P1M"
+          },
           "localizations": [
             {
-              "description": "Unlimited athletes, assistant coaches, and team chat.",
+              "description": "Unlimited athletes, assistant coaches, parents, and team chat.",
               "displayName": "Team Yearly",
               "locale": "en_US"
             }

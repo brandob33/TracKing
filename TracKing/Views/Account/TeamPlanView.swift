@@ -27,7 +27,8 @@ struct TeamPlanView: View {
                 Section("Team plan adds") {
                     feature("person.3.fill", "Unlimited athletes", "Free teams have up to \(Team.freeAthleteLimit).")
                     feature("person.badge.key.fill", "Assistant coaches", "Invite coaches and choose what each can do.")
-                    feature("bubble.left.and.bubble.right.fill", "Team chat", "Group chats, announcements, direct messages, photos, and videos.")
+                    feature("bubble.left.and.bubble.right.fill", "Team chat", "Group chats, announcements, coach chats, photos, and videos, with youth safety built in.")
+                    feature("figure.and.child.holdinghands", "Parent accounts", "Parents follow their athlete's workouts, times, and analytics. View only.")
                     feature("chart.xyaxis.line", "Analytics and check-in flags", "Progress, on-pace rates, bests, and who's feeling low or sore.")
                     feature("doc.text.magnifyingglass", "AI plan uploads", "Upload the PDF you already write.")
                 }
@@ -129,6 +130,7 @@ struct TeamPlanView: View {
             Text("Upgrade")
         } footer: {
             VStack(alignment: .leading, spacing: 8) {
+                Text("New teams get the first 30 days free. Teams that subscribe in TracKing's first year keep their price for as long as they stay subscribed.")
                 Text("Payment is charged to your Apple account. The subscription renews automatically at the same price unless you cancel at least 24 hours before the end of the period. Manage or cancel anytime in your Apple account settings. Athletes never pay.")
                 HStack(spacing: 12) {
                     Link("Terms of Use", destination: LegalLinks.termsOfUse)

@@ -6,6 +6,8 @@ enum LegalLinks {
     static let termsOfUse = URL(string: "https://trackingreps.com/terms/")!
     static let privacyPolicy = URL(string: "https://trackingreps.com/privacy/")!
     static let support = URL(string: "https://trackingreps.com/support/")!
+    /// Asking us to remove an intimate image shared without consent (TAKE IT DOWN Act).
+    static let removalRequest = URL(string: "https://trackingreps.com/report/")!
     /// Apple's standard license agreement, which covers subscriptions alongside our Terms.
     static let appleEULA = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
 
