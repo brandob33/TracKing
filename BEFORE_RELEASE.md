@@ -10,18 +10,19 @@ Built: coach-only times, Analytics with check-in flags, athlete view, team chat 
 
 1. ~~AI consent sheet~~, ~~terms and support email in the app~~, ~~legal pages live at trackingreps.com~~: done.
 2. ~~Deploy the Team plan~~ deployed 2026-12-12. It turned on the Free limits for every team, including the test team (chat, analytics, PDF import, and coach invites need the Team plan; Free teams take 5 athletes).
-3. **App Store Connect, for the Team plan:**
-   - Create the app (bundle ID `BurnsDev.TracKing`) if it isn't there yet.
-   - Subscriptions: a group named "TracKing Team" with `BurnsDev.TracKing.team.monthly` ($11.99, 1 month) and `BurnsDev.TracKing.team.yearly` ($99.99, 1 year), each with a display name, description, and review screenshot.
-   - Introductory offer on both: Free, 1 month (the 30-day trial starts when the coach subscribes).
-   - First-year price lock: after one year, raise prices to $19.99/month and $179.99/year with "Keep current price for existing subscribers" (Subscription Prices > Planned Price Changes). Anyone subscribed before then keeps $11.99 / $99.99 while their subscription stays active. The website and the plan screen say this.
-   - **Offer codes** (Subscriptions > a plan > Offer Codes; the app's Plans screen has Redeem Offer Code, and the server records which offer was used):
-     - "Founding 10": on the yearly plan, Pay Up Front, 1 year at $79.99, new subscribers only, 10 one-time-use codes. After the first year they renew at the yearly price they're locked into. To keep $79.99 for life instead, it has to be its own product or a renewing custom-code offer; decide before sending codes.
-     - "Coach gift": on the yearly plan, Free, 1 year (the longest free offer Apple allows), one-time-use codes for the coaches you pick. They renew at the normal price after the year unless they cancel, so tell them.
+3. **App Store Connect, for the Team plan** (set up 2026-12-12):
+   - ~~App record~~: "TracKing for Track & Field" (Apple ID 6846575714, bundle ID `BurnsDev.TracKing`, SKU TRACKING001). "TracKing" alone was taken. Listing text is filled in (subtitle, description, keywords, URLs, review notes); copy lives in project files `app-store/LISTING.md`.
+   - ~~Subscriptions~~: group "TracKing Team" with `BurnsDev.TracKing.team.monthly` ($11.99, 1 month) and `BurnsDev.TracKing.team.yearly` ($99.99, 1 year), all 175 countries, display names, descriptions, review notes, and a free 1-month introductory offer on both. Still needed: a **review screenshot** for each plan (the Plans screen).
+   - ~~App Store Server Notifications~~: Production and Sandbox URLs set to `https://us-central1-tracking-1c17a.cloudfunctions.net/appStoreNotifications`.
+   - ~~`APP_APPLE_ID`~~ set in `functions/index.js`. Redeploy functions: `firebase deploy --only functions`.
+   - ~~Agreements, Tax, and Banking~~: Paid Apps agreement, bank, and W-9 are active.
+   - **Offer codes** (on the yearly plan, new subscribers, auto-renew, all countries; created, no codes generated yet):
+     - "Founding 10": Pay Up Front, 1 year at $79.99. Generate 10 one-time-use codes (offer page > Create One-Time Use Codes) when you're ready to send them. After the first year they renew at the yearly price they're locked into. To keep $79.99 for life instead, it has to be its own product or a renewing custom-code offer; decide before sending codes.
+     - "Coach gift": Free, 1 year. Generate one-time-use codes for the coaches you pick. They renew at the normal price after the year unless they cancel, so tell them.
+     - Intro offer stacks: code redeemers who haven't had the free month also get it.
      - Offer codes only work in App Store builds and TestFlight (sandbox); they can't be tested in Xcode's StoreKit file.
-   - App Information > App Store Server Notifications (Version 2): set Production and Sandbox URLs to `https://us-central1-tracking-1c17a.cloudfunctions.net/appStoreNotifications`.
-   - Copy the app's Apple ID (App Information) into `APP_APPLE_ID` in `functions/index.js` and redeploy functions. Needed for App Store (production) purchases; TestFlight works without it.
-   - Agreements, Tax, and Banking: the Paid Apps agreement must be active, or subscriptions won't load.
+   - Later, after one year: raise prices to $19.99/month and $179.99/year with "Keep current price for existing subscribers" (Subscription Prices > Planned Price Changes).
+   - **Still yours to fill in:** Content Rights, Age Ratings questionnaire (rate 13+), App Privacy answers and privacy URL, App Review contact (name, phone, email) and a demo coach login, screenshots, and the first build. The first subscriptions go to review with version 1.0.
 3b. **Deploy the youth safety build** (after it compiles and passes TESTING.md 10b on TestFlight): `firebase deploy --only firestore:rules,firestore:indexes,functions`. The scheduled functions (`sendScheduledMessages` every 5 minutes, `purgeRetainedTeams` daily) turn on Cloud Scheduler, which the Blaze plan covers (3 jobs free per month, then $0.10 per job each month). Then set `coachCount` on existing teams by touching one coach member doc per team (or run a one-off script), since the server only recounts when a member changes. Until then, existing High school teams can't post in group chats. Teams without a `level` are treated as High school.
 4. **App Check:** App Attest looks registered in Firebase console > App Check; confirm the iOS app shows App Attest there before TestFlight.
 5. **Age:** rate the app 13+ in App Store Connect (the terms and sign-in say 13+, with a parent's or guardian's permission under 18). Adopt Apple's Declared Age Range API (iOS 26) alongside the birth year; Texas's app store age law is in effect. See `SAFETY_OPERATIONS.md`.
