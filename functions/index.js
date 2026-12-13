@@ -220,7 +220,7 @@ exports.cleanUpChatMedia = onDocumentDeleted(
 const BUNDLE_ID = "BurnsDev.TracKing";
 // The app's Apple ID from App Store Connect (App Information > Apple ID). Needed only to verify
 // App Store (production) purchases; TestFlight and sandbox purchases work without it.
-const APP_APPLE_ID = undefined;
+const APP_APPLE_ID = 6846575714;
 const TEAM_PRODUCT_IDS = new Set(["BurnsDev.TracKing.team.monthly", "BurnsDev.TracKing.team.yearly"]);
 
 /** Loaded on first use, so other functions' cold starts don't pay for it. */
