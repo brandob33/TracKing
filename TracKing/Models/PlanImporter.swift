@@ -364,6 +364,9 @@ enum PlanImporter {
         task: String
     ) async throws -> Content {
         guard FirebaseApp.app() != nil else { throw ImportError.geminiUnavailable }
+        // Reading with Gemini through Foundation Models needs iOS 27. On iOS 26 the caller
+        // falls back to reading on the iPhone.
+        guard #available(iOS 27, *) else { throw ImportError.geminiUnavailable }
         let gemini = FirebaseAI.firebaseAI(backend: .agentPlatform(), useLimitedUseAppCheckTokens: true).geminiLanguageModel(name: geminiModelName)
         let session = LanguageModelSession(model: gemini, instructions: geminiInstructions)
         do {
@@ -573,6 +576,15 @@ enum PlanImporter {
         let request = task()
         let text = String(document.text.prefix(6000))
 
+        // iOS 26's on-device model reads text only; page pictures need iOS 27.
+        guard #available(iOS 27, *) else {
+            let session = LanguageModelSession(instructions: instructions)
+            return try await session.respond(generating: type) {
+                request
+                "Document text:"
+                String(text.prefix(4000))
+            }.content
+        }
         do {
             let session = LanguageModelSession(instructions: instructions)
             return try await session.respond(generating: type) {
