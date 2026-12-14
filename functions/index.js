@@ -24,6 +24,7 @@ const {initializeApp} = require("firebase-admin/app");
 const {getFirestore, FieldValue, Timestamp} = require("firebase-admin/firestore");
 const {getMessaging} = require("firebase-admin/messaging");
 const {getStorage} = require("firebase-admin/storage");
+const {defineSecret} = require("firebase-functions/params");
 
 setGlobalOptions({maxInstances: 10});
 initializeApp();
@@ -580,9 +581,11 @@ exports.purgeRetainedTeams = onSchedule("every day 03:00", async () => {
 // Both tell the reporter's parents (a push, without what the report says) when an athlete asks.
 // reportDigest: each morning, one email listing reports still open after 24 hours.
 //
-// Email goes through the "Trigger Email from Firestore" extension (firestore-send-email): a
-// document in `mail` becomes an email. Install it on this project with an SMTP login (e.g. a
-// Gmail app password). Until it's installed, the `mail` documents just wait there.
+// Email goes out through Resend (resend.com), from alerts@trackingreps.com, with replies going
+// to OPERATOR_EMAIL. The API key lives in Secret Manager as RESEND_API_KEY
+// (`firebase functions:secrets:set RESEND_API_KEY`), and trackingreps.com must be verified in
+// Resend (its DNS records added at GoDaddy). Every email is also logged in `emailLog` (server
+// only), so there's a record even if sending fails.
 //
 // Who the operator is: config/operator {uid, email} in Firestore, set in the console. `uid` is
 // the account whose phones get urgent pushes; `email` defaults to OPERATOR_EMAIL.
@@ -590,6 +593,35 @@ exports.purgeRetainedTeams = onSchedule("every day 03:00", async () => {
 const OPERATOR_EMAIL = "brandonburnsdev@gmail.com";
 const MINOR_SAFETY = "Minor safety";
 const CONSOLE = "https://console.firebase.google.com/project/tracking-1c17a/firestore/data";
+// Who emails come from, and the Resend API key (Secret Manager).
+const SENDER = "TracKing Safety <alerts@trackingreps.com>";
+const RESEND_API_KEY = defineSecret("RESEND_API_KEY");
+
+/** Sends a plain-text email through Resend and logs it in `emailLog`. Never throws: a failed
+ * email is logged, so the push and the rest of the alert still happen. Functions that call it
+ * list RESEND_API_KEY in their `secrets`. `key` (e.g. the event ID) stops a retried function
+ * from sending the same email twice. */
+async function sendEmail({to, subject, text, key}) {
+  const log = {to, subject, text, from: SENDER, createdAt: FieldValue.serverTimestamp()};
+  try {
+    const headers = {"Authorization": `Bearer ${RESEND_API_KEY.value()}`, "Content-Type": "application/json"};
+    if (key) headers["Idempotency-Key"] = String(key).slice(0, 256);
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({from: SENDER, to: [to], reply_to: OPERATOR_EMAIL, subject, text}),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(`Resend ${response.status}: ${body.message || JSON.stringify(body)}`);
+    log.status = "sent";
+    log.resendID = body.id || "";
+  } catch (error) {
+    log.status = "failed";
+    log.error = String((error && error.message) || error).slice(0, 500);
+    logger.error("email failed", {subject, error: log.error});
+  }
+  await getFirestore().collection("emailLog").add(log);
+}
 
 async function operatorConfig() {
   const doc = await getFirestore().doc("config/operator").get();
@@ -612,7 +644,7 @@ async function teamName(teamID) {
 }
 
 /** Emails TracKing about a new report, and pushes the urgent ones. */
-async function alertOperator(report, docPath, teamID, onlyTracKing) {
+async function alertOperator(report, docPath, teamID, onlyTracKing, eventID) {
   const urgent = report.reason === MINOR_SAFETY;
   const operator = await operatorConfig();
   const name = await teamName(teamID);
@@ -643,11 +675,7 @@ async function alertOperator(report, docPath, teamID, onlyTracKing) {
       `Open in the Firebase console: ${consoleLink(docPath)}`,
       "To pull everything for an incident, run tools/incident-export on your Mac (see its README).",
   );
-  await getFirestore().collection("mail").add({
-    to: [operator.email],
-    message: {subject, text: lines.filter((line, i) => line !== "" || i > 0).join("\n")},
-    createdAt: FieldValue.serverTimestamp(),
-  });
+  await sendEmail({to: operator.email, subject, text: lines.filter((line, i) => line !== "" || i > 0).join("\n"), key: eventID});
   if (urgent && operator.uid) {
     await pushToUser(operator.uid,
         {title: "URGENT: Minor Safety report", body: `${name || "TracKing"}: check your email now.`},
@@ -675,22 +703,22 @@ async function notifyReporterParents(report, teamID) {
       {type: "safety"}, "tracking-safety")));
 }
 
-exports.alertOnTeamReport = onDocumentCreated("teams/{teamID}/reports/{reportID}", async (event) => {
+exports.alertOnTeamReport = onDocumentCreated({document: "teams/{teamID}/reports/{reportID}", secrets: [RESEND_API_KEY]}, async (event) => {
   const report = event.data && event.data.data();
   if (!report) return;
   const {teamID} = event.params;
   await Promise.all([
-    alertOperator(report, event.data.ref.path, teamID, false),
+    alertOperator(report, event.data.ref.path, teamID, false, event.id),
     notifyReporterParents(report, teamID),
   ]);
 });
 
-exports.alertOnSafetyReport = onDocumentCreated("safetyReports/{reportID}", async (event) => {
+exports.alertOnSafetyReport = onDocumentCreated({document: "safetyReports/{reportID}", secrets: [RESEND_API_KEY]}, async (event) => {
   const report = event.data && event.data.data();
   if (!report) return;
   const teamID = typeof report.teamID === "string" ? report.teamID : "";
   await Promise.all([
-    alertOperator(report, event.data.ref.path, teamID, true),
+    alertOperator(report, event.data.ref.path, teamID, true, event.id),
     notifyReporterParents(report, teamID),
   ]);
 });
@@ -698,7 +726,7 @@ exports.alertOnSafetyReport = onDocumentCreated("safetyReports/{reportID}", asyn
 // reportDigest: every morning (Pacific), one email listing reports still open after 24 hours:
 // team reports the coaches haven't handled, and safety reports you haven't closed. Close a
 // safety report by setting its status to "resolved" in the console.
-exports.reportDigest = onSchedule({schedule: "every day 08:00", timeZone: "America/Los_Angeles"}, async () => {
+exports.reportDigest = onSchedule({schedule: "every day 08:00", timeZone: "America/Los_Angeles", secrets: [RESEND_API_KEY]}, async () => {
   const db = getFirestore();
   const cutoff = Date.now() - 24 * 60 * 60 * 1000;
   const [teamReports, safetyReports] = await Promise.all([
@@ -718,9 +746,10 @@ exports.reportDigest = onSchedule({schedule: "every day 08:00", timeZone: "Ameri
       `${days} day${days === 1 ? "" : "s"} old, from ${report.reporterName || "(no name)"}: ${consoleLink(doc.ref.path)}`);
   }
   const operator = await operatorConfig();
-  await db.collection("mail").add({
-    to: [operator.email],
-    message: {subject: `TracKing: ${stale.length} report${stale.length === 1 ? "" : "s"} waiting over 24 hours`, text: lines.join("\n")},
-    createdAt: FieldValue.serverTimestamp(),
+  await sendEmail({
+    to: operator.email,
+    subject: `TracKing: ${stale.length} report${stale.length === 1 ? "" : "s"} waiting over 24 hours`,
+    text: lines.join("\n"),
+    key: `digest-${new Date().toISOString().slice(0, 10)}`,
   });
 });
