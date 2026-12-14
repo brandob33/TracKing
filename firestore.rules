@@ -226,6 +226,39 @@ service cloud.firestore {
             || request.resource.data.adultOn == adultOnFor(request.auth.uid));
     }
 
+    // safetyReports/{id}: reports only TracKing (BurnsDev) reads, in the Firebase console.
+    // "message": a report of a coach's message, so coaches never see reports about themselves;
+    // it must name a real message the reporter can see and copy it as it is. "contact": a
+    // concern from Profile > Contact TracKing Safety. Anyone signed in files them as
+    // themselves; no one reads, changes, or deletes them in the app.
+    match /safetyReports/{report} {
+      allow create: if signedIn() && validSafetyReport(request.resource.data);
+      allow read, update, delete: if false;
+    }
+
+    function validSafetyReport(d) {
+      return d.reporterID == request.auth.uid
+        && d.status == 'open'
+        && d.createdAt == request.time
+        && d.reason is string && d.reason.size() <= 100
+        && d.note is string && d.note.size() <= 4000
+        && d.notifyParents is bool
+        && d.reporterName is string && d.reporterName.size() <= 200
+        && ((d.kind == 'contact'
+              && d.keys().hasOnly(['kind', 'reporterID', 'reporterName', 'reporterRole', 'reason', 'note',
+                                   'notifyParents', 'teamID', 'status', 'createdAt'])
+              && d.note.size() > 0
+              && (!('teamID' in d) || (d.teamID is string && isDocID(d.teamID))))
+          || (d.kind == 'message'
+              && d.keys().hasOnly(['kind', 'teamID', 'chatID', 'messageID', 'messageText', 'senderID', 'senderName',
+                                   'reporterID', 'reporterName', 'reason', 'note', 'notifyParents', 'status', 'createdAt'])
+              && d.teamID is string && d.chatID is string && d.messageID is string
+              && isDocID(d.teamID) && isDocID(d.chatID) && isDocID(d.messageID)
+              && canSeeChat(d.teamID, chatData(d.teamID, d.chatID))
+              && reportMatchesMessage(d.teamID, d)
+              && senderIsCoach(d.teamID, d.senderID)));
+    }
+
     // users/{uid}: name, account type, team.
     match /users/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
@@ -554,7 +587,9 @@ service cloud.firestore {
           && canSeeChat(team, chatData(team, request.resource.data.chatID))
           && reportMatchesMessage(team, request.resource.data)
           && request.resource.data.reporterID == request.auth.uid
-          && request.resource.data.status == 'open';
+          && request.resource.data.status == 'open'
+          // A coach's message is reported to TracKing only (safetyReports), never to coaches.
+          && !senderIsCoach(team, request.resource.data.senderID);
         // Reports are kept on record: dismissed, never deleted, even with the team.
         allow read, update: if can(team, 'chats');
         allow delete: if false;

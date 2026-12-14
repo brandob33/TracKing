@@ -429,17 +429,27 @@ describe('push tokens', () => {
 });
 
 describe('chat reports', () => {
-  const report = (uid, chatID) => ({ chatID, messageID: 'm1', messageText: 'Hi', senderID: 'coach', senderName: 'Coach', reporterID: uid, reason: 'Harassment', status: 'open' });
+  // m2 is a teammate's message in the men's chat; m1 (seeded above) is the coach's.
+  const report = (uid, chatID) => ({ chatID, messageID: 'm2', messageText: 'Yo', senderID: 'athlete2', senderName: 'Athlete 2', reporterID: uid, reason: 'Harassment', status: 'open' });
+  const seedTeammateMessage = () => env.withSecurityRulesDisabled((c) =>
+    setDoc(doc(c.firestore(), `teams/${TEAM}/chats/men/messages/m2`), { text: 'Yo', senderID: 'athlete2', senderName: 'Athlete 2' }));
 
   test('members report messages in chats they are in, as themselves', async () => {
-    await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), `teams/${TEAM}/chats/men/messages/m1`), { text: 'Hi', senderID: 'coach', senderName: 'Coach' }));
+    await seedTeammateMessage();
     await assertSucceeds(setDoc(doc(as('athlete'), `teams/${TEAM}/reports/r1`), report('athlete', 'men')));
+    await assertSucceeds(setDoc(doc(as('athlete'), `teams/${TEAM}/reports/r1b`), { ...report('athlete', 'men'), reason: 'Minor safety', notifyParents: true }));
     await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/reports/r2`), report('athlete2', 'men')));
     await assertFails(setDoc(doc(as('athlete2'), `teams/${TEAM}/reports/r3`), report('athlete2', 'men')));
     await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/reports/r4`), { ...report('athlete', 'men'), status: 'resolved' }));
     // The report has to copy the real message, and the message has to exist.
     await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/reports/r5`), { ...report('athlete', 'men'), messageText: 'Something else' }));
     await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/reports/r6`), { ...report('athlete', 'men'), messageID: 'missing' }));
+  });
+
+  test("a coach's message can't be reported where coaches read it", async () => {
+    await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), `teams/${TEAM}/chats/men/messages/m1`), { text: 'Hi', senderID: 'coach', senderName: 'Coach' }));
+    await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/reports/r1`),
+      { chatID: 'men', messageID: 'm1', messageText: 'Hi', senderID: 'coach', senderName: 'Coach', reporterID: 'athlete', reason: 'Harassment', status: 'open' }));
   });
 
   test('only chat coaches read and resolve reports', async () => {
@@ -450,6 +460,53 @@ describe('chat reports', () => {
     await assertSucceeds(updateDoc(doc(as('coach'), `teams/${TEAM}/reports/r1`), { status: 'resolved' }));
     // Reports are kept on record.
     await assertFails(deleteDoc(doc(as('coach'), `teams/${TEAM}/reports/r1`)));
+  });
+});
+
+describe('safety reports (TracKing only)', () => {
+  const coachMessage = (uid) => ({
+    kind: 'message', teamID: TEAM, chatID: 'men', messageID: 'm1', messageText: 'Hi', senderID: 'coach', senderName: 'Coach',
+    reporterID: uid, reporterName: 'Athlete', reason: 'Minor safety', note: '', notifyParents: true, status: 'open', createdAt: serverTimestamp(),
+  });
+  const contact = (uid, extra = {}) => ({
+    kind: 'contact', reporterID: uid, reporterName: 'Athlete', reporterRole: 'athlete', reason: 'Minor safety',
+    note: 'My coach keeps texting me at night', notifyParents: false, teamID: TEAM, status: 'open', createdAt: serverTimestamp(), ...extra,
+  });
+  const seedCoachMessage = () => env.withSecurityRulesDisabled((c) =>
+    setDoc(doc(c.firestore(), `teams/${TEAM}/chats/men/messages/m1`), { text: 'Hi', senderID: 'coach', senderName: 'Coach' }));
+
+  test("athletes report a coach's message to TracKing only", async () => {
+    await seedCoachMessage();
+    await assertSucceeds(setDoc(doc(as('athlete'), 'safetyReports/s1'), coachMessage('athlete')));
+    // As themselves, from a chat they can see, copying the real message, about a coach.
+    await assertFails(setDoc(doc(as('athlete'), 'safetyReports/s2'), coachMessage('athlete2')));
+    await assertFails(setDoc(doc(as('athlete2'), 'safetyReports/s3'), coachMessage('athlete2')));
+    await assertFails(setDoc(doc(as('athlete'), 'safetyReports/s4'), { ...coachMessage('athlete'), messageText: 'Changed' }));
+    await assertFails(setDoc(doc(as('athlete'), 'safetyReports/s5'), { ...coachMessage('athlete'), status: 'resolved' }));
+    await assertFails(setDoc(doc(as('athlete'), 'safetyReports/s6'), { ...coachMessage('athlete'), extra: 'x' }));
+    // A teammate's message goes to the team's reports instead.
+    await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), `teams/${TEAM}/chats/men/messages/m2`), { text: 'Yo', senderID: 'athlete2', senderName: 'Athlete 2' }));
+    await assertFails(setDoc(doc(as('athlete'), 'safetyReports/s7'),
+      { ...coachMessage('athlete'), messageID: 'm2', messageText: 'Yo', senderID: 'athlete2', senderName: 'Athlete 2' }));
+  });
+
+  test('anyone signed in contacts TracKing safety, with a note', async () => {
+    await assertSucceeds(setDoc(doc(as('athlete'), 'safetyReports/c1'), contact('athlete')));
+    await assertSucceeds(setDoc(doc(as('newbie'), 'safetyReports/c2'), (({ teamID, ...rest }) => rest)(contact('newbie'))));
+    await assertFails(setDoc(doc(as('athlete'), 'safetyReports/c3'), contact('athlete2')));
+    await assertFails(setDoc(doc(as('athlete'), 'safetyReports/c4'), contact('athlete', { note: '' })));
+    await assertFails(setDoc(doc(as('athlete'), 'safetyReports/c5'), contact('athlete', { note: 'x'.repeat(4001) })));
+    await assertFails(setDoc(doc(env.unauthenticatedContext().firestore(), 'safetyReports/c6'), contact('athlete')));
+  });
+
+  test('no one reads, changes, or deletes them in the app', async () => {
+    await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), 'safetyReports/s1'), { kind: 'contact', reporterID: 'athlete', status: 'open' }));
+    for (const uid of ['athlete', 'coach', 'asst']) {
+      await assertFails(getDoc(doc(as(uid), 'safetyReports/s1')));
+      await assertFails(getDocs(collection(as(uid), 'safetyReports')));
+      await assertFails(updateDoc(doc(as(uid), 'safetyReports/s1'), { status: 'resolved' }));
+      await assertFails(deleteDoc(doc(as(uid), 'safetyReports/s1')));
+    }
   });
 });
 
