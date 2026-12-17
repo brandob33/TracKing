@@ -21,7 +21,7 @@ struct GroupWorkoutEditor: View {
     }
 
     var body: some View {
-        Form {
+        Form { Group {
             Section {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(workout.date, format: .dateTime.weekday(.wide).month(.wide).day())
@@ -85,6 +85,9 @@ struct GroupWorkoutEditor: View {
                 }
             }
         }
+        .listRowBackground(Theme.card)
+        }
+        .themedList()
         .navigationTitle(group.name)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $editorRoute) { route in

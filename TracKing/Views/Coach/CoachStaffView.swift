@@ -8,7 +8,7 @@ struct CoachStaffView: View {
     @State private var isInviting = false
 
     var body: some View {
-        List {
+        List { Group {
             if let staff {
                 let access = auth.access
                 if !access.isHeadCoach {
@@ -63,6 +63,9 @@ struct CoachStaffView: View {
                 }
             }
         }
+        .listRowBackground(Theme.card)
+        }
+        .themedList()
         .navigationTitle("Coaches")
         .navigationDestination(for: StaffModel.Person.self) { coach in
             if let staff {
@@ -150,7 +153,7 @@ private struct InviteCoachView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 if let code {
                     Section {
                         Text(code)
@@ -171,6 +174,9 @@ private struct InviteCoachView: View {
                     }
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle(code == nil ? "Invite a Coach" : "Invite Ready")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -225,7 +231,7 @@ private struct CoachPermissionsView: View {
     }
 
     var body: some View {
-        Form {
+        Form { Group {
             PermissionToggles(permissions: $permissions)
 
             Section {
@@ -237,6 +243,9 @@ private struct CoachPermissionsView: View {
                 }
             }
         }
+        .listRowBackground(Theme.card)
+        }
+        .themedList()
         .navigationTitle(coach.name)
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: permissions) {
@@ -318,7 +327,7 @@ struct AthleteJoiningView: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        Form {
+        Form { Group {
             if let team = auth.team {
                 Section {
                     LabeledContent("Team Code") {
@@ -391,6 +400,9 @@ struct AthleteJoiningView: View {
                 }
             }
         }
+        .listRowBackground(Theme.card)
+        }
+        .themedList()
         .navigationTitle("Team Level & Joining")
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Make a new team code?", isPresented: $isConfirmingNewCode, titleVisibility: .visible) {

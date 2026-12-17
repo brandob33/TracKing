@@ -31,7 +31,7 @@ struct LibraryView: View {
 
     var body: some View {
         NavigationStack {
-            List(selection: $selection) {
+            List(selection: $selection) { Group {
                 if !folders.isEmpty {
                     Section {
                         ForEach(folders, id: \.self) { name in
@@ -142,6 +142,9 @@ struct LibraryView: View {
                     }
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle("Library")
             .navigationDestination(for: LibraryFolder.self) { folder in
                 LibraryFolderView(folder: folder)

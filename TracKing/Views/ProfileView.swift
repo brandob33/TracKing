@@ -30,7 +30,7 @@ struct ProfileView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 Section {
                     ProfileHeader(athlete: athlete)
                 }
@@ -138,6 +138,9 @@ struct ProfileView: View {
                     DeleteAccountButton()
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle("Profile")
             .sheet(isPresented: $isJoiningTeam) {
                 TeamSetupView { isJoiningTeam = false }
@@ -208,7 +211,7 @@ private struct AddRecordView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 Picker("Event", selection: $event) {
                     ForEach(PersonalRecord.events, id: \.self) { event in
                         Text(event).tag(event)
@@ -219,6 +222,9 @@ private struct AddRecordView: View {
                     .monospacedDigit()
                 DatePicker("Date", selection: $date, in: ...Date.now, displayedComponents: .date)
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle("New Personal Record")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

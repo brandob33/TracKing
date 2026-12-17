@@ -88,7 +88,7 @@ struct PlanImportView: View {
 
     private var importForm: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 Section {
                     Picker("What's in it", selection: $kind) {
                         ForEach(Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -191,6 +191,9 @@ struct PlanImportView: View {
                     Text("It usually takes under a minute, and you'll check everything before it's saved.")
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle("Import from PDF")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -448,7 +451,7 @@ private struct ImportedRoutinesReview: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            List { Group {
                 if routines.isEmpty {
                     ContentUnavailableView("No Routines Found", systemImage: "doc.questionmark", description: Text("Try another document, or build the routines by hand."))
                 } else {
@@ -486,6 +489,9 @@ private struct ImportedRoutinesReview: View {
                     }
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle("Review Routines")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

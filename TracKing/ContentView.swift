@@ -47,6 +47,9 @@ struct ContentView: View {
     @AppStorage(InviteLink.pendingCodeKey) private var pendingInviteCode = ""
     @State private var isShowingInviteJoin = false
     @State private var isShowingAlreadyOnTeam = false
+    /// The Team plan pitch pops up for a head coach on Free, at most once a week.
+    @AppStorage(TeamPlanPaywall.lastShownKey) private var paywallLastShown: Double = 0
+    @State private var isShowingPaywall = false
     /// For a parent following siblings: whose data this phone holds now.
     @State private var syncedParentAthleteID: String?
     @AppStorage(AthletePreview.key) private var isPreviewingAsAthlete = false
@@ -169,6 +172,19 @@ struct ContentView: View {
         .sheet(isPresented: $isShowingInviteJoin, onDismiss: InviteLink.clearPending) {
             TeamSetupView { isShowingInviteJoin = false }
                 .environment(auth)
+        }
+        .task(id: "\(auth.state == .ready)/\(auth.access.isHeadCoach)/\(auth.team?.isOnTeamPlan == true)/\(auth.team != nil)") {
+            // Wait a moment so it doesn't cover the app the instant it opens.
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, auth.state == .ready, !isPreviewingAsAthlete, !isShowingInviteJoin,
+                  TeamPlanPaywall.shouldShow(auth: auth, lastShown: paywallLastShown) else { return }
+            paywallLastShown = Date.now.timeIntervalSince1970
+            isShowingPaywall = true
+        }
+        .sheet(isPresented: $isShowingPaywall) {
+            TeamPlanPaywall()
+                .environment(auth)
+                .environment(subscription)
         }
         .alert("You're Already on a Team", isPresented: $isShowingAlreadyOnTeam) {
             Button("OK") { InviteLink.clearPending() }

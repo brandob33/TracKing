@@ -18,7 +18,7 @@ struct SeriesDetailView: View {
     var body: some View {
         Group {
             if let series = matches.first {
-                List {
+                List { Group {
                     Section {
                         ForEach(Array(series.drills.enumerated()), id: \.offset) { index, drill in
                             if let reference = RoutineReference.resolve(drill, in: allRoutines, excluding: series) {
@@ -41,6 +41,9 @@ struct SeriesDetailView: View {
                         }
                     }
                 }
+                .listRowBackground(Theme.card)
+                }
+                .themedList()
             } else {
                 ContentUnavailableView(
                     "Series Not Found",

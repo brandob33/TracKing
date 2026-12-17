@@ -295,7 +295,7 @@ private struct CombineGroupsSheet: View {
 
     var body: some View {
         NavigationStack {
-            List(groups, selection: $selection) { group in
+            List(groups, selection: $selection) { group in Group {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(group.name)
                     if let partners = partnerNames(for: group) {
@@ -306,6 +306,9 @@ private struct CombineGroupsSheet: View {
                 }
                 .tag(group.groupID)
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .environment(\.editMode, .constant(.active))
             .navigationTitle("Combine Groups")
             .navigationBarTitleDisplayMode(.inline)
@@ -355,7 +358,7 @@ struct CoachGroupSessionView: View {
     private var workout: Workout { session.workout }
 
     var body: some View {
-        List {
+        List { Group {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(workout.date, format: .dateTime.weekday(.wide).month(.wide).day())
@@ -393,6 +396,9 @@ struct CoachGroupSessionView: View {
                 }
             }
         }
+        .listRowBackground(Theme.card)
+        }
+        .themedList()
         // Unit notes and start times follow what these groups should see.
         .environment(\.athleteProfile, session.profile)
         .sheet(item: $timingRep) { rep in
@@ -417,7 +423,7 @@ struct RepTimesSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            List { Group {
                 Section {
                     if athletes.isEmpty {
                         Text("Nobody in this group runs this rep.")
@@ -450,6 +456,9 @@ struct RepTimesSheet: View {
                     }
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Rep \(repNumber) · \(workoutSet.repName)")
             .navigationBarTitleDisplayMode(.inline)

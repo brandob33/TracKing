@@ -85,7 +85,7 @@ struct CoachView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            List { Group {
                 if access.can(.roster), let staff, !staff.pendingAthletes.isEmpty {
                     JoinRequestsSection(staff: staff, errorMessage: $requestError)
                 }
@@ -157,6 +157,9 @@ struct CoachView: View {
                     }
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle("Team")
             .navigationBarTitleDisplayMode(sectionPicker == nil ? .automatic : .inline)
 
@@ -319,7 +322,7 @@ struct AthleteAssignmentView: View {
     @State private var isInvitingParent = false
 
     var body: some View {
-        Form {
+        Form { Group {
             Section {
                 Picker("Event Group", selection: $athlete.eventGroupID) {
                     Text("Unassigned").tag("")
@@ -353,6 +356,9 @@ struct AthleteAssignmentView: View {
                 }
             }
         }
+        .listRowBackground(Theme.card)
+        }
+        .themedList()
         .sheet(isPresented: $isInvitingParent) {
             InviteParentView(athleteID: athlete.athleteID, athleteName: athlete.name.isEmpty ? "your athlete" : athlete.name)
         }
@@ -444,7 +450,7 @@ private struct BulkMoveSheet: View {
 
     var body: some View {
         NavigationStack {
-            List(selection: $selection) {
+            List(selection: $selection) { Group {
                 ForEach(sections) { section in
                     Section {
                         ForEach(section.athletes) { athlete in
@@ -475,6 +481,9 @@ private struct BulkMoveSheet: View {
                     }
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .environment(\.editMode, .constant(.active))
             .navigationTitle(selection.isEmpty ? "Move Athletes" : "\(selection.count) Selected")
             .navigationBarTitleDisplayMode(.inline)
@@ -564,7 +573,7 @@ private struct AddAthletesSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 Section {
                     TextField("One name per line", text: $text, axis: .vertical)
                         .lineLimit(6...14)
@@ -592,6 +601,9 @@ private struct AddAthletesSheet: View {
                 }
 
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle("Add Athletes")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

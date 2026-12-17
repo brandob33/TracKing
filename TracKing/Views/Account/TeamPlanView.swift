@@ -9,12 +9,13 @@ struct TeamPlanView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var isManaging = false
     @State private var isRedeeming = false
+    @State private var isShowingPitch = false
 
     private var isHeadCoach: Bool { auth.access.isHeadCoach }
 
     var body: some View {
         NavigationStack {
-            List {
+            List { Group {
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("TracKing Team")
@@ -30,7 +31,7 @@ struct TeamPlanView: View {
                     feature("person.badge.key.fill", "Assistant coaches", "Invite coaches and choose what each can do.")
                     feature("bubble.left.and.bubble.right.fill", "Team chat", "Group chats, announcements, coach chats, photos, and videos, with youth safety built in.")
                     feature("figure.and.child.holdinghands", "Parent accounts", "Parents follow their athlete's workouts, times, and analytics. View only.")
-                    feature("chart.xyaxis.line", "Analytics and check-in flags", "Progress, on-pace rates, bests, and who's feeling low or sore.")
+                    feature("chart.xyaxis.line", "Analytics for you and your athletes", "Progress, on-pace rates, bests, and check-in flags for you. Every athlete gets their own analytics too.")
                     feature("doc.text.magnifyingglass", "AI plan uploads", "Upload the PDF you already write.")
                 }
 
@@ -49,6 +50,10 @@ struct TeamPlanView: View {
                         }
                     }
                 } else if isHeadCoach {
+                    Section {
+                        Button("See Everything You Get", systemImage: "crown.fill") { isShowingPitch = true }
+                            .fontWeight(.semibold)
+                    }
                     purchaseSection
                 } else {
                     Section {
@@ -63,6 +68,9 @@ struct TeamPlanView: View {
                     }
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle("Plans")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -71,6 +79,7 @@ struct TeamPlanView: View {
                 }
             }
             .manageSubscriptionsSheet(isPresented: $isManaging)
+            .sheet(isPresented: $isShowingPitch) { TeamPlanPaywall() }
             // Founding-team prices and free codes for coaches are App Store offer codes. A
             // redeemed code arrives as a normal purchase (TeamSubscription's Transaction.updates).
             .offerCodeRedemption(isPresented: $isRedeeming) { _ in
@@ -169,6 +178,7 @@ struct TeamPlanView: View {
 /// A short "this is part of the Team plan" note with a button to see the plans.
 struct TeamPlanPrompt: View {
     let message: String
+    @Environment(AuthModel.self) private var auth
     @State private var isShowingPlans = false
 
     var body: some View {
@@ -181,7 +191,12 @@ struct TeamPlanPrompt: View {
         }
         .padding()
         .sheet(isPresented: $isShowingPlans) {
-            TeamPlanView()
+            // A head coach on Free gets the full pitch; everyone else sees the plans.
+            if auth.access.isHeadCoach && auth.team?.isOnTeamPlan != true {
+                TeamPlanPaywall()
+            } else {
+                TeamPlanView()
+            }
         }
     }
 }

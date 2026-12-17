@@ -21,9 +21,12 @@ struct SetEditorView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 SetDraftSections(draft: $draft)
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle(existing == nil ? "New Set" : "Edit Set")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
