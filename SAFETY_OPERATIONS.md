@@ -35,7 +35,7 @@ No one can read `safetyReports` in the app; open them in Firebase console > Fire
 - Each morning at 8 AM Pacific, one email lists reports still open after 24 hours. Close a safety report in the console by setting `status` to `resolved` (add `action` and a note on what you did).
 - When an athlete ticks "Also tell my parent", their linked parents get a push saying they sent a report, not what it says.
 
-Email goes through the Trigger Email extension: a document in `mail` becomes an email. See BEFORE_RELEASE.md for setup.
+Email goes out through Resend from alerts@trackingreps.com (replies go to brandonburnsdev@gmail.com), and every email is logged in `emailLog`, with `status: failed` if it didn't send. See BEFORE_RELEASE.md 3c for setup.
 
 Check open reports at least once a day during the beta. Anything involving a minor and sexual content, threats, or grooming: handle the same day.
 

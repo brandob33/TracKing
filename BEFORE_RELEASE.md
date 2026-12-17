@@ -25,9 +25,14 @@ Built: coach-only times, Analytics with check-in flags, athlete view, team chat 
 3b. ~~Deploy the youth safety build~~ deployed 2026-12-13 (`firestore:rules,firestore:indexes,storage,functions`), including `sendScheduledMessages` and `purgeRetainedTeams` on Cloud Scheduler. `coachCount` was backfilled on the one existing team (UCI: 1 coach), so its group chats stay closed for posting until a second coach joins or its level is set to one that allows it.
 3c. **Report alerts and safety reports** (built 2026-12-13; compiles after the iOS 26 import fix; rules, index, and functions deployed 2026-12-13; see `SAFETY_OPERATIONS.md` > Reports):
    - ~~Deploy~~ done (new: `safetyReports` rules, a collection-group index on `reports.status`, and `alertOnTeamReport`, `alertOnSafetyReport`, `reportDigest`).
-   - Install the **Trigger Email from Firestore** extension (Firebase console > Extensions, `firestore-send-email`) on this project: collection `mail`, default FROM `brandonburnsdev@gmail.com`, SMTP URI `smtps://brandonburnsdev%40gmail.com@smtp.gmail.com:465` with a Gmail app password (Google Account > Security > 2-Step Verification > App passwords). Same setup as CommunicAI if it already uses it. Until it's installed, alert emails wait in `mail`.
+   - **Email through Resend** (replaces the Trigger Email extension; nothing to install in Firebase):
+     1. Sign up at resend.com (free: 3,000 emails a month, 100 a day).
+     2. Domains > Add Domain > `trackingreps.com`. Add the DNS records it shows (a DKIM TXT record, plus an MX and an SPF TXT record on the `send` subdomain) in GoDaddy > DNS. They don't touch the site's records or the root domain's email. Wait for Verified.
+     3. API Keys > Create API Key (Sending access, trackingreps.com only). Then: `firebase functions:secrets:set RESEND_API_KEY` and paste it.
+     4. `firebase deploy --only functions`.
+     Alerts come from `alerts@trackingreps.com`; replying goes to brandonburnsdev@gmail.com. Every email (sent or failed) is logged in Firestore `emailLog`.
    - In Firestore, create `config/operator` with `uid` (your TracKing account's ID, from Authentication > Users) and `email` (`brandonburnsdev@gmail.com`). Urgent pushes go to that account's phones.
-   - Test: report an athlete's message as Minor safety, report a coach's message, and send Contact TracKing Safety from an athlete with "Also tell my parent" on. Expect three emails (two URGENT), a push on your phone, and a push on the parent's phone.
+   - Test: report an athlete's message as Minor safety, report a coach's message, and send Contact TracKing Safety from an athlete with "Also tell my parent" on. Expect three emails from alerts@trackingreps.com (two URGENT), a push on your phone, and a push on the parent's phone.
    - Incident export: set up `tools/incident-export` on your Mac once (its README) and try it on the test team.
 4. **App Check:** App Attest looks registered in Firebase console > App Check; confirm the iOS app shows App Attest there before TestFlight.
 5. **Age:** rate the app 13+ in App Store Connect (the terms and sign-in say 13+, with a parent's or guardian's permission under 18). Adopt Apple's Declared Age Range API (iOS 26) alongside the birth year; Texas's app store age law is in effect. See `SAFETY_OPERATIONS.md`.
