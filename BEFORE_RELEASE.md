@@ -114,6 +114,13 @@ Import from PDF sends the coach's PDF (page images and text) to Google's Gemini 
 - [x] Demo data only loads in debug builds run with `-DemoData YES` (on in the shared TracKing scheme). It includes four past weeks of practice times and check-ins for the sample roster, so Analytics and Results have something to show. TestFlight and App Store builds never load it, and team sync is paused while it's on.
 - [x] Before testing sync on real phones, untick `-DemoData YES` in Edit Scheme > Run > Arguments and delete the app once, so the sample plan is gone.
 
+## Weather (WeatherKit)
+
+- [ ] In the Apple Developer portal, Identifiers > the TracKing App ID: tick **WeatherKit** under both Capabilities and App Services, then save. It can take about 30 minutes to start working. Xcode then picks up the `com.apple.developer.weatherkit` entitlement already in `TracKing.entitlements`.
+- [ ] 500,000 weather calls a month are free with the developer membership. TracKing fetches at most every 15 minutes per open phone, so a few hundred teams stay far below it.
+- [ ] App Store Connect App Privacy: location is used to fetch the weather and isn't collected (it never reaches our servers). Reps store only temperature and wind. Add a line to the privacy policy that the app uses approximate location for the forecast and doesn't save it.
+- [ ] Apple requires the Weather mark and a link to its data sources wherever WeatherKit data shows. They're in the weather sheet (tap the chip); keep them if the design changes.
+
 ## Other
 
 - [ ] Volume-button timing is off by default (App Review 2.5.9 risk). Keep it that way unless it's been checked again.

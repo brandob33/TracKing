@@ -10,13 +10,48 @@ struct TrackBoardView: View {
 
     @Environment(TrackBoardModel.self) private var board
     @Environment(\.eventGroupNames) private var eventGroupNames
+    @Query(sort: \Athlete.name) private var athletes: [Athlete]
     @State private var focusedID: FocusTarget?
     @State private var naming: NamingTarget?
     @State private var splittingSession: GroupSession?
+    @State private var showsAttendance = false
+    @State private var summary: PracticeSummary?
+
+    /// Every group has run every rep and nothing is waiting on names.
+    private var isPracticeDone: Bool {
+        let timed = sessions.filter { !$0.repSequence.isEmpty }
+        return !timed.isEmpty
+            && timed.contains { $0.loggedRepCount > 0 }
+            && timed.allSatisfy { session in
+                let lane = board.lane(session.id)
+                return board.currentRep(for: session) == nil && lane.pending.isEmpty && !lane.isRunning
+            }
+    }
+
+    private var hasTimes: Bool {
+        sessions.contains { $0.loggedRepCount > 0 }
+    }
+
+    private func showSummary() {
+        summary = PracticeSummary(workout: workout, sessions: sessions, athletes: athletes, eventGroupNames: eventGroupNames)
+    }
 
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 12) {
+                BoardTopBar(
+                    workout: workout,
+                    athletes: athletes,
+                    canShowSummary: hasTimes,
+                    onAttendance: { showsAttendance = true },
+                    onSummary: showSummary
+                )
+
+                if isPracticeDone {
+                    PracticeDoneBanner(onSummary: showSummary)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+
                 if sessions.isEmpty {
                     ContentUnavailableView(
                         "No Groups",
@@ -36,10 +71,23 @@ struct TrackBoardView: View {
             }
             .padding(.horizontal)
             .padding(.bottom, 24)
+            .animation(.snappy, value: isPracticeDone)
         }
         .background(Color.screenBackground)
         .keepsScreenAwake()
-        .onAppear { board.timingScreenAppeared(sessions, eventGroupNames: eventGroupNames) }
+        .onAppear {
+            board.timingScreenAppeared(sessions, eventGroupNames: eventGroupNames)
+            PracticeWeather.shared.refreshIfNeeded()
+        }
+        .onChange(of: isPracticeDone) { wasDone, isDone in
+            // The last rep just went in: celebrate and show how it went.
+            guard isDone, !wasDone else { return }
+            Haptics.success()
+            Task {
+                try? await Task.sleep(for: .milliseconds(600))
+                showSummary()
+            }
+        }
         .onChange(of: sessions.map(\.id)) { board.timingScreenAppeared(sessions, eventGroupNames: eventGroupNames) }
         .onDisappear { board.timingScreenDisappeared() }
         .fullScreenCover(item: $focusedID) { target in
@@ -51,6 +99,43 @@ struct TrackBoardView: View {
         .sheet(item: $splittingSession) { session in
             SplitOffSheet(session: session)
         }
+        .sheet(isPresented: $showsAttendance) {
+            AttendanceSheet(workout: workout)
+        }
+        .sheet(item: $summary) { summary in
+            PracticeSummaryView(summary: summary, workout: workout)
+        }
+    }
+}
+
+/// Shown at the top of the board once every group is done.
+private struct PracticeDoneBanner: View {
+    let onSummary: () -> Void
+
+    var body: some View {
+        Button(action: onSummary) {
+            HStack(spacing: 12) {
+                Image(systemName: "flag.checkered")
+                    .font(.title2)
+                    .foregroundStyle(Theme.go)
+                    .symbolEffect(.bounce, options: .nonRepeating)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Practice done")
+                        .font(.cardTitle)
+                    Text("See the summary and share it with the team.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(14)
+            .cardSurface()
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
     }
 }
 

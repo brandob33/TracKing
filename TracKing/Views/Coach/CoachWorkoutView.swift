@@ -17,6 +17,7 @@ struct CoachWorkoutView: View {
     @State private var planSessionID: String?
     @State private var isCombining = false
     @State private var editing: EditPlanRoute?
+    @State private var copyResult: String?
 
     enum Mode: String, CaseIterable {
         case timing = "Timing"
@@ -42,6 +43,19 @@ struct CoachWorkoutView: View {
 
     private var workoutDays: Set<Date> {
         Set(workouts.map { calendar.startOfDay(for: $0.date) })
+    }
+
+    /// Copies the week before the one showing onto this week, filling only empty days.
+    private func copyLastWeek() {
+        guard let lastWeek = calendar.date(byAdding: .day, value: -7, to: date) else { return }
+        let copied = PlanScheduler.copyWeek(from: lastWeek, to: date, in: modelContext, calendar: calendar)
+        let lastMonday = calendar.monday(onOrBefore: lastWeek).formatted(.dateTime.month(.abbreviated).day())
+        if copied == 0 {
+            copyResult = "Nothing to copy. Either the week of \(lastMonday) has no sessions, or every one of its days already has a session this week."
+        } else {
+            Haptics.success()
+            copyResult = "Copied \(copied == 1 ? "1 session" : "\(copied) sessions") from the week of \(lastMonday). Days that already had a session were left alone. Edit any of them in Plan."
+        }
     }
 
     var body: some View {
@@ -98,12 +112,22 @@ struct CoachWorkoutView: View {
             .toolbar {
                 if access.can(.plan) {
                     ToolbarItem(placement: .primaryAction) {
-                        Button("Combine Groups", systemImage: "rectangle.stack.badge.plus") {
-                            isCombining = true
+                        Menu("Plan Options", systemImage: "ellipsis.circle") {
+                            Button("Combine Groups", systemImage: "rectangle.stack.badge.plus") {
+                                isCombining = true
+                            }
+                            .disabled(workout == nil)
+                            Button("Copy Last Week Here", systemImage: "doc.on.doc") {
+                                copyLastWeek()
+                            }
                         }
-                        .disabled(workout == nil)
                     }
                 }
+            }
+            .alert("Copy Last Week", isPresented: Binding(get: { copyResult != nil }, set: { if !$0 { copyResult = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(copyResult ?? "")
             }
             .sheet(isPresented: $isCombining) {
                 if let workout {
@@ -217,6 +241,9 @@ struct DayHeader: View {
                     .font(.caption.weight(.semibold))
                 }
                 Spacer(minLength: 4)
+                if calendar.isDateInToday(date) {
+                    WeatherChip()
+                }
                 if let focus = workout?.week?.focus, !focus.isEmpty {
                     FocusBadge(text: focus)
                 }

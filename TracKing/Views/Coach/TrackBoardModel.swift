@@ -173,6 +173,7 @@ final class TrackBoardModel {
         }
         Haptics.go()
         alerts.requestPermissionIfNeeded()
+        PracticeWeather.shared.refreshIfNeeded()
         refreshLiveActivity()
     }
 
@@ -220,6 +221,7 @@ final class TrackBoardModel {
         let soloRunner = runners.count == 1 ? runners.first : nil
         if let soloRunner, let time = lane.splits.first {
             rep.set.logSeconds(time, rep: rep.repNumber, athleteID: soloRunner.athleteID, byCoach: !session.isPersonal, method: session.isPersonal ? .selfTimed : .coachStopwatch)
+            stampConditions(rep, athleteIDs: [soloRunner.athleteID])
         }
         update(session.id) { lane in
             if let soloRunner, !lane.splits.isEmpty {
@@ -405,11 +407,20 @@ final class TrackBoardModel {
             captured.rep.set.logSeconds(captured.splits[index], rep: captured.rep.repNumber, athleteID: athleteID, byCoach: true, method: .coachStopwatch)
         }
         let placed = placements.compactMap(\.self)
+        stampConditions(captured.rep, athleteIDs: placed)
         update(sessionID) { lane in
             lane.pending.removeAll { $0.id == captured.id }
             if !placed.isEmpty {
                 lane.lastOrder = placed
             }
+        }
+    }
+
+    /// Saves the temperature and wind with each runner's time, when the weather is recent.
+    private func stampConditions(_ rep: RepRef, athleteIDs: [String]) {
+        guard let conditions = PracticeWeather.shared.conditionsForRep else { return }
+        for athleteID in athleteIDs {
+            rep.set.result(forRep: rep.repNumber, athleteID: athleteID)?.conditions = conditions
         }
     }
 

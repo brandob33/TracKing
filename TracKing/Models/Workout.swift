@@ -75,6 +75,8 @@ final class Workout {
     var groupCombinations: [GroupCombination] = []
     /// Athletes the coach is timing apart from their group for this session only (see `PracticeGroups.swift`).
     var dayGroups: [DayGroup] = []
+    /// Athletes the coach marked absent for this session. They drop off the Track Board for the day.
+    var absentAthleteIDs: [String] = []
     var week: TrainingWeek?
     /// The Library plan (`WeekTemplate` or `WorkoutTemplate` syncID) this session was scheduled
     /// from, so deleting the plan can take its sessions off the calendar too.
@@ -434,6 +436,9 @@ final class RepResult {
     var loggedByCoach: Bool = false
     /// How the time was taken. Missing on times logged before this was kept.
     var timingMethod: TimingMethod?
+    /// The temperature and wind when the rep was run, if the phone that timed it had the
+    /// weather. Missing on typed times and on times logged before this was kept.
+    var conditions: RepConditions?
     var set: WorkoutSet?
 
     init(repNumber: Int, seconds: Double, athleteID: String, loggedByCoach: Bool = false, timingMethod: TimingMethod? = nil, loggedAt: Date = .now) {

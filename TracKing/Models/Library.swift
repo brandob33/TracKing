@@ -109,6 +109,29 @@ struct PlannedUnit: Codable, Hashable, Identifiable {
     }
 }
 
+extension PlannedDay {
+    /// A scheduled session as a plan, to copy it to another day. Its logged times, attendance,
+    /// and day groups stay behind.
+    init(copying workout: Workout) {
+        self.init()
+        title = workout.title
+        notes = workout.notes
+        location = workout.location
+        units = workout.orderedUnits.map { unit in
+            PlannedUnit(
+                kind: unit.kind,
+                title: unit.title,
+                details: unit.details,
+                seriesNames: unit.seriesNames,
+                groupNotes: unit.groupNotes,
+                exercises: unit.exercises,
+                sets: unit.orderedSets.map(PlannedSet.init(from:)),
+                startTimes: unit.startTimes.isEmpty ? nil : unit.startTimes
+            )
+        }
+    }
+}
+
 /// One day of a saved plan. In a week plan, a day with nothing in it is a rest day.
 struct PlannedDay: Codable, Hashable {
     var title = ""
@@ -365,6 +388,45 @@ enum PlanScheduler {
         days.enumerated().compactMap { offset, day in
             day.isEmpty ? nil : calendar.date(byAdding: .day, value: offset, to: monday)
         }
+    }
+
+    /// Copies the sessions from the week holding `source` onto the same weekdays of the week
+    /// holding `target`. Days in the target week that already have a session are left alone,
+    /// and no logged times, attendance, or day groups come along. Returns how many were copied.
+    @MainActor
+    @discardableResult
+    static func copyWeek(from source: Date, to target: Date, in context: ModelContext, calendar: Calendar = .current) -> Int {
+        let sourceMonday = calendar.monday(onOrBefore: source)
+        let targetMonday = calendar.monday(onOrBefore: target)
+        guard sourceMonday != targetMonday else { return 0 }
+        let all = (try? context.fetch(FetchDescriptor<Workout>())) ?? []
+        var copied = 0
+        var targetWeek: TrainingWeek?
+        for offset in 0..<7 {
+            guard let fromDay = calendar.date(byAdding: .day, value: offset, to: sourceMonday),
+                  let toDay = calendar.date(byAdding: .day, value: offset, to: targetMonday) else { continue }
+            let sources = all.filter { calendar.isDate($0.date, inSameDayAs: fromDay) }.sorted { $0.date < $1.date }
+            guard !sources.isEmpty, !all.contains(where: { calendar.isDate($0.date, inSameDayAs: toDay) }) else { continue }
+            let week = targetWeek ?? trainingWeek(startingOn: targetMonday, in: context)
+            if targetWeek == nil, let sourceWeek = sources.first?.week {
+                // A new week picks up the copied week's phase and cycle info.
+                if week.phase.isEmpty { week.phase = sourceWeek.phase }
+                if week.season.isEmpty { week.season = sourceWeek.season }
+                if week.location.isEmpty { week.location = sourceWeek.location }
+                if week.mesocycle == 0 { week.mesocycle = sourceWeek.mesocycle }
+                if week.microcycle == 0, sourceWeek.microcycle > 0 { week.microcycle = sourceWeek.microcycle + 1 }
+            }
+            targetWeek = week
+            for original in sources {
+                let workout = PlannedDay(copying: original).makeWorkout(on: toDay, sessionNumber: original.sessionNumber, calendar: calendar)
+                workout.groupCombinations = original.groupCombinations
+                workout.sourceTemplateID = original.sourceTemplateID
+                workout.week = week
+                context.insert(workout)
+                copied += 1
+            }
+        }
+        return copied
     }
 
     /// The training week starting that Monday, made if there isn't one.

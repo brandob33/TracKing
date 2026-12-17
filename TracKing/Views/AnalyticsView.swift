@@ -782,7 +782,7 @@ private struct PacePage: View {
     var body: some View {
         let reps = analytics.paceReps()
 
-        AnalyticsCard(title: "Every Rep vs Its Goal · 8 Weeks", footer: "Each dot is a rep, by how far off the middle of its goal it was. Green is in the window. Above the line is behind pace, below is ahead.") {
+        AnalyticsCard(title: "Every Rep vs Its Goal · 8 Weeks", footer: "Each dot is a rep, by how far off the middle of its goal it was. Green is in the window. Above the line is behind pace, below is ahead. Triangles were run in wind or cold.") {
             if reps.isEmpty {
                 Text("Reps show up here once \(isOwn ? "you log" : "they log") times on sets with a goal.")
                     .foregroundStyle(.secondary)
@@ -830,7 +830,8 @@ private struct PaceScatter: View {
                 let off = min(max(rep.percentOff ?? 0, -Self.limit), Self.limit)
                 PointMark(x: .value("Day", rep.day, unit: .day), y: .value("Off goal", off))
                     .foregroundStyle(rep.comparison?.color ?? Theme.blue)
-                    .symbolSize(28)
+                    .symbol(rep.hadToughConditions ? BasicChartSymbolShape.triangle : BasicChartSymbolShape.circle)
+                    .symbolSize(rep.hadToughConditions ? 40 : 28)
                     .accessibilityLabel("\(rep.day.formatted(.dateTime.month(.abbreviated).day())), \(rep.setSummary)")
                     .accessibilityValue("\(TimeFormatting.entry(rep.seconds)), \(rep.comparison?.label ?? "")")
             }
@@ -850,6 +851,23 @@ private struct PaceScatter: View {
     }
 }
 
+/// A small "windy" or "cold" mark for a session that wasn't run in fair conditions.
+private struct ConditionsBadge: View {
+    let conditions: RepConditions
+
+    var body: some View {
+        Label(conditions.isWindy ? conditions.windText : conditions.temperatureText,
+              systemImage: conditions.isWindy ? "wind" : "thermometer.snowflake")
+            .labelStyle(.titleAndIcon)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(Theme.goldText)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Theme.gold.opacity(0.16), in: .capsule)
+            .accessibilityLabel(conditions.noteText ?? "")
+    }
+}
+
 private struct SessionRow: View {
     let session: AthleteAnalytics.Session
 
@@ -860,9 +878,14 @@ private struct SessionRow: View {
                 Text(session.title.isEmpty ? "Session" : session.title)
                     .fontWeight(.medium)
                     .lineLimit(1)
-                Text(session.day, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Text(session.day, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
+                        .foregroundStyle(.secondary)
+                    if let tough = session.toughConditions {
+                        ConditionsBadge(conditions: tough)
+                    }
+                }
+                .font(.caption)
             }
             Spacer()
             Text("\(summary.onTarget) of \(summary.total) in window")
@@ -893,6 +916,15 @@ private struct SessionPaceView: View {
                     Text(session.day, format: .dateTime.weekday(.wide).month(.wide).day())
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                    if let tough = session.toughConditions, let note = tough.noteText {
+                        Label(note, systemImage: tough.isWindy ? "wind" : "thermometer.snowflake")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.goldText)
+                            .padding(.top, 4)
+                        Text("Times in wind or cold aren't a fair comparison with a calm, warm day.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 ForEach(session.sets, id: \.first?.setID) { reps in
                     SetPaceCard(reps: reps, isOwn: isOwn)
@@ -938,9 +970,16 @@ private struct SetPaceCard: View {
                     .foregroundStyle(rep.comparison?.color ?? Theme.blue)
                     .cornerRadius(4)
                     .annotation(position: .trailing, spacing: 4) {
-                        Text(TimeFormatting.entry(rep.seconds))
-                            .font(.caption.weight(.bold))
-                            .monospacedDigit()
+                        HStack(spacing: 3) {
+                            Text(TimeFormatting.entry(rep.seconds))
+                                .font(.caption.weight(.bold))
+                                .monospacedDigit()
+                            if let conditions = rep.conditions, conditions.isNotable {
+                                Image(systemName: conditions.isWindy ? "wind" : "thermometer.snowflake")
+                                    .font(.caption2)
+                                    .foregroundStyle(Theme.goldText)
+                            }
+                        }
                     }
                     .accessibilityValue("\(TimeFormatting.entry(rep.seconds))\(rep.comparison.map { ", \($0.label)" } ?? "")")
                 }

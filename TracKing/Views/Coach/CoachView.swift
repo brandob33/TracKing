@@ -15,6 +15,7 @@ struct CoachView: View {
     @State private var isAddingGroup = false
     @State private var newGroupName = ""
     @State private var groupToDelete: EventGroup?
+    @State private var isMovingAthletes = false
 
     var body: some View {
         NavigationStack {
@@ -69,13 +70,24 @@ struct CoachView: View {
                         rosterRow(athlete)
                     }
                 } header: {
-                    Text("Roster")
+                    HStack {
+                        Text("Roster")
+                        Spacer()
+                        if access.can(.roster), roster.count > 1 {
+                            Button("Move Athletes") { isMovingAthletes = true }
+                                .font(.subheadline.weight(.semibold))
+                                .textCase(nil)
+                        }
+                    }
                 }
             }
             .navigationTitle("Team")
 
             .navigationDestination(for: EventGroup.self) { group in
                 EventGroupDetailView(group: group)
+            }
+            .sheet(isPresented: $isMovingAthletes) {
+                BulkMoveSheet(athletes: roster, groups: groups)
             }
             .toolbar {
                 if access.can(.plan) {
@@ -275,5 +287,137 @@ private struct JoinRequestsSection: View {
         Task {
             do { try await action() } catch { errorMessage = error.localizedDescription }
         }
+    }
+}
+
+/// Moves several athletes to another event group (or men's or women's) at once, e.g. at the
+/// start of a season or when a few sprinters switch to hurdles.
+private struct BulkMoveSheet: View {
+    let athletes: [Athlete]
+    let groups: [EventGroup]
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var selection: Set<String> = []
+    @State private var movedMessage: String?
+
+    private struct RosterSection: Identifiable {
+        let id: String
+        let title: String
+        let athletes: [Athlete]
+    }
+
+    private var sections: [RosterSection] {
+        var result: [RosterSection] = []
+        for group in groups {
+            let members = athletes.filter { $0.eventGroupID == group.groupID }
+            if !members.isEmpty { result.append(RosterSection(id: group.groupID, title: group.name, athletes: members)) }
+        }
+        let known = Set(groups.map(\.groupID))
+        let unassigned = athletes.filter { !known.contains($0.eventGroupID) }
+        if !unassigned.isEmpty { result.append(RosterSection(id: "", title: "Unassigned", athletes: unassigned)) }
+        return result
+    }
+
+    private var selected: [Athlete] {
+        athletes.filter { selection.contains($0.athleteID) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List(selection: $selection) {
+                ForEach(sections) { section in
+                    Section {
+                        ForEach(section.athletes) { athlete in
+                            HStack {
+                                Text(athlete.name.isEmpty ? "Unnamed Athlete" : athlete.name)
+                                Spacer()
+                                Text(TrainingGroup.name(for: athlete.genderGroupID))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .tag(athlete.athleteID)
+                        }
+                    } header: {
+                        HStack {
+                            Text(section.title)
+                            Spacer()
+                            Button(section.athletes.allSatisfy { selection.contains($0.athleteID) } ? "Deselect" : "Select All") {
+                                let ids = Set(section.athletes.map(\.athleteID))
+                                if ids.isSubset(of: selection) {
+                                    selection.subtract(ids)
+                                } else {
+                                    selection.formUnion(ids)
+                                }
+                            }
+                            .font(.caption.weight(.semibold))
+                            .textCase(nil)
+                        }
+                    }
+                }
+            }
+            .environment(\.editMode, .constant(.active))
+            .navigationTitle(selection.isEmpty ? "Move Athletes" : "\(selection.count) Selected")
+            .navigationBarTitleDisplayMode(.inline)
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 8) {
+                    if let movedMessage {
+                        Label(movedMessage, systemImage: "checkmark.circle.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.go)
+                            .transition(.opacity)
+                    }
+                    HStack(spacing: 10) {
+                        Menu {
+                            ForEach(groups) { group in
+                                Button(group.name) { move(toEventGroup: group.groupID, name: group.name) }
+                            }
+                            Divider()
+                            Button("Unassigned") { move(toEventGroup: "", name: "Unassigned") }
+                        } label: {
+                            Label("Move to Group", systemImage: "arrow.right.circle.fill")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        Menu {
+                            ForEach(TrainingGroup.genderGroups) { group in
+                                Button(group.name) { move(toGender: group.id, name: group.name) }
+                            }
+                        } label: {
+                            Label("Men / Women", systemImage: "person.2")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    .controlSize(.large)
+                    .disabled(selection.isEmpty)
+                }
+                .padding()
+                .background(.bar)
+                .animation(.snappy, value: movedMessage)
+            }
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func move(toEventGroup groupID: String, name: String) {
+        let moving = selected
+        for athlete in moving { athlete.eventGroupID = groupID }
+        finish(count: moving.count, to: name)
+    }
+
+    private func move(toGender groupID: String, name: String) {
+        let moving = selected
+        for athlete in moving { athlete.genderGroupID = groupID }
+        finish(count: moving.count, to: name)
+    }
+
+    private func finish(count: Int, to name: String) {
+        Haptics.success()
+        movedMessage = "Moved \(count == 1 ? "1 athlete" : "\(count) athletes") to \(name)"
+        selection = []
     }
 }

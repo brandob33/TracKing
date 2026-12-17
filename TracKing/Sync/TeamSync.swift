@@ -68,6 +68,8 @@ struct WorkoutDocument: Codable, Equatable {
     var location: String
     var groupCombinations: [GroupCombination]
     var dayGroups: [DayGroup]
+    /// Who's missing practice. Missing (rather than empty) when everyone's there.
+    var absentAthleteIDs: [String]?
     var weekID: String?
     var units: [UnitDocument]
     /// The Library plan it was scheduled from. Missing on sessions made before this existed.
@@ -116,6 +118,8 @@ struct ResultDocument: Codable, Equatable {
     /// `TimingMethod` raw value. Missing on times logged before it was kept, and kept as text
     /// so a method added later doesn't stop older phones from reading the time.
     var timingMethod: String?
+    /// Temperature and wind when the rep was run. Missing when the phone had no weather.
+    var conditions: RepConditions?
 
     /// One document per athlete per rep, so logging the same rep again replaces the time.
     var documentID: String {
@@ -570,6 +574,8 @@ final class TeamSync {
         workout.location = document.location
         workout.groupCombinations = document.groupCombinations
         workout.dayGroups = document.dayGroups
+        let absent = document.absentAthleteIDs ?? []
+        if workout.absentAthleteIDs != absent { workout.absentAthleteIDs = absent }
         if workout.sourceTemplateID != document.sourceTemplateID { workout.sourceTemplateID = document.sourceTemplateID }
 
         if let weekID = document.weekID {
@@ -685,15 +691,18 @@ final class TeamSync {
             if existing.loggedByCoach != document.loggedByCoach { existing.loggedByCoach = document.loggedByCoach }
             let method = document.timingMethod.flatMap(TimingMethod.init(rawValue:))
             if existing.timingMethod != method { existing.timingMethod = method }
+            if existing.conditions != document.conditions { existing.conditions = document.conditions }
         } else {
-            workoutSet.results.append(RepResult(
+            let result = RepResult(
                 repNumber: document.repNumber,
                 seconds: document.seconds,
                 athleteID: document.athleteID,
                 loggedByCoach: document.loggedByCoach,
                 timingMethod: document.timingMethod.flatMap(TimingMethod.init(rawValue:)),
                 loggedAt: document.loggedAt
-            ))
+            )
+            result.conditions = document.conditions
+            workoutSet.results.append(result)
         }
     }
 
@@ -801,6 +810,7 @@ final class TeamSync {
             location: workout.location,
             groupCombinations: workout.groupCombinations,
             dayGroups: workout.dayGroups,
+            absentAthleteIDs: workout.absentAthleteIDs.isEmpty ? nil : workout.absentAthleteIDs,
             weekID: workout.week?.syncID,
             units: workout.orderedUnits.map { unit in
                 UnitDocument(
@@ -926,7 +936,8 @@ final class TeamSync {
             seconds: result.seconds,
             loggedAt: result.loggedAt,
             loggedByCoach: result.loggedByCoach,
-            timingMethod: result.timingMethod?.rawValue
+            timingMethod: result.timingMethod?.rawValue,
+            conditions: result.conditions
         )
     }
 

@@ -25,6 +25,13 @@ struct AthleteAnalytics {
         let goal: RepGoal?
         let comparison: GoalComparison?
         let timingMethod: TimingMethod?
+        /// The weather when it was run, if the phone that timed it had it.
+        let conditions: RepConditions?
+
+        /// Windy or very cold: worth a mark, since the time may not be a fair comparison.
+        var hadToughConditions: Bool {
+            conditions?.isNotable ?? false
+        }
 
         /// How far off the middle of the goal, as a percent of it: +2 is 2% slower, −2 is 2%
         /// faster. Percent so a 60m and a 300m share one scale.
@@ -83,6 +90,13 @@ struct AthleteAnalytics {
             var summary = GoalSummary()
             reps.compactMap(\.comparison).forEach { summary.add($0) }
             return summary
+        }
+
+        /// The roughest weather of the session when it was windy or very cold, else `nil`.
+        var toughConditions: RepConditions? {
+            reps.compactMap(\.conditions)
+                .filter(\.isNotable)
+                .max { ($0.windSpeedMps, -$0.temperatureC) < ($1.windSpeedMps, -$1.temperatureC) }
         }
 
         /// The session's reps grouped by set, in the order they were run.
@@ -159,7 +173,8 @@ struct AthleteAnalytics {
                 seconds: result.seconds,
                 goal: goal,
                 comparison: goal?.compare(result.seconds),
-                timingMethod: result.timingMethod
+                timingMethod: result.timingMethod,
+                conditions: result.conditions
             ))
             if let distance = workoutSet.distanceMeters {
                 fastestByDay[distance, default: [:]][day] = min(result.seconds, fastestByDay[distance]?[day] ?? .infinity)

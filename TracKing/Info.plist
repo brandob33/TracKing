@@ -13,6 +13,8 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>TracKing uses your approximate location to show the weather at practice and save the temperature and wind with each rep. Your location is only used to get the forecast and is never saved.</string>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIImageName</key>
