@@ -156,6 +156,11 @@ Do this outdoors with people running, if you can.
 - [ ] Deny location: no chip, no crash, and timing works the same.
 - [ ] Timed reps carry the weather: in Analytics > On Pace, a windy (15+ mph) or cold (45°F or below) session shows a gold badge, and its reps show a small wind or snowflake icon. Typed times have none.
 - [ ] Team > Roster > Move Athletes: select a few (or Select All in a section), Move to Group, then Men / Women. Their phones pick up the new group.
+- [ ] Team > Add Athletes by Name: paste 3 names. They show with a "Not joined" tag, on the Track Board, and in Move Athletes. Time a rep for one of them.
+- [ ] Rename a not-joined athlete and change their group: a second coach's phone shows it. Swipe to remove one.
+- [ ] New athlete joins with the code: Today shows "Is your name on the roster?" Find My Name, pick it, confirm. Within a few seconds their History shows the rep the coach timed, the coach's roster shows them once (no "Not joined"), and their group carried over.
+- [ ] A second athlete can't claim the same name, and the first can't claim another. "Not on It" hides the card.
+- [ ] **Undo after a rep ends:** tap the last Finish by mistake: "Rep ended · Undo" shows for 5 seconds with a draining bar. Undo puts the clock back running from the original start, minus that last tap, and cancels the rest. Same after End Rep (all taps kept), for a solo athlete (their saved time is removed), and in Focus.
 - [ ] Workout tab > ••• > Copy Last Week Here: last week's sessions land on the same weekdays, without times. Run it again: nothing is copied twice.
 
 ## 8. Athlete experience

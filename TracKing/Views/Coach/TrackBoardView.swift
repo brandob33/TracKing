@@ -194,12 +194,18 @@ struct LaneCard: View {
                     .foregroundStyle(Theme.go)
             }
 
+            if let offer = board.undoOffers[session.id] {
+                UndoFinishBar(offer: offer) { board.undoFinish(session) }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
             PendingNames(pending: lane.pending, onName: onName)
         }
         .padding(14)
         .laneCardSurface(color: LaneColor.color(colorIndex), isCalled: lane.isCalled && !lane.isRunning && rep != nil)
         .animation(.snappy, value: lane.isRunning)
         .animation(.snappy, value: lane.rest)
+        .animation(.snappy, value: board.undoOffers[session.id])
     }
 
     private func readyBody(lane: LaneState, rep: RepRef) -> some View {
@@ -790,5 +796,45 @@ extension View {
                 RoundedRectangle(cornerRadius: radius)
                     .strokeBorder(isCalled ? LaneColor.call : Theme.hairline, lineWidth: isCalled ? 3 : 1)
             }
+    }
+}
+
+/// "Rep ended · Undo" for a few seconds after a rep ends, with a bar that runs out, so a
+/// wrong Finish or End Rep tap can be taken back while the athletes are still running.
+struct UndoFinishBar: View {
+    let offer: UndoOffer
+    var large = false
+    let onUndo: () -> Void
+
+    var body: some View {
+        Button(action: onUndo) {
+            HStack(spacing: 10) {
+                Image(systemName: "arrow.uturn.backward.circle.fill")
+                    .font(large ? .title2 : .title3)
+                Text("Rep ended")
+                    .font(large ? .headline : .subheadline.weight(.semibold))
+                Spacer()
+                Text("Undo")
+                    .font(large ? .title3.weight(.bold) : .headline)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .frame(minHeight: large ? 60 : 48)
+            .background(alignment: .leading) {
+                TimelineView(.animation) { context in
+                    let left = max(0, offer.expires.timeIntervalSince(context.date)) / TrackBoardModel.undoWindow
+                    GeometryReader { proxy in
+                        ZStack(alignment: .leading) {
+                            Theme.navy
+                            Theme.blue.frame(width: proxy.size.width * left)
+                        }
+                    }
+                }
+            }
+            .clipShape(.rect(cornerRadius: Theme.buttonRadius))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Undo the rep that just ended")
     }
 }

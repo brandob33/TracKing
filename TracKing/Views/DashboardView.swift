@@ -34,6 +34,8 @@ struct DashboardView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     greeting
 
+                    RosterClaimCard()
+
                     WeekStrip(selectedDate: $selectedDate, workoutDays: workoutDays)
                         .padding(.vertical, 10)
                         .padding(.horizontal, 6)

@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import FirebaseFirestore
 
 /// The coach's Team tab: athletes waiting to join, event groups (with plan permission), and
 /// the roster (assigning groups needs roster permission).
@@ -16,6 +17,7 @@ struct CoachView: View {
     @State private var newGroupName = ""
     @State private var groupToDelete: EventGroup?
     @State private var isMovingAthletes = false
+    @State private var isAddingAthletes = false
 
     var body: some View {
         NavigationStack {
@@ -52,7 +54,7 @@ struct CoachView: View {
                                 .fontWeight(.semibold)
                             Text(auth.team == nil
                                  ? "Create your team in Profile to get a join code for your athletes."
-                                 : "Athletes join by downloading TracKing and entering your team code.")
+                                 : "Add your athletes by name to start timing today. When they download TracKing and join with your code, they claim their name and keep their times.")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
@@ -66,8 +68,18 @@ struct CoachView: View {
                             }
                         }
                     }
+                    if access.can(.roster) {
+                        Button("Add Athletes by Name", systemImage: "person.badge.plus") {
+                            isAddingAthletes = true
+                        }
+                    }
                     ForEach(roster) { athlete in
                         rosterRow(athlete)
+                            .swipeActions {
+                                if athlete.isRosterOnly, access.can(.roster) {
+                                    Button("Remove", role: .destructive) { removeRosterName(athlete) }
+                                }
+                            }
                     }
                 } header: {
                     HStack {
@@ -88,6 +100,9 @@ struct CoachView: View {
             }
             .sheet(isPresented: $isMovingAthletes) {
                 BulkMoveSheet(athletes: roster, groups: groups)
+            }
+            .sheet(isPresented: $isAddingAthletes) {
+                AddAthletesSheet(groups: groups)
             }
             .toolbar {
                 if access.can(.plan) {
@@ -142,10 +157,22 @@ struct CoachView: View {
     /// An athlete and their group. Roster coaches tap through to assign groups.
     @ViewBuilder
     private func rosterRow(_ athlete: Athlete) -> some View {
-        let row = LabeledContent(
-            athlete.name.isEmpty ? "Unnamed Athlete" : athlete.name,
-            value: TrainingGroup.name(for: athlete.eventGroupID, eventGroupNames: groupNames)
-        )
+        let row = LabeledContent {
+            Text(TrainingGroup.name(for: athlete.eventGroupID, eventGroupNames: groupNames))
+        } label: {
+            HStack(spacing: 6) {
+                Text(athlete.name.isEmpty ? "Unnamed Athlete" : athlete.name)
+                if athlete.isRosterOnly {
+                    Text("Not joined")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Theme.quietFill, in: .capsule)
+                        .accessibilityLabel("hasn't joined yet")
+                }
+            }
+        }
         if access.can(.roster) {
             NavigationLink {
                 AthleteAssignmentView(athlete: athlete)
@@ -154,6 +181,16 @@ struct CoachView: View {
             }
         } else {
             row
+        }
+    }
+
+    /// Takes a name the coach added off the roster. Times already logged for it stay in the
+    /// coach's history.
+    private func removeRosterName(_ athlete: Athlete) {
+        if let teamID = auth.account?.teamID, !SampleData.isDemo {
+            Firestore.firestore().collection("teams").document(teamID).collection("roster").document(athlete.athleteID).delete()
+        } else {
+            modelContext.delete(athlete)
         }
     }
 
@@ -231,7 +268,16 @@ struct AthleteAssignmentView: View {
                 Text("The event group decides which sets the athlete sees. Men's and women's goal times are picked from the group.")
             }
 
-            if auth.team != nil, access.can(.roster), !athlete.athleteID.isEmpty {
+            if athlete.isRosterOnly {
+                Section {
+                    TextField("Name", text: $athlete.name)
+                        .textInputAutocapitalization(.words)
+                } header: {
+                    Text("Name")
+                } footer: {
+                    Text("\(athlete.name.isEmpty ? "This athlete" : athlete.name) hasn't joined yet. When they join with your team code, they tap this name and keep every time you've logged.")
+                }
+            } else if auth.team != nil, access.can(.roster), !athlete.athleteID.isEmpty {
                 Section {
                     Button("Invite a Parent", systemImage: "figure.and.child.holdinghands") { isInvitingParent = true }
                 } footer: {
@@ -419,5 +465,106 @@ private struct BulkMoveSheet: View {
         Haptics.success()
         movedMessage = "Moved \(count == 1 ? "1 athlete" : "\(count) athletes") to \(name)"
         selection = []
+    }
+}
+
+/// Adds athletes by name, one per line, so the coach can time them before they have the app.
+/// When an athlete joins with the team code, they pick their name and keep their times.
+private struct AddAthletesSheet: View {
+    let groups: [EventGroup]
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+    @Environment(AuthModel.self) private var auth
+    @State private var text = ""
+    @State private var eventGroupID = ""
+    @State private var genderGroupID = TrainingGroup.men.id
+    @FocusState private var isTyping: Bool
+
+    private var names: [String] {
+        text.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .map { String($0.prefix(80)) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("One name per line", text: $text, axis: .vertical)
+                        .lineLimit(6...14)
+                        .textInputAutocapitalization(.words)
+                        .autocorrectionDisabled()
+                        .focused($isTyping)
+                } header: {
+                    Text("Names")
+                } footer: {
+                    Text("Paste a list or type one name per line. You can time them right away. When they join with your team code, they tap their name and their times come with them.")
+                }
+
+                Section("Put them in") {
+                    Picker("Event Group", selection: $eventGroupID) {
+                        Text("Unassigned").tag("")
+                        ForEach(groups) { group in
+                            Text(group.name).tag(group.groupID)
+                        }
+                    }
+                    Picker("Men or Women", selection: $genderGroupID) {
+                        ForEach(TrainingGroup.genderGroups) { group in
+                            Text(group.name).tag(group.id)
+                        }
+                    }
+                }
+
+            }
+            .navigationTitle("Add Athletes")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(names.count > 1 ? "Add \(names.count)" : "Add") { add() }
+                        .disabled(names.isEmpty)
+                }
+            }
+            .onAppear {
+                isTyping = true
+                if eventGroupID.isEmpty, let first = groups.first { eventGroupID = first.groupID }
+            }
+        }
+    }
+
+    private func add() {
+        let names = self.names
+        guard !names.isEmpty else { return }
+        guard let teamID = auth.account?.teamID, let uid = auth.uid, !SampleData.isDemo else {
+            // No team yet (or demo data): keep them on this phone.
+            for name in names {
+                let athlete = Athlete(name: name, genderGroupID: genderGroupID, eventGroupID: eventGroupID)
+                athlete.isRosterOnly = true
+                modelContext.insert(athlete)
+            }
+            Haptics.success()
+            dismiss()
+            return
+        }
+        let roster = Firestore.firestore().collection("teams").document(teamID).collection("roster")
+        let batch = Firestore.firestore().batch()
+        for name in names {
+            batch.setData([
+                "name": name,
+                "eventGroupID": eventGroupID,
+                "genderGroupID": genderGroupID,
+                "createdBy": uid,
+                "createdAt": FieldValue.serverTimestamp(),
+                "claimedBy": NSNull(),
+            ], forDocument: roster.document())
+        }
+        // The roster listener adds them as soon as the write lands, offline too.
+        batch.commit()
+        Haptics.success()
+        dismiss()
     }
 }
