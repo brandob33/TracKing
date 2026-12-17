@@ -431,7 +431,7 @@ private struct FolderScheduleSheet: View {
                     }
                 }
                 Section {
-                    Text("To change a workout or move a day first, close this and long-press the plan, then choose "Use on Another Day" or "Use for Another Week".")
+                    Text("To change a workout or move a day first, close this and long-press the plan, then choose “Use on Another Day” or “Use for Another Week”.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
