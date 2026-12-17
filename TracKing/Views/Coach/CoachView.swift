@@ -2,9 +2,73 @@ import SwiftUI
 import SwiftData
 import FirebaseFirestore
 
-/// The coach's Team tab: athletes waiting to join, event groups (with plan permission), and
+/// The coach's Team tab: the roster, and the team's Analytics a tap away.
+struct CoachTeamView: View {
+    enum TeamSection: String, CaseIterable {
+        case roster = "Roster"
+        case analytics = "Analytics"
+    }
+
+    @Environment(\.teamAccess) private var access
+    @Environment(AuthModel.self) private var auth
+    @State private var section = TeamSection.roster
+
+    private var sections: [TeamSection] {
+        TeamSection.allCases.filter { section in
+            switch section {
+            case .roster: access.can(.roster) || access.can(.plan)
+            case .analytics: access.can(.results)
+            }
+        }
+    }
+
+    private var shown: TeamSection {
+        sections.contains(section) ? section : (sections.first ?? .roster)
+    }
+
+    private var picker: AnyView? {
+        guard sections.count > 1 else { return nil }
+        return AnyView(
+            Picker("Section", selection: Binding(get: { shown }, set: { section = $0 })) {
+                ForEach(sections, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .frame(width: 220)
+        )
+    }
+
+    var body: some View {
+        switch shown {
+        case .roster:
+            CoachView(sectionPicker: picker)
+        case .analytics:
+            if auth.isOnTeamPlan {
+                CoachAnalyticsView(sectionPicker: picker)
+            } else {
+                NavigationStack {
+                    ContentUnavailableView(
+                        "Analytics",
+                        systemImage: "chart.xyaxis.line",
+                        description: Text("Progress at every distance, on-pace rates, training bests, and check-ins come with the Team plan. Start it in Profile.")
+                    )
+                    .toolbar {
+                        if let picker {
+                            ToolbarItem(placement: .principal) { picker }
+                        }
+                    }
+                    .navigationBarTitleDisplayMode(.inline)
+                }
+            }
+        }
+    }
+}
+
+/// The coach's roster list: athletes waiting to join, event groups (with plan permission), and
 /// the roster (assigning groups needs roster permission).
 struct CoachView: View {
+    /// The Roster/Analytics switch when shown inside the Team tab.
+    var sectionPicker: AnyView? = nil
+
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \EventGroup.order) private var groups: [EventGroup]
     @Query(sort: \Athlete.name) private var athletes: [Athlete]
@@ -94,6 +158,7 @@ struct CoachView: View {
                 }
             }
             .navigationTitle("Team")
+            .navigationBarTitleDisplayMode(sectionPicker == nil ? .automatic : .inline)
 
             .navigationDestination(for: EventGroup.self) { group in
                 EventGroupDetailView(group: group)
@@ -105,8 +170,11 @@ struct CoachView: View {
                 AddAthletesSheet(groups: groups)
             }
             .toolbar {
+                if let sectionPicker {
+                    ToolbarItem(placement: .principal) { sectionPicker }
+                }
                 if access.can(.plan) {
-                    EditButton()
+                    ToolbarItem(placement: .primaryAction) { EditButton() }
                 }
             }
             .onAppear {

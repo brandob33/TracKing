@@ -22,6 +22,22 @@ struct CoachWorkoutView: View {
     enum Mode: String, CaseIterable {
         case timing = "Timing"
         case plan = "Plan"
+        case results = "Results"
+    }
+
+    /// The views this coach can use: timing needs timing, results needs timing or results.
+    private var modes: [Mode] {
+        Mode.allCases.filter { mode in
+            switch mode {
+            case .timing: access.can(.timing)
+            case .plan: true
+            case .results: access.can(.timing) || access.can(.results)
+            }
+        }
+    }
+
+    private var shownMode: Mode {
+        modes.contains(mode) ? mode : (modes.first ?? .plan)
     }
 
     private let calendar = Calendar.current
@@ -69,18 +85,20 @@ struct CoachWorkoutView: View {
 
                 if let workout {
                     // Coaches who don't time see only the plan.
-                    Picker("View", selection: $mode) {
-                        ForEach(Mode.allCases.filter { $0 == .plan || access.can(.timing) }, id: \.self) { Text($0.rawValue).tag($0) }
+                    Picker("View", selection: Binding(get: { shownMode }, set: { mode = $0 })) {
+                        ForEach(modes, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     .padding(.horizontal)
                     .padding(.bottom, 10)
 
-                    switch access.can(.timing) ? mode : .plan {
+                    switch shownMode {
                     case .timing:
                         TrackBoardView(workout: workout, sessions: sessions)
                     case .plan:
                         planView(sessions: sessions)
+                    case .results:
+                        CoachResultsPanel(workout: workout)
                     }
                 } else {
                     ContentUnavailableView {
@@ -101,7 +119,7 @@ struct CoachWorkoutView: View {
                 }
             }
             .background(Color.screenBackground)
-            .navigationTitle("Workout")
+            .navigationTitle("Today")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: SeriesRoute.self) { route in
                 SeriesDetailView(name: route.name)

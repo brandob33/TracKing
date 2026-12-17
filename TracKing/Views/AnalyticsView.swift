@@ -20,6 +20,9 @@ struct AnalyticsView: View {
 /// The coach's Analytics tab: a leaderboard at one distance, and the roster to open any
 /// athlete's full breakdown. Both can be narrowed to one event group.
 struct CoachAnalyticsView: View {
+    /// The Roster/Analytics switch when shown inside the Team tab.
+    var sectionPicker: AnyView? = nil
+
     @Query(sort: \Athlete.name) private var athletes: [Athlete]
     @Query(sort: \EventGroup.order) private var groups: [EventGroup]
     @Query private var results: [RepResult]
@@ -103,6 +106,12 @@ struct CoachAnalyticsView: View {
                 }
             }
             .navigationTitle("Analytics")
+            .navigationBarTitleDisplayMode(sectionPicker == nil ? .automatic : .inline)
+            .toolbar {
+                if let sectionPicker {
+                    ToolbarItem(placement: .principal) { sectionPicker }
+                }
+            }
             .navigationDestination(for: Athlete.self) { athlete in
                 AthleteAnalyticsList(profile: athlete.profile, results: results, checkIns: checkIns, isOwn: false)
                     .navigationTitle(athlete.name.isEmpty ? "Unnamed" : athlete.name)

@@ -206,8 +206,7 @@ struct ContentView: View {
     private var firstTab: AppTab {
         if showsAthleteTabs || auth.account?.role == .parent { return .today }
         let access = auth.access
-        if access.can(.timing) || access.can(.plan) { return .workout }
-        if access.can(.results) { return .results }
+        if access.can(.timing) || access.can(.plan) || access.can(.results) { return .workout }
         return .chat
     }
 
@@ -260,23 +259,19 @@ struct ContentView: View {
     private var coachTabs: some View {
         let access = auth.access
         return TabView(selection: $selectedTab) {
-            if access.can(.timing) || access.can(.plan) {
-                Tab("Workout", systemImage: "stopwatch.fill", value: AppTab.workout) {
+            if access.can(.timing) || access.can(.plan) || access.can(.results) {
+                Tab("Today", systemImage: "stopwatch.fill", value: AppTab.workout) {
                     CoachWorkoutView()
                 }
             }
-            if access.can(.timing) || access.can(.results) {
-                Tab("Results", systemImage: "list.number", value: AppTab.results) {
-                    CoachResultsView()
+            if access.can(.plan) {
+                Tab("Library", systemImage: "books.vertical.fill", value: AppTab.library) {
+                    LibraryView()
                 }
             }
-            if access.can(.results) {
-                Tab("Analytics", systemImage: "chart.xyaxis.line", value: AppTab.analytics) {
-                    if auth.isOnTeamPlan {
-                        CoachAnalyticsView()
-                    } else {
-                        PlanLockedView(title: "Analytics", systemImage: "chart.xyaxis.line", description: "Progress at every distance, on-pace rates, training bests, and check-ins come with the Team plan.")
-                    }
+            if access.can(.roster) || access.can(.plan) || access.can(.results) {
+                Tab("Team", systemImage: "person.3.fill", value: AppTab.team) {
+                    CoachTeamView()
                 }
             }
             Tab("Chat", systemImage: "bubble.left.and.bubble.right.fill", value: AppTab.chat) {
@@ -287,16 +282,6 @@ struct ContentView: View {
                 }
             }
             .badge(chats.unreadCount)
-            if access.can(.plan) {
-                Tab("Library", systemImage: "books.vertical.fill", value: AppTab.library) {
-                    LibraryView()
-                }
-            }
-            if access.can(.roster) || access.can(.plan) {
-                Tab("Team", systemImage: "person.3.fill", value: AppTab.team) {
-                    CoachView()
-                }
-            }
             Tab("Profile", systemImage: "person.crop.circle.fill", value: AppTab.profile) {
                 CoachProfileView()
             }
