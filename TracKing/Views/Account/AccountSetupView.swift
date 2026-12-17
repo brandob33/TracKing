@@ -59,7 +59,7 @@ struct AccountSetupView: View {
                     .textContentType(.name)
                     .font(.title3)
                     .padding(Space.s2)
-                    .background(.background, in: .rect(cornerRadius: 12))
+                    .background(Theme.card, in: .rect(cornerRadius: Theme.buttonRadius, style: .continuous))
 
                 VStack(spacing: Space.s1 + Space.half) {
                     RoleChoice(
@@ -223,7 +223,7 @@ struct TeamSetupView: View {
                     .textInputAutocapitalization(isCreating ? .words : .characters)
                     .autocorrectionDisabled(!isCreating)
                     .padding(Space.s2)
-                    .background(.background, in: .rect(cornerRadius: 12))
+                    .background(Theme.card, in: .rect(cornerRadius: Theme.buttonRadius, style: .continuous))
                     .onChange(of: text) { _, newValue in
                         // Keep codes to their length while typing.
                         if !isCreating, newValue.count > codeLength { text = String(newValue.prefix(codeLength)) }
@@ -356,7 +356,7 @@ struct BirthDateField: View {
         }
         .padding(.horizontal, Space.s2)
         .padding(.vertical, Space.s1)
-        .background(.background, in: .rect(cornerRadius: 12))
+        .background(Theme.card, in: .rect(cornerRadius: Theme.buttonRadius, style: .continuous))
     }
 }
 
@@ -377,7 +377,7 @@ struct YouthNotice: View {
                 .font(.title3)
         }
         .padding(Space.s1 + Space.half)
-        .background(Theme.blue.opacity(0.08), in: .rect(cornerRadius: 12))
+        .background(Theme.accentWash, in: .rect(cornerRadius: Theme.buttonRadius, style: .continuous))
     }
 }
 
@@ -555,7 +555,7 @@ private struct RoleChoice: View {
                     .font(.title2)
                     .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(Theme.blue))
                     .frame(width: 48, height: 48)
-                    .background(isSelected ? AnyShapeStyle(Theme.blue) : AnyShapeStyle(Theme.blue.opacity(0.12)), in: .rect(cornerRadius: 12))
+                    .background(isSelected ? AnyShapeStyle(Theme.blue) : AnyShapeStyle(Theme.accentWash), in: .rect(cornerRadius: Theme.buttonRadius, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .font(.cardTitle)

@@ -110,7 +110,7 @@ private struct ScorePicker: View {
                             .monospacedDigit()
                             .frame(maxWidth: .infinity, minHeight: 36)
                             .foregroundStyle(isSelected ? Color.white : Color.primary)
-                            .background(isSelected ? Theme.blue : Theme.quietFill, in: .rect(cornerRadius: 8))
+                            .background(isSelected ? Theme.blue : Theme.quietFill, in: .rect(cornerRadius: Theme.smallRadius, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(score)")

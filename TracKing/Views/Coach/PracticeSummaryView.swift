@@ -354,12 +354,7 @@ struct PracticeSummaryCard: View {
                 }
             }
         }
-        .padding(Space.s2)
-        .overlay(alignment: .leading) {
-            UnevenRoundedRectangle(topLeadingRadius: Theme.cardRadius, bottomLeadingRadius: Theme.cardRadius)
-                .fill(LaneColor.color(group.colorIndex))
-                .frame(width: Theme.stripeWidth)
-        }
+        .padding(Space.card)
         .cardSurface()
     }
 

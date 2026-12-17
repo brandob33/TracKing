@@ -418,7 +418,7 @@ private struct AttachmentPreview: View {
                     .resizable()
                     .scaledToFill()
                     .frame(width: 56, height: 56)
-                    .clipShape(.rect(cornerRadius: 10))
+                    .clipShape(.rect(cornerRadius: Theme.smallRadius, style: .continuous))
                     .overlay {
                         if case .video = attachment.content {
                             Image(systemName: "play.fill")
@@ -475,7 +475,7 @@ private struct ChatMediaView: View {
                 }
             }
             .frame(width: width, height: height)
-            .clipShape(.rect(cornerRadius: 18))
+            .clipShape(.rect(cornerRadius: 18, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(media.kind == .image ? "Photo" : "Video")
@@ -572,7 +572,7 @@ private struct MessageBubble: View {
                             .foregroundStyle(Theme.blue)
                             .padding(.horizontal, Space.s1)
                             .padding(.vertical, Space.s1)
-                            .background(Theme.blue.opacity(0.1), in: .capsule)
+                            .background(Theme.accentWash, in: .capsule)
                     }
                     if let media = message.media {
                         ChatMediaView(media: media)
@@ -582,7 +582,7 @@ private struct MessageBubble: View {
                             .foregroundStyle(isMine ? Color.white : Color.primary)
                             .padding(.horizontal, Space.s1 + Space.half)
                             .padding(.vertical, Space.s1)
-                            .background(isMine ? AnyShapeStyle(Theme.blue) : AnyShapeStyle(.background), in: .rect(cornerRadius: 18))
+                            .background(isMine ? AnyShapeStyle(Theme.blue) : AnyShapeStyle(Theme.card), in: .rect(cornerRadius: 18, style: .continuous))
                     }
                 }
                 .contextMenu {
@@ -817,7 +817,7 @@ private struct CoachesChatNote: View {
         .foregroundStyle(.secondary)
         .padding(Space.s1 + Space.half)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.blue.opacity(0.08), in: .rect(cornerRadius: 12))
+        .background(Theme.accentWash, in: .rect(cornerRadius: Theme.buttonRadius, style: .continuous))
         .padding(.vertical, Space.s1)
     }
 }

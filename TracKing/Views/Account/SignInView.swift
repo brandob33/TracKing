@@ -11,6 +11,8 @@ struct SignInView: View {
     @State private var isWorking = false
     @State private var message: String?
     @State private var isShowingEmail = false
+    /// Fades the brand in on first show, so the app opens with a little calm motion.
+    @State private var hasAppeared = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -20,13 +22,15 @@ struct SignInView: View {
                 LogoMark(size: 120)
                 Text("TracKing")
                     .font(.action(42))
-                    .foregroundStyle(Theme.blue)
+                    .foregroundStyle(.primary)
                 Text("Every rep, every rest, every athlete.")
                     .font(.title3)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
             }
             .padding(.horizontal, Space.s4)
+            .opacity(hasAppeared ? 1 : 0)
+            .offset(y: hasAppeared ? 0 : Space.s2)
 
             Spacer()
             Spacer()
@@ -83,6 +87,9 @@ struct SignInView: View {
             .padding(.bottom, Space.s1)
         }
         .background(Color.screenBackground)
+        .onAppear {
+            withAnimation(.smooth(duration: 0.7)) { hasAppeared = true }
+        }
         .sheet(isPresented: $isShowingEmail) {
             EmailSignInView()
         }
@@ -171,7 +178,7 @@ private struct EmailSignInView: View {
                             .onSubmit { if canSubmit { submit() } }
                             .padding(Space.s2)
                     }
-                    .background(.background, in: .rect(cornerRadius: 14))
+                    .background(Theme.card, in: .rect(cornerRadius: Theme.buttonRadius, style: .continuous))
 
                     Button {
                         submit()

@@ -708,7 +708,7 @@ private struct ProgressChart: View {
                             }
                             .padding(.horizontal, Space.s1)
                             .padding(.vertical, Space.half)
-                            .background(.background, in: .rect(cornerRadius: 6))
+                            .background(Theme.card, in: .rect(cornerRadius: 6))
                         }
                 }
             }

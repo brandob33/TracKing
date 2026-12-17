@@ -45,8 +45,8 @@ struct NameTimesSheet: View {
                                 .font(.screenTitle)
                                 .monospacedDigit()
                         }
-                        .padding()
-                        .background(LaneColor.rest.opacity(0.15), in: .rect(cornerRadius: 16))
+                        .padding(Space.card)
+                        .cardSurface()
                     }
 
                     Text("Tap names in the order they finished. Tap a name on a time to take it off.")

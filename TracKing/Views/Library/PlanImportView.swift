@@ -109,7 +109,7 @@ struct PlanImportView: View {
                             .resizable()
                             .scaledToFit()
                             .frame(maxHeight: 220)
-                            .clipShape(.rect(cornerRadius: 8))
+                            .clipShape(.rect(cornerRadius: Theme.smallRadius, style: .continuous))
                     }
                 }
 
