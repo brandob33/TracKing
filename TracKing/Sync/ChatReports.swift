@@ -82,6 +82,12 @@ extension ChatStore {
     /// reports reach TracKing too). Athletes can ask for their parents to be told.
     func report(_ message: ChatMessage, in chatID: String, reason: ReportReason, note: String,
                 notifyParents: Bool = false) async throws {
+        // Demo chats aren't on a real team, so a report has nowhere to go. Say so instead of
+        // looking like it was sent.
+        if isDemo {
+            throw NSError(domain: "TracKing", code: 0, userInfo: [NSLocalizedDescriptionKey:
+                "Reports aren't sent in demo mode. Turn off demo mode (or use Profile > Contact TracKing Safety) to test report emails."])
+        }
         guard let uid, let teamID else { return }
         let aboutCoach = members[message.senderID]?.role == .coach
         let reports = aboutCoach
