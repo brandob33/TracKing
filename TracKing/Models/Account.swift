@@ -111,6 +111,9 @@ struct TeamMember: Codable, Hashable {
     var athleteID: String?
     /// For a parent: every athlete they follow (siblings on the same team), up to 4.
     var athleteIDs: [String]?
+    /// For an athlete: the name their coach added before they joined, once they've claimed it.
+    /// Set by the server.
+    var rosterID: String?
 
     var isPending: Bool { status == TeamMember.pending }
 

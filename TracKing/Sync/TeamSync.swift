@@ -68,6 +68,8 @@ struct WorkoutDocument: Codable, Equatable {
     var location: String
     var groupCombinations: [GroupCombination]
     var dayGroups: [DayGroup]
+    /// Who's missing practice. Missing (rather than empty) when everyone's there.
+    var absentAthleteIDs: [String]?
     var weekID: String?
     var units: [UnitDocument]
     /// The Library plan it was scheduled from. Missing on sessions made before this existed.
@@ -116,6 +118,8 @@ struct ResultDocument: Codable, Equatable {
     /// `TimingMethod` raw value. Missing on times logged before it was kept, and kept as text
     /// so a method added later doesn't stop older phones from reading the time.
     var timingMethod: String?
+    /// Temperature and wind when the rep was run. Missing when the phone had no weather.
+    var conditions: RepConditions?
 
     /// One document per athlete per rep, so logging the same rep again replaces the time.
     var documentID: String {
@@ -164,6 +168,12 @@ final class TeamSync {
     private var isApplyingRemote = false
     /// Each athlete's groups as last read from or sent to their member document.
     private var syncedGroups: [String: (event: String, gender: String)] = [:]
+    /// Names the coach added that nobody has claimed yet, so the roster keeps them.
+    private var rosterIDs = Set<String>()
+    /// The last name sent or read for each roster name.
+    private var syncedRosterNames: [String: String] = [:]
+    /// Athlete IDs with a member document, so a claimed name's athlete isn't deleted twice.
+    private var memberAthleteIDs = Set<String>()
 
     /// Where each local object lives in Firestore, so a deletion can still be sent once the
     /// object is gone.
@@ -239,6 +249,9 @@ final class TeamSync {
         reconciled = []
         pendingWeekLinks = [:]
         pendingResults = [:]
+        rosterIDs = []
+        memberAthleteIDs = []
+        syncedRosterNames = [:]
     }
 
     private nonisolated static func identifiers(in notification: Notification, for key: ModelContext.NotificationKey) -> [PersistentIdentifier] {
@@ -256,6 +269,9 @@ final class TeamSync {
         // Weeks before sessions, and sessions before times, so links usually resolve on arrival.
         // Anything that arrives early waits in `pendingWeekLinks` or `pendingResults`.
         listen(to: teamRef.collection("members"), as: "members") { $0.applyMembers($1) }
+        if isCoach {
+            listen(to: teamRef.collection("roster"), as: "roster") { $0.applyRoster($1) }
+        }
         listen(to: teamRef.collection("eventGroups"), as: "eventGroups") { $0.applyEventGroups($1) }
         listen(to: teamRef.collection("series"), as: "series") { $0.applySeries($1) }
         if isCoach {
@@ -367,10 +383,48 @@ final class TeamSync {
         // they have logged times, so the coach's history keeps its names.
         if !snapshot.metadata.isFromCache {
             let withTimes = Set(((try? context.fetch(FetchDescriptor<RepResult>())) ?? []).map(\.athleteID))
-            for athlete in athletes where !athlete.isDeviceUser && !memberIDs.contains(athlete.athleteID) && !withTimes.contains(athlete.athleteID) {
+            for athlete in athletes where !athlete.isDeviceUser && !memberIDs.contains(athlete.athleteID)
+                && !rosterIDs.contains(athlete.athleteID) && !withTimes.contains(athlete.athleteID) {
                 context.delete(athlete)
             }
         }
+        memberAthleteIDs = memberIDs
+    }
+
+    /// Names the coach added for athletes who don't have the app yet. They show on the roster
+    /// and the Track Board like everyone else. Once claimed, the server moves their times to the
+    /// athlete's account and removes the name, and the athlete arrives through `applyMembers`.
+    private func applyRoster(_ snapshot: QuerySnapshot) {
+        guard let context else { return }
+        let athletes = (try? context.fetch(FetchDescriptor<Athlete>())) ?? []
+        var open = Set<String>()
+        for document in snapshot.documents {
+            let data = document.data()
+            guard data["claimedBy"] as? String == nil else { continue }
+            let id = document.documentID
+            open.insert(id)
+            let name = data["name"] as? String ?? ""
+            let eventGroupID = data["eventGroupID"] as? String ?? ""
+            let genderGroupID = data["genderGroupID"] as? String ?? ""
+            let athlete = athletes.first { !$0.isDeviceUser && $0.athleteID == id } ?? {
+                let athlete = Athlete(name: name, genderGroupID: genderGroupID.isEmpty ? TrainingGroup.men.id : genderGroupID, eventGroupID: eventGroupID)
+                athlete.athleteID = id
+                context.insert(athlete)
+                return athlete
+            }()
+            if !athlete.isRosterOnly { athlete.isRosterOnly = true }
+            if athlete.name != name { athlete.name = name }
+            if athlete.eventGroupID != eventGroupID { athlete.eventGroupID = eventGroupID }
+            if !genderGroupID.isEmpty, athlete.genderGroupID != genderGroupID { athlete.genderGroupID = genderGroupID }
+            syncedGroups[id] = (athlete.eventGroupID, athlete.genderGroupID)
+            syncedRosterNames[id] = name
+        }
+        // Claimed or removed names leave the roster. Their times were moved (or stay under the
+        // old ID for the coach's history), so nothing else goes with them.
+        for athlete in athletes where athlete.isRosterOnly && !open.contains(athlete.athleteID) && !memberAthleteIDs.contains(athlete.athleteID) {
+            context.delete(athlete)
+        }
+        rosterIDs = open
     }
 
     // MARK: Event groups, series, and templates
@@ -570,6 +624,8 @@ final class TeamSync {
         workout.location = document.location
         workout.groupCombinations = document.groupCombinations
         workout.dayGroups = document.dayGroups
+        let absent = document.absentAthleteIDs ?? []
+        if workout.absentAthleteIDs != absent { workout.absentAthleteIDs = absent }
         if workout.sourceTemplateID != document.sourceTemplateID { workout.sourceTemplateID = document.sourceTemplateID }
 
         if let weekID = document.weekID {
@@ -685,15 +741,18 @@ final class TeamSync {
             if existing.loggedByCoach != document.loggedByCoach { existing.loggedByCoach = document.loggedByCoach }
             let method = document.timingMethod.flatMap(TimingMethod.init(rawValue:))
             if existing.timingMethod != method { existing.timingMethod = method }
+            if existing.conditions != document.conditions { existing.conditions = document.conditions }
         } else {
-            workoutSet.results.append(RepResult(
+            let result = RepResult(
                 repNumber: document.repNumber,
                 seconds: document.seconds,
                 athleteID: document.athleteID,
                 loggedByCoach: document.loggedByCoach,
                 timingMethod: document.timingMethod.flatMap(TimingMethod.init(rawValue:)),
                 loggedAt: document.loggedAt
-            ))
+            )
+            result.conditions = document.conditions
+            workoutSet.results.append(result)
         }
     }
 
@@ -801,6 +860,7 @@ final class TeamSync {
             location: workout.location,
             groupCombinations: workout.groupCombinations,
             dayGroups: workout.dayGroups,
+            absentAthleteIDs: workout.absentAthleteIDs.isEmpty ? nil : workout.absentAthleteIDs,
             weekID: workout.week?.syncID,
             units: workout.orderedUnits.map { unit in
                 UnitDocument(
@@ -908,9 +968,16 @@ final class TeamSync {
         var fields: [String: Any] = [:]
         if athlete.eventGroupID != synced?.event { fields["eventGroupID"] = athlete.eventGroupID }
         if athlete.genderGroupID != synced?.gender { fields["genderGroupID"] = athlete.genderGroupID }
+        // A name the coach added can be renamed too; it lives in the roster, not on a member.
+        if athlete.isRosterOnly, athlete.name != syncedRosterNames[athlete.athleteID],
+           !athlete.name.trimmingCharacters(in: .whitespaces).isEmpty {
+            fields["name"] = String(athlete.name.prefix(80))
+            syncedRosterNames[athlete.athleteID] = athlete.name
+        }
         guard !fields.isEmpty else { return }
         syncedGroups[athlete.athleteID] = (athlete.eventGroupID, athlete.genderGroupID)
-        teamRef.collection("members").document(athlete.athleteID).updateData(fields) { [log] error in
+        let collection = athlete.isRosterOnly ? "roster" : "members"
+        teamRef.collection(collection).document(athlete.athleteID).updateData(fields) { [log] error in
             // Roster athletes who never signed up have no member document to update.
             if let error { log.debug("Assignment not sent: \(error.localizedDescription, privacy: .public)") }
         }
@@ -926,7 +993,8 @@ final class TeamSync {
             seconds: result.seconds,
             loggedAt: result.loggedAt,
             loggedByCoach: result.loggedByCoach,
-            timingMethod: result.timingMethod?.rawValue
+            timingMethod: result.timingMethod?.rawValue,
+            conditions: result.conditions
         )
     }
 

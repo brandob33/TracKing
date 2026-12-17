@@ -8,16 +8,8 @@ import SwiftData
 /// athlete sees on their own Today and History screens.
 struct CoachResultsView: View {
     @Query(sort: \Workout.date) private var workouts: [Workout]
-    @Query(sort: \EventGroup.order) private var groups: [EventGroup]
-    @Query(sort: \Athlete.name) private var athletes: [Athlete]
-    /// Every logged time, to spot new training bests.
-    @Query private var results: [RepResult]
-    @Query(sort: \WorkoutCheckIn.updatedAt) private var checkIns: [WorkoutCheckIn]
-    @Environment(\.eventGroupNames) private var eventGroupNames
-    @Environment(\.teamAccess) private var access
 
     @State private var date = Calendar.current.startOfDay(for: .now)
-    @State private var editing: ResultCell?
 
     private let calendar = Calendar.current
 
@@ -30,64 +22,86 @@ struct CoachResultsView: View {
     }
 
     var body: some View {
-        let sessions = workout.map { GroupSession.all(in: $0, groups: groups, athletes: athletes) } ?? []
-        let timedSessions = sessions.filter { !$0.repSequence.isEmpty }
-        let histories = histories(for: timedSessions)
-
         NavigationStack {
             VStack(spacing: 0) {
                 DayHeader(date: $date, workout: workout, workoutDays: workoutDays)
                     .padding(.horizontal)
                     .padding(.bottom, 8)
 
-                if workout == nil {
+                if let workout {
+                    CoachResultsPanel(workout: workout)
+                } else {
                     ContentUnavailableView(
                         "No Session",
                         systemImage: "calendar.badge.minus",
                         description: Text("Nothing is scheduled for this day.")
                     )
                     .frame(maxHeight: .infinity)
-                } else if timedSessions.isEmpty {
-                    ContentUnavailableView(
-                        "No Timed Reps",
-                        systemImage: "stopwatch",
-                        description: Text("Nothing in this session needs a time.")
-                    )
-                    .frame(maxHeight: .infinity)
-                } else {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 14) {
-                            ResultsLegend()
-                            ForEach(timedSessions) { session in
-                                GroupResultsCard(session: session, histories: histories) { cell in
-                                    // Fixing times is for coaches who time.
-                                    if access.can(.timing) { editing = cell }
-                                }
-                            }
-                            if let workout {
-                                CheckInsCard(checkIns: checkIns.filter { $0.workoutID == workout.syncID }, athletes: athletes)
-                            }
-                        }
-                        .padding(.horizontal)
-                        .padding(.bottom, 24)
-                    }
                 }
             }
             .background(Color.screenBackground)
             .navigationTitle("Results")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if let workout, !timedSessions.isEmpty {
-                    ToolbarItem(placement: .primaryAction) {
-                        ShareLink(item: shareText(for: workout, sessions: timedSessions)) {
-                            Label("Share Results", systemImage: "square.and.arrow.up")
+        }
+    }
+}
+
+/// One session's results: every athlete's time for every rep, group by group, the day's
+/// check-ins, and Share. Shown in the Today tab's Results view.
+struct CoachResultsPanel: View {
+    let workout: Workout
+
+    @Query(sort: \EventGroup.order) private var groups: [EventGroup]
+    @Query(sort: \Athlete.name) private var athletes: [Athlete]
+    /// Every logged time, to spot new training bests.
+    @Query private var results: [RepResult]
+    @Query(sort: \WorkoutCheckIn.updatedAt) private var checkIns: [WorkoutCheckIn]
+    @Environment(\.eventGroupNames) private var eventGroupNames
+    @Environment(\.teamAccess) private var access
+
+    @State private var editing: ResultCell?
+
+    var body: some View {
+        let sessions = GroupSession.all(in: workout, groups: groups, athletes: athletes)
+        let timedSessions = sessions.filter { !$0.repSequence.isEmpty }
+        let histories = histories(for: timedSessions)
+
+        Group {
+            if timedSessions.isEmpty {
+                ContentUnavailableView(
+                    "No Timed Reps",
+                    systemImage: "stopwatch",
+                    description: Text("Nothing in this session needs a time.")
+                )
+                .frame(maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 14) {
+                        ResultsLegend()
+                        ForEach(timedSessions) { session in
+                            GroupResultsCard(session: session, histories: histories) { cell in
+                                // Fixing times is for coaches who time.
+                                if access.can(.timing) { editing = cell }
+                            }
                         }
+                        CheckInsCard(checkIns: checkIns.filter { $0.workoutID == workout.syncID }, athletes: athletes)
+                    }
+                    .padding(.horizontal)
+                    .padding(.bottom, 24)
+                }
+            }
+        }
+        .toolbar {
+            if !timedSessions.isEmpty {
+                ToolbarItem(placement: .primaryAction) {
+                    ShareLink(item: shareText(for: workout, sessions: timedSessions)) {
+                        Label("Share Results", systemImage: "square.and.arrow.up")
                     }
                 }
             }
-            .sheet(item: $editing) { cell in
-                RepTimesSheet(workoutSet: cell.workoutSet, repNumber: cell.repNumber, athletes: cell.athletes)
-            }
+        }
+        .sheet(item: $editing) { cell in
+            RepTimesSheet(workoutSet: cell.workoutSet, repNumber: cell.repNumber, athletes: cell.athletes)
         }
     }
 

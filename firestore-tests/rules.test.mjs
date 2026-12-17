@@ -838,3 +838,58 @@ describe('youth protections', () => {
     await assertFails(post('coach', 'men', { urgent: false }));
   });
 });
+
+describe('roster names', () => {
+  const name = (fields = {}) => ({ name: 'Jordan Lee', eventGroupID: 'shortSprint', genderGroupID: 'men', createdBy: 'coach', createdAt: serverTimestamp(), claimedBy: null, ...fields });
+  const seedName = (id = 'r1', fields = {}) => env.withSecurityRulesDisabled((c) =>
+    setDoc(doc(c.firestore(), `teams/${TEAM}/roster/${id}`), { name: 'Jordan Lee', eventGroupID: 'shortSprint', genderGroupID: 'men', createdBy: 'coach', claimedBy: null, ...fields }));
+
+  test('a roster coach adds a name; athletes and the timing-only coach cannot', async () => {
+    await assertSucceeds(setDoc(doc(as('coach'), `teams/${TEAM}/roster/r1`), name()));
+    await assertFails(setDoc(doc(as('athlete'), `teams/${TEAM}/roster/r2`), name({ createdBy: 'athlete' })));
+    await assertFails(setDoc(doc(as('asst'), `teams/${TEAM}/roster/r3`), name({ createdBy: 'asst' })));
+  });
+
+  test('a name must be short, and start unclaimed', async () => {
+    await assertFails(setDoc(doc(as('coach'), `teams/${TEAM}/roster/r1`), name({ name: '' })));
+    await assertFails(setDoc(doc(as('coach'), `teams/${TEAM}/roster/r1`), name({ name: 'x'.repeat(81) })));
+    await assertFails(setDoc(doc(as('coach'), `teams/${TEAM}/roster/r1`), name({ claimedBy: 'athlete' })));
+    await assertFails(setDoc(doc(as('coach'), `teams/${TEAM}/roster/r1`), name({ extra: true })));
+  });
+
+  test('team members read names; other teams do not', async () => {
+    await seedName();
+    await assertSucceeds(getDoc(doc(as('athlete'), `teams/${TEAM}/roster/r1`)));
+    await assertFails(getDoc(doc(as('otherCoach'), `teams/${TEAM}/roster/r1`)));
+  });
+
+  test('an athlete claims an unclaimed name once, for themselves only', async () => {
+    await seedName('r1');
+    await seedName('r2', { name: 'Sam Park' });
+    await assertFails(updateDoc(doc(as('athlete'), `teams/${TEAM}/roster/r1`), { claimedBy: 'athlete2' }));
+    await assertFails(updateDoc(doc(as('athlete'), `teams/${TEAM}/roster/r1`), { claimedBy: 'athlete', name: 'Me' }));
+    await assertSucceeds(updateDoc(doc(as('athlete'), `teams/${TEAM}/roster/r1`), { claimedBy: 'athlete', claimedAt: serverTimestamp() }));
+    // Already claimed by someone else.
+    await assertFails(updateDoc(doc(as('athlete2'), `teams/${TEAM}/roster/r1`), { claimedBy: 'athlete2' }));
+    // Once the function links it, the athlete can't claim a second name.
+    await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), `teams/${TEAM}/members/athlete`), { rosterID: 'r1' }));
+    await assertFails(updateDoc(doc(as('athlete'), `teams/${TEAM}/roster/r2`), { claimedBy: 'athlete' }));
+  });
+
+  test('coaches cannot claim, and cannot delete a claimed name', async () => {
+    await seedName('r1');
+    await assertFails(updateDoc(doc(as('coach'), `teams/${TEAM}/roster/r1`), { claimedBy: 'coach' }));
+    await assertSucceeds(updateDoc(doc(as('coach'), `teams/${TEAM}/roster/r1`), { eventGroupID: 'longSprint' }));
+    await seedName('r2', { claimedBy: 'athlete' });
+    await assertFails(deleteDoc(doc(as('coach'), `teams/${TEAM}/roster/r2`)));
+    await assertSucceeds(deleteDoc(doc(as('coach'), `teams/${TEAM}/roster/r1`)));
+  });
+
+  test("an athlete can't link a roster name to their own member document", async () => {
+    await assertFails(updateDoc(doc(as('athlete'), `teams/${TEAM}/members/athlete`), { rosterID: 'r1' }));
+  });
+
+  test('coaches time a roster name like any athlete', async () => {
+    await assertSucceeds(setDoc(doc(as('coach'), `teams/${TEAM}/results/w1_s1_1_r1`), { athleteID: 'r1', loggedByCoach: true, seconds: 12.0 }));
+  });
+});

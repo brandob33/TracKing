@@ -64,6 +64,30 @@ struct LaneState {
     var isRestPaused: Bool { pausedRestRemaining != nil }
 }
 
+/// Undo is showing for a group's rep that just ended.
+struct UndoOffer: Equatable {
+    let id = UUID()
+    /// When it goes away.
+    let expires: Date
+}
+
+/// A group just before its rep ended, so Undo can put it back.
+struct UndoSnapshot {
+    struct Previous {
+        let seconds: Double
+        let loggedByCoach: Bool
+        let timingMethod: TimingMethod?
+        let conditions: RepConditions?
+    }
+
+    let lane: LaneState
+    /// Set when one athlete ran, since their time was saved right away.
+    let soloRep: RepRef?
+    let soloAthleteID: String?
+    /// The time that rep had before, if it was a retime. `nil` means it had none.
+    let soloPrevious: Previous?
+}
+
 /// How a card is labeled on the lock screen.
 struct LaneLabel: Equatable {
     var title: String
@@ -98,7 +122,14 @@ final class TrackBoardModel {
     /// Goes up with each finish tap, for a haptic tap.
     private(set) var splitCount = 0
 
+    /// Reps that just ended and can still be taken back, by group. Each lasts `undoWindow`.
+    private(set) var undoOffers: [String: UndoOffer] = [:]
+    /// How long Undo stays up after a rep ends.
+    static let undoWindow: TimeInterval = 5
+
     private var labels: [String: LaneLabel] = [:]
+    /// What each group looked like just before its rep ended, for Undo.
+    @ObservationIgnored private var undoSnapshots: [String: UndoSnapshot] = [:]
     /// What each resting group runs next, for the lock screen.
     private var nextRepNames: [String: String] = [:]
     /// What each running group is running, for the lock screen.
@@ -163,6 +194,7 @@ final class TrackBoardModel {
         guard let rep = currentRep(for: session) else { return }
         labels[session.id] = label
         runningRepNames[session.id] = rep.set.repName
+        clearUndo(session.id)
         cancelRest(session.id)
         update(session.id) { lane in
             lane.startDate = .now
@@ -173,6 +205,7 @@ final class TrackBoardModel {
         }
         Haptics.go()
         alerts.requestPermissionIfNeeded()
+        PracticeWeather.shared.refreshIfNeeded()
         refreshLiveActivity()
     }
 
@@ -205,21 +238,34 @@ final class TrackBoardModel {
     private func finishIfEveryoneIsIn(_ session: GroupSession) {
         guard let rep = currentRep(for: session) else { return }
         if lane(session.id).splits.count >= session.athletes(for: rep.set).count {
-            finish(session)
+            finish(session, byLastTap: true)
         }
     }
 
     /// Stops the clock, keeps the times for naming, moves to the next rep, and starts the rest
     /// counted from the last finisher. When only one athlete ran, there's nobody to tell
     /// apart, so their time is saved right away instead of waiting to be named.
-    func finish(_ session: GroupSession) {
+    ///
+    /// `byLastTap` is set when the last athlete's Finish tap ended it, so Undo also takes back
+    /// that tap. Undo stays up for `undoWindow` seconds either way.
+    func finish(_ session: GroupSession, byLastTap: Bool = false) {
         let lane = self.lane(session.id)
         guard let start = lane.startDate, let rep = currentRep(for: session) else { return }
         let runners = session.athletes(for: rep.set)
         let next = position(after: rep, in: session)
         let soloRunner = runners.count == 1 ? runners.first : nil
+        var before = lane
+        if byLastTap, !before.splits.isEmpty { before.splits.removeLast() }
+        let earlier = soloRunner.flatMap { rep.set.result(forRep: rep.repNumber, athleteID: $0.athleteID) }
+        let snapshot = UndoSnapshot(
+            lane: before,
+            soloRep: soloRunner == nil ? nil : rep,
+            soloAthleteID: soloRunner?.athleteID,
+            soloPrevious: earlier.map { .init(seconds: $0.seconds, loggedByCoach: $0.loggedByCoach, timingMethod: $0.timingMethod, conditions: $0.conditions) }
+        )
         if let soloRunner, let time = lane.splits.first {
             rep.set.logSeconds(time, rep: rep.repNumber, athleteID: soloRunner.athleteID, byCoach: !session.isPersonal, method: session.isPersonal ? .selfTimed : .coachStopwatch)
+            stampConditions(rep, athleteIDs: [soloRunner.athleteID])
         }
         update(session.id) { lane in
             if let soloRunner, !lane.splits.isEmpty {
@@ -233,10 +279,53 @@ final class TrackBoardModel {
         }
         let lastFinish = lane.splits.max() ?? Date.now.timeIntervalSince(start)
         startRest(session, after: rep, from: start.addingTimeInterval(lastFinish))
+        offerUndo(snapshot, for: session.id)
+    }
+
+    // MARK: Undo
+
+    private func offerUndo(_ snapshot: UndoSnapshot, for id: String) {
+        let offer = UndoOffer(expires: Date.now.addingTimeInterval(Self.undoWindow))
+        undoSnapshots[id] = snapshot
+        undoOffers[id] = offer
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.undoWindow))
+            guard self?.undoOffers[id] == offer else { return }
+            self?.clearUndo(id)
+        }
+    }
+
+    private func clearUndo(_ id: String) {
+        undoOffers[id] = nil
+        undoSnapshots[id] = nil
+    }
+
+    /// Takes back the rep that just ended: the clock runs again from the original start, as if
+    /// it never stopped, the rest is cancelled, and any time it saved is removed. When the last
+    /// athlete's Finish tap ended it, that tap comes off too.
+    func undoFinish(_ session: GroupSession) {
+        guard let snapshot = undoSnapshots[session.id] else { return }
+        clearUndo(session.id)
+        cancelRest(session.id)
+        if let rep = snapshot.soloRep, let athleteID = snapshot.soloAthleteID,
+           let result = rep.set.result(forRep: rep.repNumber, athleteID: athleteID) {
+            if let previous = snapshot.soloPrevious {
+                result.seconds = previous.seconds
+                result.loggedByCoach = previous.loggedByCoach
+                result.timingMethod = previous.timingMethod
+                result.conditions = previous.conditions
+            } else {
+                result.modelContext?.delete(result)
+            }
+        }
+        update(session.id) { $0 = snapshot.lane }
+        Haptics.undo()
+        refreshLiveActivity()
     }
 
     /// Stops the clock without keeping any times.
     func cancelRep(_ session: GroupSession) {
+        clearUndo(session.id)
         update(session.id) { lane in
             lane.startDate = nil
             lane.splits = []
@@ -405,11 +494,20 @@ final class TrackBoardModel {
             captured.rep.set.logSeconds(captured.splits[index], rep: captured.rep.repNumber, athleteID: athleteID, byCoach: true, method: .coachStopwatch)
         }
         let placed = placements.compactMap(\.self)
+        stampConditions(captured.rep, athleteIDs: placed)
         update(sessionID) { lane in
             lane.pending.removeAll { $0.id == captured.id }
             if !placed.isEmpty {
                 lane.lastOrder = placed
             }
+        }
+    }
+
+    /// Saves the temperature and wind with each runner's time, when the weather is recent.
+    private func stampConditions(_ rep: RepRef, athleteIDs: [String]) {
+        guard let conditions = PracticeWeather.shared.conditionsForRep else { return }
+        for athleteID in athleteIDs {
+            rep.set.result(forRep: rep.repNumber, athleteID: athleteID)?.conditions = conditions
         }
     }
 
@@ -482,6 +580,8 @@ final class TrackBoardModel {
     func clearAll() {
         for id in Array(lanes.keys) { cancelRest(id) }
         lanes = [:]
+        undoOffers = [:]
+        undoSnapshots = [:]
         labels = [:]
         nextRepNames = [:]
         runningRepNames = [:]

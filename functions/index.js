@@ -14,7 +14,7 @@
 // Modeled on CommunicAI's notifyOnNewMessage.
 
 const {setGlobalOptions} = require("firebase-functions");
-const {onDocumentCreated, onDocumentDeleted, onDocumentWritten} = require("firebase-functions/v2/firestore");
+const {onDocumentCreated, onDocumentDeleted, onDocumentUpdated, onDocumentWritten} = require("firebase-functions/v2/firestore");
 const {onCall, onRequest, HttpsError} = require("firebase-functions/v2/https");
 const {onSchedule} = require("firebase-functions/v2/scheduler");
 const fs = require("fs");
@@ -401,6 +401,74 @@ exports.appStoreNotifications = onRequest(async (req, res) => {
 // countAthletes: keeps `athleteCount` on the team (athletes on it or waiting for approval), so
 // the security rules can hold Free teams to 5 athletes. It also keeps `coachCount`, which the
 // rules use to require at least two coaches in every chat that protects a minor.
+/** When an athlete claims a name their coach added (teams/{team}/roster/{id}), move everything
+ * filed under that name to their account: logged times, attendance, and day groups. Their
+ * member document gets the name's groups if the coach hadn't picked theirs yet, and the
+ * roster ID, so they can't claim a second name. Then the name comes off the roster, since
+ * the athlete is on it themselves now. */
+exports.claimRosterSpot = onDocumentUpdated("teams/{teamID}/roster/{rosterID}", async (event) => {
+  const before = event.data.before.data() || {};
+  const after = event.data.after.data() || {};
+  const uid = after.claimedBy;
+  if (!uid || before.claimedBy) return;
+  const {teamID, rosterID} = event.params;
+  const db = getFirestore();
+  const teamRef = db.collection("teams").doc(teamID);
+
+  const member = await teamRef.collection("members").doc(uid).get();
+  if (!member.exists || member.data().role !== "athlete" || member.data().rosterID) {
+    // Not an athlete on the team, or already linked: undo the claim.
+    await event.data.after.ref.update({claimedBy: null, claimedAt: FieldValue.delete()});
+    return;
+  }
+
+  // Times: one document per athlete per rep, with the athlete's ID at the end of its ID.
+  const results = await teamRef.collection("results").where("athleteID", "==", rosterID).get();
+  let batch = db.batch();
+  let writes = 0;
+  const flush = async () => {
+    if (writes > 0) await batch.commit();
+    batch = db.batch();
+    writes = 0;
+  };
+  for (const doc of results.docs) {
+    const data = doc.data();
+    const newID = `${data.workoutID}_${data.setID}_${data.repNumber}_${uid}`;
+    batch.set(teamRef.collection("results").doc(newID), {...data, athleteID: uid});
+    batch.delete(doc.ref);
+    writes += 2;
+    if (writes >= 400) await flush();
+  }
+  await flush();
+
+  // Sessions that mark them absent or time them in a day group.
+  const workouts = await teamRef.collection("workouts").get();
+  for (const doc of workouts.docs) {
+    const data = doc.data();
+    const absent = data.absentAthleteIDs || [];
+    const dayGroups = data.dayGroups || [];
+    const inDayGroup = dayGroups.some((group) => (group.athleteIDs || []).includes(rosterID));
+    if (!absent.includes(rosterID) && !inDayGroup) continue;
+    const swap = (ids) => ids.map((id) => (id === rosterID ? uid : id));
+    batch.update(doc.ref, {
+      absentAthleteIDs: swap(absent),
+      dayGroups: dayGroups.map((group) => ({...group, athleteIDs: swap(group.athleteIDs || [])})),
+    });
+    writes += 1;
+    if (writes >= 400) await flush();
+  }
+
+  const memberData = member.data();
+  const fields = {rosterID};
+  if (!memberData.eventGroupID && after.eventGroupID) fields.eventGroupID = after.eventGroupID;
+  if (!memberData.genderGroupID && after.genderGroupID) fields.genderGroupID = after.genderGroupID;
+  batch.update(member.ref, fields);
+  batch.delete(event.data.after.ref);
+  writes += 2;
+  await flush();
+  logger.info("Roster name claimed", {teamID, rosterID, uid, times: results.size});
+});
+
 exports.countAthletes = onDocumentWritten("teams/{teamID}/members/{uid}", async (event) => {
   const before = event.data.before.exists ? event.data.before.data() : null;
   const after = event.data.after.exists ? event.data.after.data() : null;

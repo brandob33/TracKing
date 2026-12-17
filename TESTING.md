@@ -144,6 +144,26 @@ Do this outdoors with people running, if you can.
 - [ ] ⚠️ HC and AC time different groups of the same session at once: both sets of times arrive.
 - [ ] ⚠️ Low Power Mode: clocks and beeps still work.
 
+### 7b. Attendance, summary, weather, and weekly chores
+
+- [ ] Track Board top bar reads "All N here". Tap it, mark two athletes Out: they leave their group's card right away, and the bar reads "N here · 2 out". All Here brings them back.
+- [ ] Mark a whole group out: its card disappears, and the bar is still there to undo it.
+- [ ] A second coach's phone (with plan access) sees the same attendance.
+- [ ] Time the last rep of the last group: a success buzz, the "Practice done" banner, and the summary opens by itself.
+- [ ] Summary: each group's sets with every athlete's times colored against the goal, the best bolded, the average on the right, and who was out. Summary button in the top bar opens it any time once a time is logged.
+- [ ] Share Image gives a clean light picture (logo at the bottom). Share Text pastes readable text. Post to Chat lists only team or group chats you can post in, and the message shows up with the workout attached.
+- [ ] First Track Board visit asks for location once ("approximate" is fine). The weather chip shows on the coach's Workout header and the athlete's Today header, only for today. Tap it: next hours, wind, rain, and the Apple Weather mark with a working Data sources link.
+- [ ] Deny location: no chip, no crash, and timing works the same.
+- [ ] Timed reps carry the weather: in Analytics > On Pace, a windy (15+ mph) or cold (45°F or below) session shows a gold badge, and its reps show a small wind or snowflake icon. Typed times have none.
+- [ ] Team > Roster > Move Athletes: select a few (or Select All in a section), Move to Group, then Men / Women. Their phones pick up the new group.
+- [ ] Team > Add Athletes by Name: paste 3 names. They show with a "Not joined" tag, on the Track Board, and in Move Athletes. Time a rep for one of them.
+- [ ] Rename a not-joined athlete and change their group: a second coach's phone shows it. Swipe to remove one.
+- [ ] New athlete joins with the code: Today shows "Is your name on the roster?" Find My Name, pick it, confirm. Within a few seconds their History shows the rep the coach timed, the coach's roster shows them once (no "Not joined"), and their group carried over.
+- [ ] A second athlete can't claim the same name, and the first can't claim another. "Not on It" hides the card.
+- [ ] **Undo after a rep ends:** tap the last Finish by mistake: "Rep ended · Undo" shows for 5 seconds with a draining bar. Undo puts the clock back running from the original start, minus that last tap, and cancels the rest. Same after End Rep (all taps kept), for a solo athlete (their saved time is removed), and in Focus.
+- [ ] **Five coach tabs:** Today, Library, Team, Chat, Profile, with no More tab. Today has Timing | Plan | Results (Share Results in the corner on Results). Team has Roster | Analytics at the top. An assistant with only timing sees Today with Timing | Plan | Results; one with only results sees Today (Plan | Results) and Team (Analytics only, no switch).
+- [ ] Today tab > ••• > Copy Last Week Here: last week's sessions land on the same weekdays, without times. Run it again: nothing is copied twice.
+
 ## 8. Athlete experience
 
 - [ ] Opens on the Plan tab; Today shows today's sets with only my group's goals and notes.
