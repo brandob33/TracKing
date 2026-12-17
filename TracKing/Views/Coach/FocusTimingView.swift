@@ -28,10 +28,10 @@ struct FocusTimingView: View {
         let index = sessions.firstIndex { $0.id == selectedID } ?? 0
 
         NavigationStack {
-            VStack(spacing: 12) {
+            VStack(spacing: Space.s2) {
                 if sessions.count > 1 {
                     ScrollView(.horizontal) {
-                        HStack(spacing: 8) {
+                        HStack(spacing: Space.s1) {
                             ForEach(Array(sessions.enumerated()), id: \.element.id) { offset, session in
                                 if session.id != sessions[index].id {
                                     MiniLane(session: session, colorIndex: session.colorIndex) {
@@ -41,7 +41,7 @@ struct FocusTimingView: View {
                                 }
                             }
                         }
-                        .padding(.horizontal)
+                        .padding(.horizontal, Space.screen)
                     }
                     .scrollIndicators(.hidden)
                 }
@@ -66,7 +66,7 @@ struct FocusTimingView: View {
                     ContentUnavailableView("No Groups", systemImage: "person.3")
                 }
             }
-            .background(Color.screenBackground)
+            .screenBackground()
             .navigationTitle(sessions.indices.contains(index) ? sessions[index].title(eventGroupNames: eventGroupNames) : "Focus")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -119,13 +119,14 @@ private struct PageDots: View {
     let current: Int
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s1) {
             ForEach(0..<count, id: \.self) { page in
-                Circle()
-                    .fill(page == current ? Color.primary : Color.secondary.opacity(0.35))
-                    .frame(width: 7, height: 7)
+                Capsule()
+                    .fill(page == current ? Theme.ink : Theme.faintInk.opacity(0.5))
+                    .frame(width: page == current ? 18 : 6, height: 6)
             }
         }
+        .animation(Motion.page, value: current)
         .accessibilityElement()
         .accessibilityLabel("Group \(current + 1) of \(count). Swipe to change groups.")
     }
@@ -147,8 +148,8 @@ private struct FocusLane: View {
         let rep = board.currentRep(for: session)
         let label = session.label(colorIndex: colorIndex, eventGroupNames: eventGroupNames)
 
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.s2) {
+            HStack(spacing: Space.s1) {
                 LaneBadge(colorIndex: colorIndex, size: 28)
                 Text(repTitle(rep))
                     .keyLabel()
@@ -175,7 +176,7 @@ private struct FocusLane: View {
                 RunningClock(startDate: lane.startDate ?? .now, size: 84)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 SplitList(splits: lane.splits, goal: rep.map { session.sharedGoal(for: $0.set) } ?? nil)
-                HStack(spacing: 10) {
+                HStack(spacing: Space.s1) {
                     Button("Undo", systemImage: "arrow.uturn.backward") { board.undoSplit(session) }
                         .disabled(lane.splits.isEmpty)
                     Button("Tie", systemImage: "equal") { board.tie(session) }
@@ -188,9 +189,10 @@ private struct FocusLane: View {
                     title: "Finish",
                     subtitle: "Tap as the \(ordinal(lane.splits.count + 1)) athlete crosses",
                     color: Theme.finishFill,
+                    textColor: Theme.onInk,
                     minHeight: 240,
                     titleSize: 52,
-                    cornerRadius: 20
+                    cornerRadius: Theme.cardRadius + Space.half
                 ) {
                     board.split(session)
                 }
@@ -205,7 +207,8 @@ private struct FocusLane: View {
                 } else {
                     Text(lane.isCalled ? "On the line" : "Ready")
                         .font(.action(52))
-                        .foregroundStyle(lane.isCalled ? AnyShapeStyle(Theme.goldText) : AnyShapeStyle(.primary))
+                        .foregroundStyle(lane.isCalled ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.primary))
+                        .contentTransition(.opacity)
                 }
                 // GO sits in the middle of the space below, not pinned to the bottom edge.
                 Spacer(minLength: 0)
@@ -219,7 +222,7 @@ private struct FocusLane: View {
                         color: wait > 0 ? Theme.goFill.opacity(0.35) : Theme.goFill,
                         minHeight: 200,
                         titleSize: 60,
-                        cornerRadius: 20
+                        cornerRadius: Theme.cardRadius + Space.half
                     ) {
                         board.go(session, label: label)
                     }
@@ -287,7 +290,7 @@ private struct MiniLane: View {
                         }
                     }
                     .font(.clock(22))
-                    .foregroundStyle(LaneColor.rest)
+                    .foregroundStyle(.primary)
                 } else {
                     TouchDownButton(title: "GO", color: Theme.goFill, minHeight: 34, titleSize: 17) {
                         board.go(session, label: session.label(colorIndex: colorIndex, eventGroupNames: eventGroupNames))
@@ -296,8 +299,8 @@ private struct MiniLane: View {
             }
             .frame(height: 34)
         }
-        .padding(10)
-        .frame(width: 150, alignment: .leading)
+        .padding(Space.s1 + Space.half)
+        .frame(width: 152, alignment: .leading)
         .laneCardSurface(color: LaneColor.color(colorIndex), isCalled: lane.isCalled && !lane.isRunning && rep != nil, radius: Theme.buttonRadius)
     }
 }

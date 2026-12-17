@@ -38,7 +38,7 @@ struct TrackBoardView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(spacing: 12) {
+            LazyVStack(spacing: Space.s2) {
                 BoardTopBar(
                     workout: workout,
                     athletes: athletes,
@@ -67,13 +67,16 @@ struct TrackBoardView: View {
                         onName: { naming = NamingTarget(sessionID: session.id, captured: $0) },
                         onSplitOff: { splittingSession = session }
                     )
+                    .scrollEntrance()
                 }
             }
-            .padding(.horizontal)
-            .padding(.bottom, 24)
-            .animation(.snappy, value: isPracticeDone)
+            .padding(.horizontal, Space.screen)
+            .padding(.top, Space.s1)
+            .padding(.bottom, Space.s4)
+            .animation(Motion.state, value: isPracticeDone)
         }
-        .background(Color.screenBackground)
+        .scrollIndicators(.hidden)
+        .screenBackground()
         .keepsScreenAwake()
         .onAppear {
             board.timingScreenAppeared(sessions, eventGroupNames: eventGroupNames)
@@ -114,10 +117,10 @@ private struct PracticeDoneBanner: View {
 
     var body: some View {
         Button(action: onSummary) {
-            HStack(spacing: 12) {
+            HStack(spacing: Space.s2) {
                 Image(systemName: "flag.checkered")
                     .font(.title2)
-                    .foregroundStyle(Theme.go)
+                    .foregroundStyle(Theme.accent)
                     .symbolEffect(.bounce, options: .nonRepeating)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Practice done")
@@ -131,11 +134,11 @@ private struct PracticeDoneBanner: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.tertiary)
             }
-            .padding(14)
+            .padding(Space.card)
             .cardSurface()
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle())
     }
 }
 
@@ -177,21 +180,26 @@ struct LaneCard: View {
         let lane = board.lane(session.id)
         let rep = board.currentRep(for: session)
 
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Space.s2) {
             LaneHeader(session: session, colorIndex: colorIndex, rep: rep, lane: lane, onFocus: onFocus, onSplitOff: onSplitOff)
 
             if let rep {
                 if lane.isRunning {
                     runningBody(lane: lane, rep: rep)
+                        .transition(.settle)
                 } else if let rest = lane.rest {
                     RestBody(session: session, rest: rest)
+                        .transition(.settle)
                 } else {
                     readyBody(lane: lane, rep: rep)
+                        .transition(.settle)
                 }
             } else {
                 Label("All reps timed", systemImage: "checkmark.circle.fill")
                     .font(.cardTitle)
-                    .foregroundStyle(Theme.go)
+                    .foregroundStyle(Theme.accent)
+                    .symbolEffect(.bounce, options: .nonRepeating)
+                    .transition(.settle)
             }
 
             if let offer = board.undoOffers[session.id] {
@@ -201,25 +209,30 @@ struct LaneCard: View {
 
             PendingNames(pending: lane.pending, onName: onName)
         }
-        .padding(14)
+        .padding(Space.card)
         .laneCardSurface(color: LaneColor.color(colorIndex), isCalled: lane.isCalled && !lane.isRunning && rep != nil)
-        .animation(.snappy, value: lane.isRunning)
-        .animation(.snappy, value: lane.rest)
-        .animation(.snappy, value: board.undoOffers[session.id])
+        .animation(Motion.state, value: lane.isRunning)
+        .animation(Motion.state, value: lane.rest)
+        .animation(Motion.state, value: lane.isCalled)
+        .animation(Motion.state, value: board.undoOffers[session.id])
     }
 
     private func readyBody(lane: LaneState, rep: RepRef) -> some View {
         let runners = session.athletes(for: rep.set).count
-        return HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(lane.isCalled ? "On the line" : "Ready")
-                    .font(.screenTitle)
-                    .foregroundStyle(lane.isCalled ? AnyShapeStyle(Theme.goldText) : AnyShapeStyle(.primary))
-                Text(session.isPersonal ? "Just you" : runners == 1 ? "1 athlete" : "\(runners) athletes")
-                    .capsLabel()
+        return HStack(alignment: .center, spacing: Space.s2) {
+            VStack(alignment: .leading, spacing: Space.s1) {
+                VStack(alignment: .leading, spacing: Space.half) {
+                    Text(lane.isCalled ? "On the line" : "Ready")
+                        .font(.screenTitle)
+                        .foregroundStyle(lane.isCalled ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.primary))
+                        .contentTransition(.opacity)
+                    Text(session.isPersonal ? "Just you" : runners == 1 ? "1 athlete" : "\(runners) athletes")
+                        .capsLabel()
+                }
                 if let goal = session.goalText(for: rep.set) {
                     Text(goal)
                         .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
                 }
                 if rep.restSeconds > 0 {
                     Button {
@@ -227,42 +240,50 @@ struct LaneCard: View {
                     } label: {
                         Label("Rest \(TimeFormatting.rest(rep.restSeconds))", systemImage: "timer")
                     }
-                    .buttonStyle(QuietButtonStyle(tint: LaneColor.rest))
+                    .buttonStyle(QuietButtonStyle())
                     .fixedSize()
                     .accessibilityHint("Starts the rest without timing this rep")
                 }
             }
             Spacer(minLength: 0)
-            TouchDownButton(title: "GO", color: Theme.goFill, minHeight: 76) {
+            TouchDownButton(title: "GO", color: Theme.goFill, minHeight: 88) {
                 board.go(session, label: label)
             }
-            .frame(width: 130)
+            .frame(width: 136)
         }
     }
 
     private func runningBody(lane: LaneState, rep: RepRef) -> some View {
         let runners = session.athletes(for: rep.set).count
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    RunningClock(startDate: lane.startDate ?? .now, size: 48)
+        return VStack(alignment: .leading, spacing: Space.s2) {
+            HStack(alignment: .center, spacing: Space.s2) {
+                VStack(alignment: .leading, spacing: Space.half) {
+                    RunningClock(startDate: lane.startDate ?? .now, size: 52)
                     Text("\(lane.splits.count) of \(runners) in")
                         .keyLabel()
+                        .contentTransition(.numericText())
                     if let goal = session.goalText(for: rep.set) {
                         Text(goal)
                             .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
                     }
                 }
                 Spacer(minLength: 0)
-                TouchDownButton(title: "Finish", subtitle: ordinal(lane.splits.count + 1) + " across", color: Theme.finishFill, minHeight: 92) {
+                TouchDownButton(
+                    title: "Finish",
+                    subtitle: ordinal(lane.splits.count + 1) + " across",
+                    color: Theme.finishFill,
+                    textColor: Theme.onInk,
+                    minHeight: 96
+                ) {
                     board.split(session)
                 }
-                .frame(width: 130)
+                .frame(width: 136)
             }
             SplitList(splits: lane.splits, goal: session.sharedGoal(for: rep.set))
             // Quiet buttons, so GO and Finish stay the loud ones, but still full-size targets:
             // Undo gets tapped in a hurry right after a mis-tap.
-            HStack(spacing: Theme.grid) {
+            HStack(spacing: Space.s1) {
                 Button("Undo", systemImage: "arrow.uturn.backward") { board.undoSplit(session) }
                     .disabled(lane.splits.isEmpty)
                 Button("Tie", systemImage: "equal") { board.tie(session) }
@@ -287,23 +308,18 @@ private struct LaneHeader: View {
     @Environment(\.eventGroupNames) private var eventGroupNames
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Space.s1) {
             // Tapping the group's name opens it full screen.
             Button(action: onFocus) {
-                HStack(spacing: 10) {
+                HStack(spacing: Space.s1 + Space.half) {
                     LaneBadge(colorIndex: colorIndex)
-                    VStack(alignment: .leading, spacing: 1) {
-                        HStack(spacing: 6) {
+                    VStack(alignment: .leading, spacing: Space.half / 2) {
+                        HStack(spacing: Space.s1) {
                             Text(session.title(eventGroupNames: eventGroupNames))
                                 .font(.cardTitle)
                                 .lineLimit(1)
                             if session.dayGroup != nil {
-                                Text("Today only")
-                                    .font(.caption2.weight(.bold))
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(.tint.opacity(0.15), in: .capsule)
-                                    .foregroundStyle(.tint)
+                                Chip(text: "Today only")
                             }
                             if !session.isPersonal {
                                 Image(systemName: "arrow.up.left.and.arrow.down.right")
@@ -320,7 +336,7 @@ private struct LaneHeader: View {
                 }
                 .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableStyle())
             // Not `.disabled`, which would dim the name. Someone timing themselves has no
             // other groups to focus between.
             .allowsHitTesting(!session.isPersonal)
@@ -404,14 +420,14 @@ struct LaneBadge: View {
     var size: CGFloat = 32
 
     var body: some View {
-        // Tinted rather than solid, so the lane color marks the group without shouting.
-        RoundedRectangle(cornerRadius: size / 4)
-            .fill(LaneColor.color(colorIndex).opacity(0.16))
+        // Neutral: the number tells groups apart, so color stays free for state.
+        RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
+            .fill(Theme.sunken)
             .frame(width: size, height: size)
             .overlay {
                 Text("\(colorIndex + 1)")
                     .font(.clock(size * 0.55))
-                    .foregroundStyle(LaneColor.color(colorIndex))
+                    .foregroundStyle(.primary)
             }
             .accessibilityHidden(true)
     }
@@ -424,29 +440,34 @@ private struct StatusPill: View {
     var body: some View {
         let text: String
         let color: Color
+        // Only live states (running, or due on the line) get the accent.
+        let isLive: Bool
         if isDone {
             text = "Done"
-            color = Color.secondary
+            isLive = false
         } else if lane.isRunning {
             text = "Running"
-            color = Theme.blue
+            isLive = true
         } else if lane.rest != nil {
             text = lane.isRestPaused ? "Paused" : "Rest"
-            color = LaneColor.rest
+            isLive = false
         } else if lane.isCalled {
             text = "Go"
-            color = Theme.goldText
+            isLive = true
         } else {
             text = "Ready"
-            color = Theme.go
+            isLive = false
         }
-        return HStack(spacing: 5) {
+        color = isLive ? Theme.accent : Theme.mutedInk
+        return HStack(spacing: Space.half + 2) {
             Circle()
                 .fill(color)
-                .frame(width: 7, height: 7)
+                .frame(width: 6, height: 6)
             Text(text)
                 .capsLabel(color)
+                .contentTransition(.opacity)
         }
+        .animation(Motion.state, value: text)
         .accessibilityElement(children: .combine)
     }
 }
@@ -467,9 +488,9 @@ struct RestBody: View {
             let total = rest.endDate.timeIntervalSince(rest.startDate)
             let left = paused ?? max(0, rest.endDate.timeIntervalSince(context.date))
             let isEnding = paused == nil && left <= 10
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .center, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Space.s2) {
+                HStack(alignment: .center, spacing: Space.s2) {
+                    VStack(alignment: .leading, spacing: Space.half) {
                         Group {
                             if let paused {
                                 // Held still while paused.
@@ -479,12 +500,12 @@ struct RestBody: View {
                                 Text(timerInterval: rest.startDate...rest.endDate, countsDown: true)
                             }
                         }
-                        .font(.clock(large ? 76 : 48))
-                        .foregroundStyle(isEnding ? Theme.goldText : LaneColor.rest)
+                        .font(.clock(large ? 80 : 52))
+                        .foregroundStyle(isEnding ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.primary))
+                        .animation(Motion.state, value: isEnding)
 
                         Text(paused == nil ? "Rest of \(TimeFormatting.rest(Int(total.rounded()))) · from last finisher" : "Rest paused")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .keyLabel()
                     }
                     Spacer(minLength: 0)
                 }
@@ -504,7 +525,7 @@ private struct RestControls: View {
     @Environment(TrackBoardModel.self) private var board
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s1) {
             // Skip goes on the left: when rest ends, GO appears on the right, so a second tap
             // in the same spot can't send the group by accident.
             Button("Skip") {
@@ -520,7 +541,7 @@ private struct RestControls: View {
             } label: {
                 Label(isPaused ? "Resume" : "Pause", systemImage: isPaused ? "play.fill" : "pause.fill")
             }
-            .buttonStyle(QuietButtonStyle(tint: LaneColor.rest))
+            .buttonStyle(QuietButtonStyle())
             Button("+30s") {
                 board.addRest(30, to: session)
             }
@@ -573,12 +594,12 @@ struct RestBar: View {
     var large = false
 
     var body: some View {
-        let height: CGFloat = large ? 10 : 6
+        let height: CGFloat = large ? 8 : 4
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
-                Capsule().fill(Theme.quietFill)
+                Capsule().fill(Theme.sunken)
                 Capsule()
-                    .fill(isEnding ? LaneColor.call : LaneColor.rest)
+                    .fill(isEnding ? Theme.accent : Theme.ink)
                     .frame(width: proxy.size.width * remaining)
             }
         }
@@ -601,17 +622,20 @@ struct SplitList: View {
                 .foregroundStyle(.secondary)
         } else {
             ScrollView(.horizontal) {
-                HStack(spacing: 6) {
+                HStack(spacing: Space.s1) {
                     ForEach(Array(splits.enumerated()), id: \.offset) { _, seconds in
-                        let color = goal.map { $0.compare(seconds).color } ?? Color.primary
+                        // On target is the accent; off pace and no goal stay neutral.
+                        let isOnTarget = goal.map { $0.compare(seconds) == .onTarget } ?? false
                         Text(TimeFormatting.stopwatch(seconds))
                             .font(.subheadline.weight(.bold).width(.condensed).monospacedDigit())
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .foregroundStyle(color)
-                            .background(color.opacity(0.14), in: .capsule)
+                            .padding(.horizontal, Space.s1 + Space.half)
+                            .padding(.vertical, Space.half + 2)
+                            .foregroundStyle(isOnTarget ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.primary))
+                            .background(isOnTarget ? Theme.accentWash : Theme.sunken, in: .capsule)
+                            .transition(.scale(scale: 0.6).combined(with: .opacity))
                     }
                 }
+                .animation(Motion.state, value: splits.count)
             }
             .scrollIndicators(.hidden)
             .defaultScrollAnchor(.trailing)
@@ -696,21 +720,19 @@ struct PendingNames: View {
     var body: some View {
         if !pending.isEmpty {
             ScrollView(.horizontal) {
-                HStack(spacing: 8) {
+                HStack(spacing: Space.s1) {
                     ForEach(pending) { captured in
                         Button {
                             onName(captured)
                         } label: {
                             Label("Name \(captured.splits.count) times · \(captured.rep.set.repName)", systemImage: "person.text.rectangle")
                                 .font(.subheadline.weight(.semibold))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .overlay {
-                                    Capsule().strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [5]))
-                                }
-                                .foregroundStyle(.tint)
+                                .padding(.horizontal, Space.s2)
+                                .padding(.vertical, Space.s1)
+                                .background(Theme.accentWash, in: .capsule)
+                                .foregroundStyle(Theme.accent)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressableStyle())
                     }
                 }
             }
@@ -725,6 +747,8 @@ struct TouchDownButton: View {
     let title: String
     var subtitle: String?
     let color: Color
+    /// The title's color. White on the accent; `Theme.onInk` on the ink Finish pad.
+    var textColor: Color = .white
     var minHeight: CGFloat = 76
     var titleSize: CGFloat = 30
     var cornerRadius: CGFloat = Theme.buttonRadius
@@ -733,8 +757,8 @@ struct TouchDownButton: View {
     @State private var isPressed = false
 
     var body: some View {
-        RoundedRectangle(cornerRadius: cornerRadius)
-            .fill(color.opacity(isPressed ? 0.8 : 1))
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .fill(color.opacity(isPressed ? 0.82 : 1))
             .overlay {
                 VStack(spacing: 2) {
                     Text(title)
@@ -747,11 +771,11 @@ struct TouchDownButton: View {
                             .opacity(0.85)
                     }
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(textColor)
             }
             .frame(maxWidth: .infinity, minHeight: minHeight)
-            .scaleEffect(isPressed ? 0.97 : 1)
-            .animation(.easeOut(duration: 0.1), value: isPressed)
+            .scaleEffect(isPressed ? 0.96 : 1)
+            .animation(Motion.press, value: isPressed)
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { _ in
@@ -781,21 +805,17 @@ func ordinal(_ number: Int) -> String {
 }
 
 extension View {
-    /// A Track Board card: the card surface with the group's lane color as a stripe down the
-    /// left edge, and a gold outline when the group is due on the line.
+    /// A Track Board card: the plain card surface, with an accent ring only when the group is
+    /// due on the line, so the one group that needs the coach is the one that stands out.
+    /// `color` is the group's lane color, kept for the lock screen; cards stay neutral.
     func laneCardSurface(color: Color, isCalled: Bool, radius: CGFloat = Theme.cardRadius) -> some View {
-        padding(.leading, Theme.stripeWidth)
-            .background(alignment: .leading) {
-                Rectangle()
-                    .fill(color)
-                    .frame(width: Theme.stripeWidth)
-            }
-            .background(Theme.card)
-            .clipShape(.rect(cornerRadius: radius))
+        background(Theme.card, in: .rect(cornerRadius: radius, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: radius)
-                    .strokeBorder(isCalled ? LaneColor.call : Theme.hairline, lineWidth: isCalled ? 3 : 1)
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(Theme.accent, lineWidth: 2.5)
+                    .opacity(isCalled ? 1 : 0)
             }
+            .animation(Motion.state, value: isCalled)
     }
 }
 
@@ -808,7 +828,7 @@ struct UndoFinishBar: View {
 
     var body: some View {
         Button(action: onUndo) {
-            HStack(spacing: 10) {
+            HStack(spacing: Space.s1) {
                 Image(systemName: "arrow.uturn.backward.circle.fill")
                     .font(large ? .title2 : .title3)
                 Text("Rep ended")
@@ -817,21 +837,21 @@ struct UndoFinishBar: View {
                 Text("Undo")
                     .font(large ? .title3.weight(.bold) : .headline)
             }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 14)
-            .frame(minHeight: large ? 60 : 48)
+            .foregroundStyle(Theme.onInk)
+            .padding(.horizontal, Space.s2)
+            .frame(minHeight: large ? 64 : 48)
             .background(alignment: .leading) {
                 TimelineView(.animation) { context in
                     let left = max(0, offer.expires.timeIntervalSince(context.date)) / TrackBoardModel.undoWindow
                     GeometryReader { proxy in
                         ZStack(alignment: .leading) {
-                            Theme.navy
-                            Theme.blue.frame(width: proxy.size.width * left)
+                            Theme.ink
+                            Theme.onInk.opacity(0.14).frame(width: proxy.size.width * left)
                         }
                     }
                 }
             }
-            .clipShape(.rect(cornerRadius: Theme.buttonRadius))
+            .clipShape(.rect(cornerRadius: Theme.buttonRadius, style: .continuous))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

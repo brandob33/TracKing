@@ -8,6 +8,7 @@ struct WeekStrip: View {
     let workoutDays: Set<Date>
 
     @State private var isShowingCalendar = false
+    @Namespace private var selection
 
     /// Weeks run Monday to Sunday, like the coach's plan.
     private var calendar: Calendar {
@@ -22,7 +23,7 @@ struct WeekStrip: View {
     }
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 0) {
             Button("Previous Week", systemImage: "chevron.left") { move(byWeeks: -1) }
                 .frame(width: 28, height: 44)
             ForEach(days, id: \.self) { day in
@@ -30,11 +31,14 @@ struct WeekStrip: View {
             }
             Button("Next Week", systemImage: "chevron.right") { move(byWeeks: 1) }
                 .frame(width: 28, height: 44)
-            Button("Month Calendar", systemImage: "ellipsis") { isShowingCalendar = true }
-                .frame(width: 30, height: 44)
+            Button("Month Calendar", systemImage: "calendar") { isShowingCalendar = true }
+                .frame(width: 32, height: 44)
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
+        .font(.subheadline.weight(.semibold))
+        .tint(Theme.mutedInk)
+        .sensoryFeedback(.selection, trigger: selectedDate)
         .sheet(isPresented: $isShowingCalendar) {
             NavigationStack {
                 MonthCalendarView(selectedDate: $selectedDate, workoutDays: workoutDays)
@@ -64,29 +68,31 @@ struct WeekStrip: View {
         let hasWorkout = workoutDays.contains(calendar.startOfDay(for: day))
 
         return Button {
-            selectedDate = calendar.startOfDay(for: day)
+            withAnimation(Motion.page) {
+                selectedDate = calendar.startOfDay(for: day)
+            }
         } label: {
-            VStack(spacing: 3) {
+            VStack(spacing: Space.half) {
                 Text(day, format: .dateTime.weekday(.narrow))
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(isSelected ? AnyShapeStyle(Color.white.opacity(0.8)) : AnyShapeStyle(.tertiary))
                 Text(day, format: .dateTime.day())
-                    .font(.callout.weight(isSelected || isToday ? .bold : .regular))
+                    .font(.callout.weight(isSelected || isToday ? .bold : .medium))
                     .monospacedDigit()
-                    .foregroundStyle(isSelected ? Color.white : (isToday ? Theme.blue : Color.primary))
-                    .frame(width: 32, height: 32)
-                    .background {
-                        if isSelected {
-                            Circle().fill(Theme.finishFill)
-                        } else if isToday {
-                            Circle().strokeBorder(Theme.blue, lineWidth: 1.5)
-                        }
-                    }
+                    .foregroundStyle(isSelected ? AnyShapeStyle(Color.white) : (isToday ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.primary)))
                 Circle()
-                    .fill(hasWorkout ? Theme.blue : Color.clear)
-                    .frame(width: 5, height: 5)
+                    .fill(hasWorkout ? (isSelected ? Color.white : Theme.faintInk) : Color.clear)
+                    .frame(width: 4, height: 4)
             }
+            .padding(.vertical, Space.s1)
             .frame(maxWidth: .infinity)
+            .background {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: Theme.smallRadius + Space.half, style: .continuous)
+                        .fill(Theme.accentFill)
+                        .matchedGeometryEffect(id: "selectedDay", in: selection)
+                }
+            }
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

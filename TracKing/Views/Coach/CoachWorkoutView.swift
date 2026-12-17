@@ -80,26 +80,36 @@ struct CoachWorkoutView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 DayHeader(date: $date, workout: workout, workoutDays: workoutDays)
-                    .padding(.horizontal)
-                    .padding(.bottom, 8)
+                    .padding(.horizontal, Space.screen)
+                    .padding(.top, Space.s1)
+                    .padding(.bottom, Space.s2)
 
                 if let workout {
                     // Coaches who don't time see only the plan.
-                    Picker("View", selection: Binding(get: { shownMode }, set: { mode = $0 })) {
-                        ForEach(modes, id: \.self) { Text($0.rawValue).tag($0) }
+                    if modes.count > 1 {
+                        ModeSwitcher(
+                            selection: Binding(get: { shownMode }, set: { mode = $0 }),
+                            options: modes,
+                            title: \.rawValue
+                        )
+                        .padding(.horizontal, Space.screen)
+                        .padding(.bottom, Space.s1)
                     }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal)
-                    .padding(.bottom, 10)
 
-                    switch shownMode {
-                    case .timing:
-                        TrackBoardView(workout: workout, sessions: sessions)
-                    case .plan:
-                        planView(sessions: sessions)
-                    case .results:
-                        CoachResultsPanel(workout: workout)
+                    ZStack {
+                        switch shownMode {
+                        case .timing:
+                            TrackBoardView(workout: workout, sessions: sessions)
+                                .transition(.settle)
+                        case .plan:
+                            planView(sessions: sessions)
+                                .transition(.settle)
+                        case .results:
+                            CoachResultsPanel(workout: workout)
+                                .transition(.settle)
+                        }
                     }
+                    .frame(maxHeight: .infinity, alignment: .top)
                 } else {
                     ContentUnavailableView {
                         Label("No Session", systemImage: "calendar.badge.minus")
@@ -110,15 +120,18 @@ struct CoachWorkoutView: View {
                     } actions: {
                         if access.can(.plan) {
                             Button("Add Session", systemImage: "plus") {
-                                addSession()
+                                withAnimation(Motion.page) { addSession() }
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(PrimaryButtonStyle())
+                            .fixedSize()
                         }
                     }
                     .frame(maxHeight: .infinity)
+                    .transition(.settle)
                 }
             }
-            .background(Color.screenBackground)
+            .animation(Motion.page, value: workout?.persistentModelID)
+            .screenBackground()
             .navigationTitle("Today")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: SeriesRoute.self) { route in
@@ -184,17 +197,21 @@ struct CoachWorkoutView: View {
         if sessions.indices.contains(index) {
             let session = sessions[index]
             VStack(spacing: 0) {
-                HStack {
-                    Picker("Group", selection: Binding(get: { session.id }, set: { planSessionID = $0 })) {
+                HStack(spacing: Space.s1) {
+                    Picker("Group", selection: Binding(get: { session.id }, set: { id in
+                        withAnimation(Motion.page) { planSessionID = id }
+                    })) {
                         ForEach(sessions) { Text($0.title(eventGroupNames: eventGroupNames)).tag($0.id) }
                     }
                     .pickerStyle(.menu)
+                    .tint(.primary)
+                    .font(.subheadline.weight(.semibold))
                     Spacer()
                     editPlanButton(for: session)
                         .labelStyle(.titleAndIcon)
                         .font(.subheadline.weight(.semibold))
                 }
-                .padding(.horizontal)
+                .padding(.horizontal, Space.screen)
 
                 CoachGroupSessionView(
                     session: session,
@@ -205,6 +222,7 @@ struct CoachWorkoutView: View {
                     mode = .timing
                 }
                 .id(session.id)
+                .transition(.settle)
             }
         } else {
             ContentUnavailableView("No Groups", systemImage: "person.3", description: Text("No athletes are running in this session."))
@@ -235,6 +253,7 @@ struct AthleteRepKey: Hashable {
 // MARK: - Header
 
 /// The session's title and a week of days to pick from. Shared by the Workout and Results tabs.
+/// The workout's name is the biggest thing; the date sits above it as a quiet label.
 struct DayHeader: View {
     @Binding var date: Date
     let workout: Workout?
@@ -243,22 +262,25 @@ struct DayHeader: View {
 
     private let calendar = Calendar.current
 
+    private var dateline: String {
+        let day = date.formatted(.dateTime.month(.abbreviated).day())
+        return calendar.isDateInToday(date) ? "Today · \(day)" : "\(date.formatted(.dateTime.weekday(.wide))) · \(day)"
+    }
+
     var body: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 10) {
-                LogoMark(size: 30)
-                VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: Space.s2) {
+            HStack(alignment: .center, spacing: Space.s1) {
+                VStack(alignment: .leading, spacing: Space.half) {
+                    Text(dateline)
+                        .capsLabel(calendar.isDateInToday(date) ? Theme.accent : nil)
+                        .contentTransition(.opacity)
                     Text(workout?.title ?? "No Session")
-                        .font(.cardTitle)
+                        .font(.screenTitle)
+                        .foregroundStyle(workout == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
                         .lineLimit(1)
-                    HStack(spacing: 6) {
-                        Text(calendar.isDateInToday(date) ? "Today" : date.formatted(.dateTime.weekday(.wide)))
-                            .foregroundStyle(.tint)
-                        Text(date, format: .dateTime.month(.abbreviated).day())
-                    }
-                    .font(.caption.weight(.semibold))
+                        .contentTransition(.opacity)
                 }
-                Spacer(minLength: 4)
+                Spacer(minLength: Space.half)
                 if calendar.isDateInToday(date) {
                     WeatherChip()
                 }
@@ -267,15 +289,19 @@ struct DayHeader: View {
                 }
                 if !calendar.isDateInToday(date) {
                     Button("Today") {
-                        date = calendar.startOfDay(for: .now)
+                        withAnimation(Motion.page) {
+                            date = calendar.startOfDay(for: .now)
+                        }
                     }
                     .font(.subheadline.weight(.semibold))
                     .buttonStyle(.borderless)
+                    .transition(.opacity)
                 }
             }
             WeekStrip(selectedDate: $date, workoutDays: workoutDays)
         }
         .frame(maxWidth: .infinity)
+        .animation(Motion.page, value: date)
     }
 }
 
@@ -357,13 +383,13 @@ struct CoachGroupSessionView: View {
     var body: some View {
         List {
             Section {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: Space.s1) {
                     Text(workout.date, format: .dateTime.weekday(.wide).month(.wide).day())
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.tint)
                     Text(workout.title)
                         .font(.screenTitle)
-                    HStack(spacing: 16) {
+                    HStack(spacing: Space.s2) {
                         if let startTime = session.startTime {
                             Label {
                                 Text(startTime, format: .dateTime.hour().minute())
@@ -376,7 +402,7 @@ struct CoachGroupSessionView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, Space.half)
             }
 
             ForEach(workout.orderedUnits) { unit in
@@ -393,6 +419,7 @@ struct CoachGroupSessionView: View {
                 }
             }
         }
+        .appListStyle()
         // Unit notes and start times follow what these groups should see.
         .environment(\.athleteProfile, session.profile)
         .sheet(item: $timingRep) { rep in
@@ -529,9 +556,9 @@ private struct CoachRepRow: View {
         let timed = timedCount
         let isDone = !athletes.isEmpty && timed == athletes.count
 
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s2) {
             Button(action: onTime) {
-                HStack(spacing: 12) {
+                HStack(spacing: Space.s2) {
                     Image(systemName: isDone ? "checkmark.circle.fill" : "stopwatch")
                         .font(.title2)
                         .foregroundStyle(isDone ? AnyShapeStyle(Theme.go) : AnyShapeStyle(.tint))
@@ -616,8 +643,8 @@ struct CoachTimeRow: View {
             .focused(focus, equals: focusKey)
             .onSubmit { focus.wrappedValue = nextFocusKey }
             .frame(width: 88)
-            .padding(.vertical, 6)
-            .background(.fill.tertiary, in: .rect(cornerRadius: 8))
+            .padding(.vertical, Space.s1)
+            .sunkenSurface()
         }
         .onAppear {
             if let result = workoutSet.result(forRep: repNumber, athleteID: athlete.athleteID) {

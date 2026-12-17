@@ -173,10 +173,11 @@ struct FocusBadge: View {
     var body: some View {
         Text(text.uppercased())
             .font(.caption2.weight(.bold))
-            .foregroundStyle(Theme.navy)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(Theme.gold, in: .capsule)
+            .tracking(0.6)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, Space.s1)
+            .padding(.vertical, Space.half)
+            .background(Theme.sunken, in: .capsule)
     }
 }
 

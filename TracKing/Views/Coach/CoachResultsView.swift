@@ -39,7 +39,7 @@ struct CoachResultsView: View {
                     .frame(maxHeight: .infinity)
                 }
             }
-            .background(Color.screenBackground)
+            .screenBackground()
             .navigationTitle("Results")
             .navigationBarTitleDisplayMode(.inline)
         }
@@ -76,19 +76,23 @@ struct CoachResultsPanel: View {
                 .frame(maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 14) {
+                    LazyVStack(alignment: .leading, spacing: Space.s2) {
                         ResultsLegend()
+                            .padding(.horizontal, Space.half)
                         ForEach(timedSessions) { session in
                             GroupResultsCard(session: session, histories: histories) { cell in
                                 // Fixing times is for coaches who time.
                                 if access.can(.timing) { editing = cell }
                             }
+                            .scrollEntrance()
                         }
                         CheckInsCard(checkIns: checkIns.filter { $0.workoutID == workout.syncID }, athletes: athletes)
                     }
-                    .padding(.horizontal)
-                    .padding(.bottom, 24)
+                    .padding(.horizontal, Space.screen)
+                    .padding(.top, Space.s1)
+                    .padding(.bottom, Space.s4)
                 }
+                .scrollIndicators(.hidden)
             }
         }
         .toolbar {
@@ -159,11 +163,11 @@ private struct CheckInsCard: View {
 
     var body: some View {
         if !checkIns.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text("Check-Ins")
                     .font(.cardTitle)
                 ForEach(checkIns) { checkIn in
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: Space.half) {
                         Text(name(for: checkIn.athleteID))
                             .font(.subheadline.weight(.semibold))
                         CheckInSummary(checkIn: checkIn)
@@ -173,7 +177,7 @@ private struct CheckInsCard: View {
                     }
                 }
             }
-            .padding(14)
+            .padding(Space.card)
             .frame(maxWidth: .infinity, alignment: .leading)
             .cardSurface()
         }
@@ -188,9 +192,9 @@ private struct CheckInsCard: View {
 /// What the colors mean. Ahead of the goal is off pace too, unless the set is a PR day.
 private struct ResultsLegend: View {
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: Space.s2) {
             item("On target", Theme.go)
-            item("Off pace (ahead or behind)", Theme.rest)
+            item("Off pace", Theme.rest)
             Spacer()
             Text("Tap a time to fix it")
         }
@@ -215,10 +219,10 @@ private struct GroupResultsCard: View {
     @Environment(\.eventGroupNames) private var eventGroupNames
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.s3) {
+            HStack(spacing: Space.s1 + Space.half) {
                 LaneBadge(colorIndex: session.colorIndex, size: 28)
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: Space.half / 2) {
                     Text(session.title(eventGroupNames: eventGroupNames))
                         .font(.cardTitle)
                     Text("\(session.loggedRepCount) of \(session.expectedRepCount) times in")
@@ -241,7 +245,7 @@ private struct GroupResultsCard: View {
                 }
             }
         }
-        .padding(14)
+        .padding(Space.card)
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardSurface()
     }
@@ -261,8 +265,8 @@ private struct SetResultsGrid: View {
     private let rowHeight: CGFloat = 36
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: Space.s1) {
+            VStack(alignment: .leading, spacing: Space.half / 2) {
                 Text(workoutSet.summary)
                     .font(.subheadline.weight(.semibold))
                 if let goalText {
@@ -272,7 +276,7 @@ private struct SetResultsGrid: View {
                 }
             }
 
-            HStack(alignment: .top, spacing: 8) {
+            HStack(alignment: .top, spacing: Space.s1) {
                 VStack(alignment: .leading, spacing: 0) {
                     Color.clear.frame(height: headerHeight)
                     ForEach(athletes) { athlete in
@@ -285,7 +289,7 @@ private struct SetResultsGrid: View {
                 .frame(width: 88, alignment: .leading)
 
                 ScrollView(.horizontal) {
-                    Grid(horizontalSpacing: 6, verticalSpacing: 0) {
+                    Grid(horizontalSpacing: Space.half, verticalSpacing: 0) {
                         GridRow {
                             ForEach(1...workoutSet.totalReps, id: \.self) { repNumber in
                                 Text("\(repNumber)")
@@ -319,6 +323,7 @@ private struct SetResultsGrid: View {
         let result = workoutSet.result(forRep: repNumber, athleteID: athlete.athleteID)
         let isBest = result.map { history?.isBest($0) ?? false } ?? false
         let target = workoutSet.goal(for: athlete.profile)
+        let isOnTarget = result.flatMap { result in target.map { $0.compare(result.seconds) == .onTarget } } ?? false
         let color: Color = {
             guard let result else { return Color.secondary }
             return target.map { $0.compare(result.seconds).color } ?? Color.primary
@@ -332,7 +337,7 @@ private struct SetResultsGrid: View {
                 .monospacedDigit()
                 .foregroundStyle(color)
                 .frame(minWidth: 50, minHeight: rowHeight - 6)
-                .background(color.opacity(result == nil ? 0.06 : 0.14), in: .rect(cornerRadius: 8))
+                .background(result == nil ? Theme.sunken.opacity(0.5) : (isOnTarget ? Theme.accentWash : Theme.sunken), in: .rect(cornerRadius: Theme.smallRadius, style: .continuous))
                 .overlay(alignment: .topTrailing) {
                     // A new training best gets the crown from the logo.
                     if isBest {
