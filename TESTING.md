@@ -37,7 +37,16 @@ Run this on real iPhones with a **TestFlight build** (a release build: App Attes
 
 ## 2. Join codes (athletes)
 
-- [ ] HC creates a team; the join code shows and Share sends it.
+- [ ] HC creates a team; the join code shows and Share Invite Link sends the link and the code.
+- [ ] New teams start with approval on (Profile > Team Level & Joining: "Let Athletes Join Automatically" is off).
+- [ ] **Invite link, app installed:** A1 taps the link in Messages: TracKing opens. Signed in with no team, the join screen opens with the code filled in; Join Team sends the request.
+- [ ] **Invite link, signed out:** tap the link, then sign up as an athlete: the team step has the code filled in.
+- [ ] **Invite link, no app:** on a phone without TracKing, the link opens trackingreps.com/join showing the code and Get TracKing.
+- [ ] ⚠️ An athlete taps a coach invite link (or a coach taps a team link): told the link is for someone else, nothing joined.
+- [ ] ⚠️ Someone already on a team taps a link: "You're Already on a Team".
+- [ ] Coach and parent invite links open the app the same way, with the invite filled in.
+- [ ] Before the website change is live, test with trackingreps://join/?code=ABC123 in Safari.
+- [ ] **Approve:** HC gets a "Join request" push. Team tab shows Join Requests; Approve All lets everyone in at once; the athletes get a "You're on the team" push.
 - [ ] A1 joins with the code (auto-join on): on the team right away.
 - [ ] ⚠️ The code typed in lowercase, with spaces around it, or pasted with a line break still works.
 - [ ] Wrong code: "No team uses that code."
@@ -123,6 +132,8 @@ TestFlight purchases are free, and sandbox subscriptions renew on a sped-up sche
 ## 7. Timing (coach, the main event)
 
 Do this outdoors with people running, if you can.
+
+**Times reach athletes (test this first):** HC times a rep for A1 (joined) and for a name added by hand. On A1's phone, the time shows on Today and in History within a few seconds, marked as the coach's. The hand-added athlete joins, claims the name, and sees the earlier time. A1 can't change the coach's time.
 
 - [ ] Track Board with 3+ groups at once: GO, Finish taps, Tie, Undo, End Rep on each.
 - [ ] Rest starts on its own when a rep ends; the countdown is right; Send them early works.

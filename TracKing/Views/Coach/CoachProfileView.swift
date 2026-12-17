@@ -70,8 +70,8 @@ struct CoachProfileView: View {
                                 .textSelection(.enabled)
                         }
                         ShareLink(
-                            "Share Join Code",
-                            item: "Join \(team.name) on TracKing with code \(team.joinCode)"
+                            "Share Invite Link",
+                            item: InviteLink.teamShareText(teamName: team.name, code: team.joinCode, expiresAt: team.joinCodeExpiresAt)
                         )
                         .disabled(team.isJoinCodeExpired)
                         NavigationLink {

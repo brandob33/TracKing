@@ -1,5 +1,7 @@
 // Cloud Functions for TracKing.
 //
+// notifyOnJoinRequest: tells coaches when an athlete asks to join, and the athlete once approved.
+//
 // notifyOnWeekPosted: when a coach puts the first session of a week on the calendar, tell the
 // team's athletes once ("Your coach posted the plan for the week of Mar 1"). Later sessions that
 // week and edits to existing ones don't notify. Coaches don't get it.
@@ -191,6 +193,46 @@ exports.notifyOnWeekPosted = onDocumentCreated(
       };
       logger.info("week push", {teamID, weekKey, athletes: athletes.length});
       await Promise.all(athletes.map((uid) => pushToUser(uid, notification, {type: "week", weekOf: weekKey, teamID}, `week-${teamID}`)));
+    },
+);
+
+// notifyOnJoinRequest: when an athlete asks to join a team that approves athletes, tell the
+// coaches who can approve them (the head coach and coaches with roster permission). When a coach
+// approves them, tell the athlete they're in.
+exports.notifyOnJoinRequest = onDocumentWritten(
+    "teams/{teamID}/members/{uid}",
+    async (event) => {
+      const before = event.data.before.exists ? event.data.before.data() : null;
+      const after = event.data.after.exists ? event.data.after.data() : null;
+      if (!after || after.role !== "athlete") return;
+      const {teamID, uid} = event.params;
+      const db = getFirestore();
+      const teamDoc = await db.doc(`teams/${teamID}`).get();
+      if (!teamDoc.exists) return;
+      const team = teamDoc.data();
+      const teamName = team.name || "your team";
+      const name = after.name || "An athlete";
+
+      const isNewRequest = after.status === "pending" && (!before || before.status !== "pending");
+      const wasApproved = before && before.status === "pending" && after.status !== "pending";
+
+      if (isNewRequest) {
+        const headCoach = team.headCoachID || team.createdBy;
+        const members = await db.collection(`teams/${teamID}/members`).where("role", "==", "coach").get();
+        const coaches = members.docs
+            .filter((doc) => doc.id === headCoach || (doc.data().permissions || []).includes("roster"))
+            .map((doc) => doc.id);
+        logger.info("join request push", {teamID, coaches: coaches.length});
+        await Promise.all(coaches.map((coachID) => pushToUser(coachID, {
+          title: "Join request",
+          body: `${name} wants to join ${teamName}. Approve them on the Team tab.`,
+        }, {type: "joinRequest", teamID}, `join-${teamID}`)));
+      } else if (wasApproved) {
+        await pushToUser(uid, {
+          title: teamName,
+          body: "Your coach approved you. You're on the team.",
+        }, {type: "joinApproved", teamID}, `join-${teamID}`);
+      }
     },
 );
 

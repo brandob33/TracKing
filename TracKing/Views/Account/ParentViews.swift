@@ -162,7 +162,7 @@ struct InviteParentView: View {
     }
 
     private func shareText(_ code: String) -> String {
-        "Follow \(athleteName == "you" ? "my" : athleteName + "'s") training on TracKing: download the app, choose I'm a parent, and enter the code \(code). It works once and expires in 7 days."
+        InviteLink.parentShareText(athleteName: athleteName == "you" ? "my training" : athleteName + "'s training", code: code)
     }
 }
 

@@ -671,13 +671,15 @@ final class AuthModel {
         let teamRef = db.collection("teams").document()
         var team = Team(name: name, joinCode: code, createdBy: uid, headCoachID: uid)
         team.level = level.rawValue
+        // New teams approve athletes who join, so a forwarded link can't let a stranger in.
+        team.autoAcceptAthletes = false
         let coach = TeamMember(name: account.name, role: .coach)
 
         // All at once, so the security rules see the team, the coach, and the code together.
         let batch = db.batch()
         try batch.setData(from: team, forDocument: teamRef)
         try batch.setData(from: coach, forDocument: teamRef.collection("members").document(uid))
-        try batch.setData(from: JoinCodeLookup(teamID: teamRef.documentID, autoAcceptAthletes: true), forDocument: db.collection("joinCodes").document(code))
+        try batch.setData(from: JoinCodeLookup(teamID: teamRef.documentID, autoAcceptAthletes: false), forDocument: db.collection("joinCodes").document(code))
         batch.setData(["teamID": teamRef.documentID], forDocument: db.collection("users").document(uid), merge: true)
         try await batch.commit()
 

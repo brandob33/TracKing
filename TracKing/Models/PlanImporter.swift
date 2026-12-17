@@ -77,7 +77,7 @@ struct ImportedUnit {
     var sets: [ImportedSet]
     @Guide(description: "Lifting or strength exercises, e.g. Hip Thrust Complex 2 sets of 8")
     var exercises: [ImportedExercise]
-    @Guide(description: "Notes for one group or athlete, e.g. Hurdlers = above + drills")
+    @Guide(description: "Notes for one group or athlete, e.g. Hurdlers = above + drills. In a warm-up or cool-down, a routine one group does instead is a note whose text is just the routine's name.")
     var groupNotes: [ImportedNote]
 }
 
@@ -88,7 +88,7 @@ enum ImportedKind {
 
 @Generable
 struct ImportedSet {
-    @Guide(description: "Label like SS or LS, else empty")
+    @Guide(description: "A name the coach gave these reps, e.g. Blocks or Flys, else empty. Groups go in onlyFor, not here.")
     var label: String
     @Guide(description: "Number of sets, usually 1")
     var sets: Int
@@ -97,7 +97,7 @@ struct ImportedSet {
     var meters: Int
     @Guide(description: "Effort percent, 0 if none")
     var intensityPercent: Int
-    @Guide(description: "e.g. Grass or Track, else empty")
+    @Guide(description: "Leave empty; mention the surface in the unit's details instead")
     var surface: String
     @Guide(description: "Rest between reps in minutes, 0 if none")
     var restMinutes: Double
@@ -312,24 +312,31 @@ enum PlanImporter {
         You read track and field practice plans that coaches write. They're usually Excel or Google \
         Sheets saved as PDF, but any layout is possible: a column per day, a row per day, a list, or paragraphs.
         Copy what the coach wrote; never invent workouts, times, or rests. If something doesn't fit a \
-        field, put it in the unit's details or the day's notes instead of dropping it.
-        Shorthand coaches use: "2x3x50" is 2 sets of 3 reps of 50 meters. "3 x 20M = BLOCKS" is 3 reps \
-        of 20 meters labeled Blocks. "1x40/60/75M" is three items: 40, 60, and 75 meters. "2 x Accels" \
-        is 2 reps with no distance. "(13.5) 16.0" is a pace per 100m of 13.5 and a goal of 16.0 seconds. \
-        M is men and W is women. "R: 4" is 4 minutes rest between reps. "R: 8/2/5" is 8 minutes after \
-        the first item, then 2 between reps and 5 between sets. "SS:" or "LS:" at the start of a line \
-        means those items are only for that group. "Hip Thrust Complex = 1 Set + 10 Reps" is an exercise.
+        field, put it in a unit's details or the day's notes instead of dropping it.
+        The app builds every day in three parts, in practice order:
+        1. Warm-up (kind warmUp): named warm-up routines in routines, and anything else for the warm-up \
+        (bands, activation, build-ups, drills before the workout) in details. When one group does a \
+        different saved routine, add a group note for that group whose text is just the routine's name.
+        2. Workout (kind running): only reps a coach would time, in order, in sets. Put everything else \
+        about the workout (recovery between reps, accelerations or strides with no distance, \
+        instructions, extra work for one group) in its details or group notes. Use one running unit per day.
+        3. Cool-down (kind coolDown): like the warm-up, for what comes after the workout.
+        Lifting, recovery, ice baths, and reminders go in the day's notes. Don't use other kinds of \
+        units; drills, mobility, or plyometrics belong in the warm-up if they come before the workout and \
+        the cool-down if after.
         Start times: fill in each practice day's start times. Check every day, not just the first. A time \
-        written once for the whole week (a header or title row) goes in the week's start times. \
-        Each day has three main sections: a warm-up unit (with named warm-up \
-        routines), the workout (running units), and a cool-down unit. Lifting, recovery, ice baths, and \
-        reminders go in the day's notes. Use another kind of unit (drills, mobility, plyometrics, strength, \
-        rehab) only when the coach labels a section that way.
-        Put each item in the section the coach wrote it under. Only when the sheet doesn't say, use what \
-        coaches usually do, e.g. bands and activation go in the warm-up. If an item still doesn't clearly \
-        belong anywhere, don't guess: add it to the day's questions and leave it out of the units.
-        Notes written next to a section (e.g. under the warm-up, or "Hurdlers = above + drills") go in that \
-        unit's details or group notes, not in the day's notes.
+        written once for the whole week (a header or title row) goes in the week's start times.
+        Shorthand coaches use: "2x3x50" is 2 sets of 3 reps of 50 meters. "3 x 20M = BLOCKS" is 3 reps \
+        of 20 meters labeled Blocks. "1x40/60/75M" is three items: 40, 60, and 75 meters. \
+        "(13.5) 16.0" is a pace per 100m of 13.5 and a goal of 16.0 seconds. A range like 17-18 is a goal \
+        of 17 up to 18. M is men and W is women: give each their own goal when the coach lists both. \
+        "@ 85%" is the effort percent; a rep with a percent and no time has no goal. "R: 4" is 4 minutes \
+        rest between reps. "R: 8/2/5" is 8 minutes after the first item, then 2 between reps and 5 between \
+        sets. "SS:" or "LS:" at the start of a line means those items are only for that group. \
+        "Hip Thrust Complex = 1 Set + 10 Reps" is an exercise for the day's notes.
+        Put each item in the part the coach wrote it under. Only when the sheet doesn't say, use what \
+        coaches usually do. If an item still doesn't clearly belong anywhere, don't guess: add it to the \
+        day's questions and leave it out of the units.
         When the plan names a saved routine, put its name in the unit's routines and don't copy its drills.
         The coach's reading guide, if given, describes their own sheets and always wins over these rules.
         """

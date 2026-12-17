@@ -43,6 +43,10 @@ struct ContentView: View {
     @State private var chats = ChatStore()
     @State private var subscription = TeamSubscription()
     @State private var isShowingSplash = true
+    /// An invite link that was opened, waiting for its join screen.
+    @AppStorage(InviteLink.pendingCodeKey) private var pendingInviteCode = ""
+    @State private var isShowingInviteJoin = false
+    @State private var isShowingAlreadyOnTeam = false
     /// For a parent following siblings: whose data this phone holds now.
     @State private var syncedParentAthleteID: String?
     @AppStorage(AthletePreview.key) private var isPreviewingAsAthlete = false
@@ -52,6 +56,21 @@ struct ContentView: View {
     /// The athlete using this device, as opposed to teammates on the coach's roster.
     private var deviceAthlete: Athlete? {
         athletes.first { $0.isDeviceUser }
+    }
+
+    private enum InvitePrompt: Equatable {
+        case none, join, alreadyOnTeam
+    }
+
+    /// What to do with an opened invite link right now.
+    private var invitePrompt: InvitePrompt {
+        guard !pendingInviteCode.isEmpty, auth.state == .ready, !auth.needsBirthDate, let account = auth.account else { return .none }
+        if account.role == .parent {
+            // A parent who hasn't followed anyone yet already sees the join screen. One who has
+            // can add a sibling with another parent invite.
+            return auth.linkedAthleteID == nil ? .none : .join
+        }
+        return account.teamID == nil ? .join : .alreadyOnTeam
     }
 
     /// Who the athlete screens are for. In demo mode that's Brandon from the sample roster,
@@ -138,6 +157,24 @@ struct ContentView: View {
             NotificationRouter.shared.opensToday = false
         }
         .onChange(of: syncKey, initial: true) { startOrStopSync() }
+        // An invite link opens the join screen with its code filled in, once the person is
+        // signed in and set up. Someone already on a team is told instead.
+        .onChange(of: invitePrompt, initial: true) { _, prompt in
+            switch prompt {
+            case .join: isShowingInviteJoin = true
+            case .alreadyOnTeam: isShowingAlreadyOnTeam = true
+            case .none: break
+            }
+        }
+        .sheet(isPresented: $isShowingInviteJoin, onDismiss: InviteLink.clearPending) {
+            TeamSetupView { isShowingInviteJoin = false }
+                .environment(auth)
+        }
+        .alert("You're Already on a Team", isPresented: $isShowingAlreadyOnTeam) {
+            Button("OK") { InviteLink.clearPending() }
+        } message: {
+            Text("You're on \(auth.team?.name ?? "a team") already. To use this invite, leave your team in Profile first, then open the link again.")
+        }
         // The head coach's App Store subscription keeps the team's plan current.
         .task(id: "\(auth.uid ?? "")/\(auth.account?.teamID ?? "")/\(auth.access.isHeadCoach)") {
             subscription.teamID = auth.account?.teamID
