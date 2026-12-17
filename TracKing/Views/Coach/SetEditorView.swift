@@ -54,19 +54,35 @@ struct SetEditorView: View {
     }
 }
 
-/// The fields for one set: reps and distance, rest, goal times, and notes. Shared by the
-/// per-group set editor and the Library's workout editor.
+/// The fields for one set, required first and optional below: who runs it, distance, reps,
+/// and sets at the top; rest, goal times, and details underneath, each marked Optional.
+/// Shared by the per-group set editor and the Library's workout builder.
 struct SetDraftSections: View {
     @Binding var draft: SetDraft
+    /// Who runs the set, in the Library's builder. Leave out when the group is already known.
+    var groupID: Binding<String?>? = nil
+
+    @Query(sort: \EventGroup.order) private var groups: [EventGroup]
 
     var body: some View {
-        Section("Reps") {
-            TextField("Label, e.g. SS or Accelerations", text: $draft.label)
-            Stepper("Sets: \(draft.setCount)", value: $draft.setCount, in: 1...20)
+        Section {
+            if let groupID {
+                Picker("Who Runs It", selection: groupID) {
+                    Text("Everyone").tag(String?.none)
+                    ForEach(groups) { group in
+                        Text(group.name).tag(String?.some(group.groupID))
+                    }
+                }
+            }
+            NumberField(title: "Distance", unit: "m", prompt: "Required", text: $draft.distanceText)
             Stepper("Reps: \(draft.reps)", value: $draft.reps, in: 1...50)
-            NumberField(title: "Distance", unit: "m", text: $draft.distanceText)
-            NumberField(title: "Intensity", unit: "%", text: $draft.intensityText)
-            TextField("Surface, e.g. Grass or Track", text: $draft.surface)
+            Stepper("Sets: \(draft.setCount)", value: $draft.setCount, in: 1...20)
+        } header: {
+            Text("Reps")
+        } footer: {
+            if !draft.hasDistanceOrName {
+                Text("Add a distance. For reps without one, give them a name under Details instead.")
+            }
         }
 
         Section {
@@ -75,7 +91,9 @@ struct SetDraftSections: View {
                 TimeField(title: "Between Sets", prompt: "e.g. 8:00", text: $draft.setRestText)
             }
         } header: {
-            Text("Rest")
+            Text("Rest · Optional")
+        } footer: {
+            Text("Rest starts by itself on the Track Board when a rep ends.")
         }
 
         Section {
@@ -95,23 +113,28 @@ struct SetDraftSections: View {
                 TargetFields(title: "Men", target: $draft.men)
                 TargetFields(title: "Women", target: $draft.women)
             }
+
+            if draft.goalMode != .none {
+                Toggle("PR Day", isOn: $draft.isPRDay)
+            }
         } header: {
-            Text("Goal Times")
+            Text("Goal Times · Optional")
         } footer: {
-            Text(draft.goalFooter)
+            Text(draft.goalMode == .none
+                ? draft.goalFooter
+                : draft.goalFooter + (draft.isPRDay
+                    ? " PR Day: reps faster than the goal count as on target."
+                    : " Reps faster than the goal show as off pace unless it's a PR Day."))
         }
 
         Section {
-            Toggle("PR Day", isOn: $draft.isPRDay)
-        } footer: {
-            Text(draft.isPRDay
-                ? "Reps faster than the goal count as on target."
-                : "Reps faster than the goal show as off pace. A rep can still set a best.")
-        }
-
-        Section("Notes") {
-            TextField("Optional", text: $draft.notes, axis: .vertical)
-                .lineLimit(2...6)
+            TextField("Name, e.g. Flys or Accelerations", text: $draft.label)
+            NumberField(title: "Intensity", unit: "%", prompt: "—", text: $draft.intensityText)
+            TextField("Surface, e.g. Grass or Track", text: $draft.surface)
+            TextField("Notes", text: $draft.notes, axis: .vertical)
+                .lineLimit(1...6)
+        } header: {
+            Text("Details · Optional")
         }
     }
 }
@@ -247,7 +270,13 @@ struct SetDraft {
         }
     }
 
+    /// A set needs a distance, or a name for reps that don't have one.
+    var hasDistanceOrName: Bool {
+        !distanceText.isBlank || !label.isBlank
+    }
+
     var isValid: Bool {
+        guard hasDistanceOrName else { return false }
         let numbersValid = [distanceText, intensityText].allSatisfy { $0.isBlank || Int($0) != nil }
         let restValid = [restText, setRestText].allSatisfy { $0.isBlank || TimeFormatting.parse($0) != nil }
         let goalsValid = switch goalMode {
@@ -294,12 +323,13 @@ private extension String {
 private struct NumberField: View {
     let title: String
     let unit: String
+    var prompt = "—"
     @Binding var text: String
 
     var body: some View {
         LabeledContent(title) {
             HStack(spacing: 4) {
-                TextField(title, text: $text, prompt: Text("—"))
+                TextField(title, text: $text, prompt: Text(prompt))
                     .keyboardType(.numberPad)
                     .multilineTextAlignment(.trailing)
                     .monospacedDigit()

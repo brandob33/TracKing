@@ -166,6 +166,173 @@ struct PlannedDay: Codable, Hashable {
     }
 }
 
+// MARK: - The builder's shape
+
+/// The workout builder keeps a day simple: one Workout part holding every timed set, and a
+/// coach's note for the warm-up, the workout, and the cool-down. Underneath it's still units,
+/// so the Track Board and athlete screens show it the same way as before.
+extension PlannedDay {
+    /// Which note a field edits.
+    enum NotePart {
+        case warmUp, workout, coolDown
+
+        var kind: UnitKind {
+            switch self {
+            case .warmUp: .warmUp
+            case .workout: .running
+            case .coolDown: .coolDown
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .warmUp: "Warm Up"
+            case .workout: "Workout"
+            case .coolDown: "Cool Down"
+            }
+        }
+    }
+
+    /// The day in the builder's shape. Anything the old builder allowed that this one doesn't
+    /// (routines, exercises, notes aimed at a group, extra parts like a lift, and the day's
+    /// general notes) is written into the matching note, so nothing a coach typed is lost.
+    func simplified() -> PlannedDay {
+        var warmUp: [String] = []
+        var workout: [String] = []
+        var coolDown: [String] = []
+        var sets: [PlannedSet] = []
+        var startTimes: [GroupStartTime] = []
+
+        for unit in units {
+            var lines: [String] = []
+            // An extra part, like a lift or mobility, keeps its name as a heading in the note.
+            let isExtraPart = unit.kind != .warmUp && unit.kind != .running && unit.kind != .coolDown && unit.kind != .rehab
+            let detail = unit.details.trimmingCharacters(in: .whitespacesAndNewlines)
+            let extras = unit.seriesNames
+                + unit.exercises.map { exercise in
+                    let base = "\(exercise.name) · \(exercise.sets) × \(exercise.reps)"
+                    return exercise.notes.isEmpty ? base : "\(base) (\(exercise.notes))"
+                }
+                + unit.groupNotes.map { note in
+                    (note.groupID.map { "\(TrainingGroup.name(for: $0)): " } ?? "") + note.text
+                }
+            if isExtraPart, !detail.isEmpty || !extras.isEmpty {
+                lines.append(unit.title.isEmpty ? unit.kind.title : unit.title)
+            }
+            if !detail.isEmpty { lines.append(detail) }
+            lines += extras.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+
+            switch unit.kind {
+            case .warmUp: warmUp += lines
+            case .coolDown, .rehab: coolDown += lines
+            default: workout += lines
+            }
+            sets += unit.sets
+            for time in unit.startTimes ?? [] where !startTimes.contains(where: { $0.groupID == time.groupID }) {
+                startTimes.append(time)
+            }
+        }
+        if let general = startTime, !startTimes.contains(where: { $0.groupID == nil }) {
+            startTimes.insert(general, at: 0)
+        }
+        let dayNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !dayNotes.isEmpty { workout.append(dayNotes) }
+
+        var result = PlannedDay()
+        result.title = title
+        result.location = location
+        if !warmUp.isEmpty {
+            result.units.append(PlannedUnit(kind: .warmUp, title: NotePart.warmUp.title, details: warmUp.joined(separator: "\n")))
+        }
+        if !workout.isEmpty || !sets.isEmpty || !startTimes.isEmpty {
+            var unit = PlannedUnit(kind: .running, title: NotePart.workout.title, details: workout.joined(separator: "\n"))
+            unit.sets = sets
+            unit.startTimes = startTimes.isEmpty ? nil : startTimes
+            result.units.append(unit)
+        }
+        if !coolDown.isEmpty {
+            result.units.append(PlannedUnit(kind: .coolDown, title: NotePart.coolDown.title, details: coolDown.joined(separator: "\n")))
+        }
+        return result
+    }
+
+    /// A note for the warm-up, the workout, or the cool-down.
+    func note(_ part: NotePart) -> String {
+        units.first { $0.kind == part.kind }?.details ?? ""
+    }
+
+    mutating func setNote(_ text: String, for part: NotePart) {
+        if let index = units.firstIndex(where: { $0.kind == part.kind }) {
+            units[index].details = text
+        } else if !text.isEmpty {
+            insert(PlannedUnit(kind: part.kind, title: part.title, details: text))
+        }
+        removeEmptyParts()
+    }
+
+    /// Every timed set, in order. They all live in the Workout part.
+    var timedSets: [PlannedSet] {
+        get { units.first { $0.kind == .running }?.sets ?? [] }
+        set {
+            if let index = units.firstIndex(where: { $0.kind == .running }) {
+                units[index].sets = newValue
+            } else if !newValue.isEmpty {
+                var unit = PlannedUnit(kind: .running, title: NotePart.workout.title)
+                unit.sets = newValue
+                insert(unit)
+            }
+            removeEmptyParts()
+        }
+    }
+
+    /// When practice starts: one time for everyone, or one per group.
+    var startTimes: [GroupStartTime] {
+        get { units.first { $0.kind == .running }?.startTimes ?? [] }
+        set {
+            if let index = units.firstIndex(where: { $0.kind == .running }) {
+                units[index].startTimes = newValue.isEmpty ? nil : newValue
+            } else if !newValue.isEmpty {
+                var unit = PlannedUnit(kind: .running, title: NotePart.workout.title)
+                unit.startTimes = newValue
+                insert(unit)
+            }
+            removeEmptyParts()
+        }
+    }
+
+    /// e.g. "3 timed sets", for a day's row in a week plan.
+    var timedSetSummary: String? {
+        let count = timedSets.count
+        guard count > 0 else { return nil }
+        return count == 1 ? "1 timed set" : "\(count) timed sets"
+    }
+
+    /// Keeps the parts in practice order: warm-up, workout, cool-down.
+    private mutating func insert(_ unit: PlannedUnit) {
+        let rank: (UnitKind) -> Int = { kind in
+            switch kind {
+            case .warmUp: 0
+            case .coolDown, .rehab: 2
+            default: 1
+            }
+        }
+        let index = units.firstIndex { rank($0.kind) > rank(unit.kind) } ?? units.count
+        units.insert(unit, at: index)
+    }
+
+    /// Drops a part with nothing left in it, so an untouched day stays a rest day.
+    private mutating func removeEmptyParts() {
+        units.removeAll { unit in
+            unit.details.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && unit.sets.isEmpty
+                && (unit.startTimes ?? []).isEmpty
+                && unit.seriesNames.isEmpty
+                && unit.exercises.isEmpty
+                && unit.groupNotes.isEmpty
+        }
+    }
+}
+
 // MARK: - Library items
 
 /// A saved single-day workout in the Library.
