@@ -59,7 +59,7 @@ private struct DrillRow: View {
     let text: String
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s1 + Space.half) {
             Text("\(number)")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.tint)
@@ -77,7 +77,7 @@ private struct ReferencedRoutineRow: View {
     var body: some View {
         DisclosureGroup {
             ForEach(Array(reference.routine.drills.enumerated()), id: \.offset) { index, drill in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.s1) {
                     Text("\(index + 1).")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
@@ -92,13 +92,13 @@ private struct ReferencedRoutineRow: View {
                     .foregroundStyle(.secondary)
             }
         } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s1 + Space.half) {
                 Text("\(number)")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.tint)
                     .monospacedDigit()
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: Space.s1) {
                         Text(reference.routine.name)
                             .fontWeight(.semibold)
                         if !reference.amount.isEmpty {

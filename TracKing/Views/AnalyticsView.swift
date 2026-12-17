@@ -151,7 +151,7 @@ private struct LeaderboardRow: View {
     let row: Leaderboard.Row
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s1 + Space.half) {
             Text("\(rank)")
                 .font(.subheadline.weight(.bold))
                 .monospacedDigit()
@@ -205,7 +205,7 @@ struct AthleteAnalyticsList: View {
             )
         } else {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: Space.s1 + Space.half) {
                     Picker("Page", selection: $page) {
                         ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
@@ -221,7 +221,7 @@ struct AthleteAnalyticsList: View {
                     }
                 }
                 .padding(.horizontal)
-                .padding(.bottom, 24)
+                .padding(.bottom, Space.s3)
             }
             .background(Theme.screen)
         }
@@ -235,7 +235,7 @@ private struct AnalyticsCard<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.s1) {
             Text(title)
                 .capsLabel()
             content
@@ -296,7 +296,7 @@ private struct PaceDisciplineCard: View {
     var body: some View {
         AnalyticsCard(title: "Pace Discipline · Last 4 Weeks", footer: footer) {
             if let share = recent.onTargetShare {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.s1) {
                     Text(share, format: .percent.precision(.fractionLength(0)))
                         .font(.clock(40))
                     Text("of reps in the window")
@@ -351,7 +351,7 @@ private struct PaceDisciplineCard: View {
     }
 
     private func count(_ label: String, _ value: Int, _ color: Color) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Space.half) {
             Text("\(value)")
                 .font(.subheadline.weight(.bold))
                 .monospacedDigit()
@@ -424,7 +424,7 @@ private struct BestRow: View {
                 Text("New")
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(Theme.goldText)
-                    .padding(.horizontal, 6)
+                    .padding(.horizontal, Space.s1)
                     .padding(.vertical, 2)
                     .background(Theme.gold.opacity(0.2), in: .capsule)
             }
@@ -437,7 +437,7 @@ private struct BestRow: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, Space.s1)
         .accessibilityElement(children: .combine)
     }
 }
@@ -501,7 +501,7 @@ private struct CheckInChart: View {
         let feel = Double(checkIns.reduce(0) { $0 + $1.feel }) / Double(max(checkIns.count, 1))
         let soreness = Double(checkIns.reduce(0) { $0 + $1.soreness }) / Double(max(checkIns.count, 1))
 
-        HStack(spacing: 16) {
+        HStack(spacing: Space.s2) {
             Label("Feel \(feel.formatted(.number.precision(.fractionLength(1))))", systemImage: "face.smiling")
                 .foregroundStyle(Theme.blue)
             Label("Soreness \(soreness.formatted(.number.precision(.fractionLength(1))))", systemImage: "bandage")
@@ -559,7 +559,7 @@ private struct ProgressPage: View {
             AnalyticsCard(title: "\(selected)m · Best Rep per Session", footer: "Faint dots are the other reps those days. Lower is faster.") {
                 if let latest = points.last, let first = points.first, points.count > 1 {
                     let change = latest.seconds - first.seconds
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.s1) {
                         Text(TimeFormatting.raceTime(latest.seconds, fractionDigits: 2))
                             .font(.clock(36))
                         Text("\(change <= 0 ? "−" : "+")\(TimeFormatting.compactDelta(abs(change)))s since \(first.day.formatted(.dateTime.month(.abbreviated).day()))")
@@ -614,7 +614,7 @@ private struct ChipRow<Item: Hashable>: View {
 
     var body: some View {
         ScrollView(.horizontal) {
-            HStack(spacing: 6) {
+            HStack(spacing: Space.s1) {
                 ForEach(items, id: \.self) { item in
                     let isSelected = item == selected
                     Button {
@@ -622,8 +622,8 @@ private struct ChipRow<Item: Hashable>: View {
                     } label: {
                         Text(title(item))
                             .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
+                            .padding(.horizontal, Space.s1 + Space.half)
+                            .padding(.vertical, Space.s1)
                             .foregroundStyle(isSelected ? Color.white : Color.primary)
                             .background(isSelected ? Theme.blue : Theme.quietFill, in: .capsule)
                     }
@@ -678,7 +678,7 @@ private struct ProgressChart: View {
                     PointMark(x: .value("Day", point.day, unit: .day), y: .value("Time", point.seconds))
                         .foregroundStyle(isBest(point) ? Theme.goldText : Theme.blue)
                         .symbolSize(isBest(point) ? 110 : 50)
-                        .annotation(position: .bottom, spacing: 4) {
+                        .annotation(position: .bottom, spacing: Space.half) {
                             if isBest(point) {
                                 Label("Best", systemImage: "crown.fill")
                                     .font(.caption2.weight(.bold))
@@ -700,8 +700,8 @@ private struct ProgressChart: View {
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             }
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
+                            .padding(.horizontal, Space.s1)
+                            .padding(.vertical, Space.half)
                             .background(.background, in: .rect(cornerRadius: 6))
                         }
                 }
@@ -719,7 +719,7 @@ private struct ProgressChart: View {
             }
             .chartXSelection(value: $selectedDay)
             .frame(height: 200)
-            .padding(.vertical, 8)
+            .padding(.vertical, Space.s1)
         }
     }
 
@@ -870,7 +870,7 @@ private struct ConditionsBadge: View {
             .labelStyle(.titleAndIcon)
             .font(.caption2.weight(.semibold))
             .foregroundStyle(Theme.goldText)
-            .padding(.horizontal, 6)
+            .padding(.horizontal, Space.s1)
             .padding(.vertical, 2)
             .background(Theme.gold.opacity(0.16), in: .capsule)
             .accessibilityLabel(conditions.noteText ?? "")
@@ -882,12 +882,12 @@ private struct SessionRow: View {
 
     var body: some View {
         let summary = session.summary
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s1 + Space.half) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(session.title.isEmpty ? "Session" : session.title)
                     .fontWeight(.medium)
                     .lineLimit(1)
-                HStack(spacing: 6) {
+                HStack(spacing: Space.s1) {
                     Text(session.day, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
                         .foregroundStyle(.secondary)
                     if let tough = session.toughConditions {
@@ -905,7 +905,7 @@ private struct SessionRow: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.tertiary)
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, Space.s1)
         .contentShape(.rect)
     }
 }
@@ -918,7 +918,7 @@ private struct SessionPaceView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: Space.s1 + Space.half) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(session.title)
                         .font(.screenTitle)
@@ -929,7 +929,7 @@ private struct SessionPaceView: View {
                         Label(note, systemImage: tough.isWindy ? "wind" : "thermometer.snowflake")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Theme.goldText)
-                            .padding(.top, 4)
+                            .padding(.top, Space.half)
                         Text("Times in wind or cold aren't a fair comparison with a calm, warm day.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -940,7 +940,7 @@ private struct SessionPaceView: View {
                 }
             }
             .padding(.horizontal)
-            .padding(.bottom, 24)
+            .padding(.bottom, Space.s3)
         }
         .background(Theme.screen)
         .navigationTitle("On Pace")
@@ -978,8 +978,8 @@ private struct SetPaceCard: View {
                     )
                     .foregroundStyle(rep.comparison?.color ?? Theme.blue)
                     .cornerRadius(4)
-                    .annotation(position: .trailing, spacing: 4) {
-                        HStack(spacing: 3) {
+                    .annotation(position: .trailing, spacing: Space.half) {
+                        HStack(spacing: Space.half) {
                             Text(TimeFormatting.entry(rep.seconds))
                                 .font(.caption.weight(.bold))
                                 .monospacedDigit()

@@ -166,7 +166,7 @@ struct PracticeSummaryView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: Space.s2) {
                     if let posted {
                         Label("Posted to \(posted)", systemImage: "checkmark.circle.fill")
                             .font(.subheadline.weight(.semibold))
@@ -176,7 +176,7 @@ struct PracticeSummaryView: View {
                     PracticeSummaryCard(summary: summary)
                 }
                 .padding(.horizontal)
-                .padding(.bottom, 24)
+                .padding(.bottom, Space.s3)
                 .animation(.snappy, value: posted)
             }
             .background(Color.screenBackground)
@@ -219,7 +219,7 @@ struct PracticeSummaryView: View {
     private func renderImage() {
         let card = PracticeSummaryCard(summary: summary, forImage: true)
             .frame(width: 390)
-            .padding(16)
+            .padding(Space.s2)
             .background(Theme.screen)
             .environment(\.colorScheme, .light)
         let renderer = ImageRenderer(content: card)
@@ -253,7 +253,7 @@ struct PracticeSummaryCard: View {
     var forImage = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Space.s2) {
             header
             ForEach(summary.groups.filter { !$0.sets.isEmpty }) { group in
                 groupCard(group)
@@ -262,21 +262,21 @@ struct PracticeSummaryCard: View {
                 Text("No times logged yet.")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
+                    .padding(Space.s2)
                     .cardSurface()
             }
             if !summary.absentNames.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: Space.half) {
                     Text("Out today").capsLabel()
                     Text(summary.absentNames.joined(separator: ", "))
                         .font(.subheadline)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14)
+                .padding(Space.s2)
                 .cardSurface()
             }
             if forImage {
-                HStack(spacing: 6) {
+                HStack(spacing: Space.s1) {
                     LogoMark(size: 16)
                     Text("Timed with TracKing")
                         .font(.caption2.weight(.semibold))
@@ -288,7 +288,7 @@ struct PracticeSummaryCard: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Space.s1 + Space.half) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(summary.date, format: .dateTime.weekday(.wide).month(.wide).day())
                     .font(.subheadline.weight(.semibold))
@@ -296,7 +296,7 @@ struct PracticeSummaryCard: View {
                 Text(summary.title)
                     .font(.screenTitle)
             }
-            HStack(spacing: 10) {
+            HStack(spacing: Space.s1) {
                 stat("\(summary.timed)", "Reps timed")
                 if summary.goalReps > 0 {
                     stat(WeatherText.percent(Double(summary.inWindow) / Double(summary.goalReps)), "In window")
@@ -311,7 +311,7 @@ struct PracticeSummaryCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
+        .padding(Space.s2)
         .cardSurface()
     }
 
@@ -326,7 +326,7 @@ struct PracticeSummaryCard: View {
     }
 
     private func groupCard(_ group: PracticeSummary.GroupBlock) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Space.s1 + Space.half) {
             HStack {
                 Text(group.title)
                     .font(.cardTitle)
@@ -337,7 +337,7 @@ struct PracticeSummaryCard: View {
                     .foregroundStyle(group.timed >= group.expected ? Theme.go : .secondary)
             }
             ForEach(group.sets) { block in
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: Space.s1) {
                     HStack(alignment: .firstTextBaseline) {
                         Text(block.title)
                             .font(.subheadline.weight(.semibold))
@@ -354,7 +354,7 @@ struct PracticeSummaryCard: View {
                 }
             }
         }
-        .padding(14)
+        .padding(Space.s2)
         .overlay(alignment: .leading) {
             UnevenRoundedRectangle(topLeadingRadius: Theme.cardRadius, bottomLeadingRadius: Theme.cardRadius)
                 .fill(LaneColor.color(group.colorIndex))
@@ -364,12 +364,12 @@ struct PracticeSummaryCard: View {
     }
 
     private func lineRow(_ line: PracticeSummary.Line) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s1) {
             Text(line.name)
                 .font(.subheadline)
                 .lineLimit(1)
                 .frame(width: 96, alignment: .leading)
-            HStack(spacing: 6) {
+            HStack(spacing: Space.s1) {
                 ForEach(line.times) { time in
                     Text(TimeFormatting.entry(time.seconds))
                         .foregroundStyle(time.comparison?.color ?? .primary)

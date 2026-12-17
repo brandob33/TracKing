@@ -28,14 +28,14 @@ struct CoachProfileView: View {
         NavigationStack {
             Form {
                 Section {
-                    HStack(spacing: 16) {
+                    HStack(spacing: Space.s2) {
                         Text(initials)
                             .font(.screenTitle)
                             .foregroundStyle(.white)
                             .frame(width: 64, height: 64)
                             .background(Theme.blue, in: .circle)
                             .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 4) {
+                        VStack(alignment: .leading, spacing: Space.half) {
                             Text(auth.account?.name ?? "Coach")
                                 .font(.title3.bold())
                             Text(auth.team.map { "\(auth.access.isHeadCoach ? "Head Coach" : "Coach") · \($0.name)" } ?? "Coach")
@@ -43,7 +43,7 @@ struct CoachProfileView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    .padding(.vertical, 4)
+                    .padding(.vertical, Space.half)
                 }
 
                 Section {

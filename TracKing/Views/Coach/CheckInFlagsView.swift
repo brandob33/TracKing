@@ -76,9 +76,9 @@ private struct CheckInFlagRow: View {
     let range: CheckInRange
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: Space.s1 + Space.half) {
             NavigationLink(value: athlete) {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: Space.half) {
                     HStack(alignment: .firstTextBaseline) {
                         Text(athlete.name.isEmpty ? "Unnamed" : athlete.name)
                             .font(.body.weight(.semibold))
@@ -87,7 +87,7 @@ private struct CheckInFlagRow: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    HStack(spacing: 14) {
+                    HStack(spacing: Space.s2) {
                         score("Feel", checkIn.feel, systemImage: "face.smiling", isOut: range.isLowFeel(checkIn))
                         score("Soreness", checkIn.soreness, systemImage: "bandage", isOut: range.isHighSoreness(checkIn))
                     }

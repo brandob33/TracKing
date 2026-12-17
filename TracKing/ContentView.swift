@@ -300,7 +300,7 @@ struct ContentView: View {
                 .controlSize(.small)
         }
         .padding(.horizontal)
-        .padding(.vertical, 6)
+        .padding(.vertical, Space.s1)
         .background(.bar)
     }
 

@@ -13,7 +13,7 @@ struct BoardTopBar: View {
         let roster = athletes.filter { !$0.isDeviceUser }
         let absent = roster.filter { workout.absentAthleteIDs.contains($0.athleteID) }.count
 
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s1) {
             if !roster.isEmpty {
                 Button(action: onAttendance) {
                     Label {
@@ -83,7 +83,7 @@ struct AttendanceSheet: View {
         NavigationStack {
             List {
                 Section {
-                    HStack(spacing: 16) {
+                    HStack(spacing: Space.s2) {
                         stat("\(roster.count - roster.filter { absent.contains($0.athleteID) }.count)", "Here", Theme.go)
                         stat("\(roster.filter { absent.contains($0.athleteID) }.count)", "Out", Theme.rest)
                     }
@@ -157,7 +157,7 @@ struct AttendanceSheet: View {
                 .capsLabel()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
+        .padding(Space.s1 + Space.half)
         .cardSurface()
     }
 }

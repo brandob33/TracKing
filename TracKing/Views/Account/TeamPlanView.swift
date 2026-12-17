@@ -16,13 +16,13 @@ struct TeamPlanView: View {
         NavigationStack {
             List {
                 Section {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: Space.s1) {
                         Text("TracKing Team")
                             .font(.title2.weight(.bold))
                         Text(statusText)
                             .foregroundStyle(.secondary)
                     }
-                    .padding(.vertical, 4)
+                    .padding(.vertical, Space.half)
                 }
 
                 Section("Team plan adds") {
@@ -119,8 +119,8 @@ struct TeamPlanView: View {
                         if product.id == TeamSubscription.yearlyID {
                             Text("Best value")
                                 .font(.caption.weight(.bold))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
+                                .padding(.horizontal, Space.s1)
+                                .padding(.vertical, Space.half)
                                 .background(Theme.goldText.opacity(0.15), in: .capsule)
                                 .foregroundStyle(Theme.goldText)
                         }
@@ -137,10 +137,10 @@ struct TeamPlanView: View {
         } header: {
             Text("Upgrade")
         } footer: {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: Space.s1) {
                 Text("New teams get the first 30 days free. Teams that subscribe in TracKing's first year keep their price for as long as they stay subscribed.")
                 Text("Payment is charged to your Apple account. The subscription renews automatically at the same price unless you cancel at least 24 hours before the end of the period. Manage or cancel anytime in your Apple account settings. Athletes never pay.")
-                HStack(spacing: 12) {
+                HStack(spacing: Space.s1 + Space.half) {
                     Link("Terms of Use", destination: LegalLinks.termsOfUse)
                     Link("Privacy Policy", destination: LegalLinks.privacyPolicy)
                     Link("Apple EULA", destination: LegalLinks.appleEULA)
@@ -172,7 +172,7 @@ struct TeamPlanPrompt: View {
     @State private var isShowingPlans = false
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: Space.s1 + Space.half) {
             Label(message, systemImage: "star.circle.fill")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)

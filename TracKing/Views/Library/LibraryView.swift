@@ -321,7 +321,7 @@ struct LibraryRow: View {
     var showsChevron = true
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s1 + Space.half) {
             Image(systemName: systemImage)
                 .foregroundStyle(.tint)
                 .frame(width: 28)

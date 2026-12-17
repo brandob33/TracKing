@@ -343,14 +343,14 @@ private struct ChatRow: View {
     var isFromBlocked = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: Space.s1 + Space.half) {
             Image(systemName: chat.isArchived ? "archivebox.fill" : chat.isCoachesChat ? "person.2.fill" : chat.isDirect ? "person.fill" : chat.isAnnouncement ? "megaphone.fill" : "bubble.left.and.bubble.right.fill")
                 .font(.body)
                 .foregroundStyle(.white)
                 .frame(width: 40, height: 40)
                 .background(chat.isArchived ? Color.gray : (chat.isDirect || chat.isCoachesChat) ? Theme.goldText : chat.isAnnouncement ? Theme.navy : Theme.blue, in: .circle)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Space.half) {
                 HStack(alignment: .firstTextBaseline) {
                     if isPinned {
                         Image(systemName: "pin.fill")
@@ -388,7 +388,7 @@ private struct ChatRow: View {
                         Circle()
                             .fill(Theme.blue)
                             .frame(width: 10, height: 10)
-                            .padding(.top, 4)
+                            .padding(.top, Space.half)
                             .accessibilityLabel("Unread")
                     }
                 }

@@ -98,7 +98,7 @@ private struct PastWorkoutRow: View {
         let totalReps = sets.reduce(0) { $0 + $1.totalReps }
         let loggedReps = workout.loggedRepCount(for: profile)
 
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s1 + Space.half) {
             VStack(spacing: 0) {
                 Text(workout.date, format: .dateTime.weekday(.abbreviated))
                     .font(.caption.weight(.semibold))
@@ -108,7 +108,7 @@ private struct PastWorkoutRow: View {
             }
             .frame(width: 44)
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: Space.half) {
                 Text(workout.title)
                     .font(.cardTitle)
                 if totalReps == 0 {
@@ -148,14 +148,14 @@ struct PastWorkoutDetailView: View {
 
         List {
             Section {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: Space.s1) {
                     Text(workout.date, format: .dateTime.weekday(.wide).month(.wide).day())
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.tint)
                     Text(workout.title)
                         .font(.screenTitle)
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, Space.half)
 
                 if sets.isEmpty {
                     Text("This session didn't have any timed reps.")
@@ -315,7 +315,7 @@ private struct ComparisonBadge: View {
             .monospacedDigit()
             .foregroundStyle(color)
             .frame(minWidth: 48)
-            .padding(.vertical, 4)
+            .padding(.vertical, Space.half)
             .background(color.opacity(0.15), in: .capsule)
             .accessibilityLabel(accessibilityText)
     }

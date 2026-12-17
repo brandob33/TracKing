@@ -26,7 +26,7 @@ struct CoachResultsView: View {
             VStack(spacing: 0) {
                 DayHeader(date: $date, workout: workout, workoutDays: workoutDays)
                     .padding(.horizontal)
-                    .padding(.bottom, 8)
+                    .padding(.bottom, Space.s1)
 
                 if let workout {
                     CoachResultsPanel(workout: workout)
@@ -203,7 +203,7 @@ private struct ResultsLegend: View {
     }
 
     private func item(_ text: String, _ color: Color) -> some View {
-        HStack(spacing: 5) {
+        HStack(spacing: Space.half) {
             Circle().fill(color).frame(width: 8, height: 8)
             Text(text)
         }

@@ -16,12 +16,12 @@ struct AIConsentSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: Space.s2) {
                     Image(systemName: "sparkles")
                         .font(.system(size: 44))
                         .foregroundStyle(Theme.blue)
                         .frame(maxWidth: .infinity)
-                        .padding(.top, 8)
+                        .padding(.top, Space.s1)
 
                     Text("Read PDFs with Google's Gemini?")
                         .font(.title2.weight(.bold))
@@ -37,10 +37,10 @@ struct AIConsentSheet: View {
                         .font(.subheadline)
                         .frame(maxWidth: .infinity)
                 }
-                .padding(24)
+                .padding(Space.s3)
             }
             .safeAreaInset(edge: .bottom) {
-                VStack(spacing: 10) {
+                VStack(spacing: Space.s1) {
                     Button {
                         onAllow()
                     } label: {
@@ -57,8 +57,8 @@ struct AIConsentSheet: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 24)
-                .padding(.bottom, 8)
+                .padding(.horizontal, Space.s3)
+                .padding(.bottom, Space.s1)
                 .background(.background)
             }
         }
@@ -66,7 +66,7 @@ struct AIConsentSheet: View {
     }
 
     private func point(_ systemImage: String, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: 14) {
+        HStack(alignment: .top, spacing: Space.s2) {
             Image(systemName: systemImage)
                 .font(.title3)
                 .foregroundStyle(Theme.blue)

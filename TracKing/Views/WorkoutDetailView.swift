@@ -105,7 +105,7 @@ struct RestTimerButton: View {
                 restTimer = RestTimer(rep: key, startDate: start, endDate: start.addingTimeInterval(TimeInterval(seconds)))
             }
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: Space.half) {
                 Image(systemName: activeTimer == nil ? "timer" : "stop.fill")
                 if let activeTimer {
                     Text(timerInterval: activeTimer.startDate...activeTimer.endDate, countsDown: true)
@@ -130,14 +130,14 @@ private struct WorkoutHeader: View {
     let startTime: Date?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s1) {
             Text(workout.date, format: .dateTime.weekday(.wide).month(.wide).day())
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.tint)
             Text(workout.title)
                 .font(.screenTitle)
 
-            HStack(spacing: 16) {
+            HStack(spacing: Space.s2) {
                 if let startTime {
                     Label {
                         Text(startTime, format: .dateTime.hour().minute())
@@ -152,7 +152,7 @@ private struct WorkoutHeader: View {
             .font(.subheadline)
 
             if let week = workout.week {
-                HStack(spacing: 8) {
+                HStack(spacing: Space.s1) {
                     Text(week.cycleSummary)
                     if !week.focus.isEmpty {
                         FocusBadge(text: week.focus)
@@ -162,7 +162,7 @@ private struct WorkoutHeader: View {
                 .foregroundStyle(.secondary)
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Space.half)
     }
 }
 
@@ -329,7 +329,7 @@ private struct RepTimeRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s1 + Space.half) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(workoutSet.repName)
                     .font(.body.weight(.medium))
@@ -351,7 +351,7 @@ private struct RepTimeRow: View {
                         .foregroundStyle(.secondary)
                 }
                 .frame(width: 88)
-                .padding(.vertical, 4)
+                .padding(.vertical, Space.half)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("\(TimeFormatting.entry(coachResult.seconds)) seconds, timed by your coach")
             } else {
@@ -368,7 +368,7 @@ private struct RepTimeRow: View {
                 .disabled(isViewOnly)
                 .focused(focus, equals: key)
                 .frame(width: 88)
-                .padding(.vertical, 6)
+                .padding(.vertical, Space.s1)
                 .background(.fill.tertiary, in: .rect(cornerRadius: 8))
             }
 

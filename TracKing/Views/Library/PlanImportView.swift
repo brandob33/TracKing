@@ -467,7 +467,7 @@ private struct ImportedRoutinesReview: View {
                         ForEach(group.routines, id: \.name) { routine in
                             let isSaved = existingNames.contains(routine.name.lowercased())
                             Toggle(isOn: binding(for: routine.name)) {
-                                VStack(alignment: .leading, spacing: 4) {
+                                VStack(alignment: .leading, spacing: Space.half) {
                                     Text(routine.name).fontWeight(.medium)
                                     if isSaved {
                                         Text("In your Library. On replaces it.")

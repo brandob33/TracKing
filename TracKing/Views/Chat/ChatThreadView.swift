@@ -91,13 +91,13 @@ struct ChatThreadView: View {
                     Label(hiddenCount == 1 ? "1 message from someone you blocked is hidden" : "\(hiddenCount) messages from people you blocked are hidden", systemImage: "eye.slash")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, Space.s1)
                 }
                 if messages.isEmpty {
                     Text(model.canPost ? "No messages yet. Say hi." : "No announcements yet.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .padding(.top, 40)
+                        .padding(.top, Space.s5)
                 }
                 ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
                     let previous = index > 0 ? messages[index - 1] : nil
@@ -105,7 +105,7 @@ struct ChatThreadView: View {
                         Text(message.sentAt, format: .dateTime.weekday(.wide).month(.abbreviated).day())
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
-                            .padding(.vertical, 10)
+                            .padding(.vertical, Space.s1)
                     }
                     MessageBubble(
                         message: message,
@@ -127,11 +127,11 @@ struct ChatThreadView: View {
                 }
                 ForEach(model.scheduled) { waiting in
                     ScheduledBubble(message: waiting) { model.cancel(waiting) }
-                        .padding(.top, 6)
+                        .padding(.top, Space.s1)
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 8)
+            .padding(.horizontal, Space.s1 + Space.half)
+            .padding(.bottom, Space.s1)
         }
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
@@ -142,7 +142,7 @@ struct ChatThreadView: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
+                    .padding(Space.s1 + Space.half)
                     .background(.bar)
             } else if model.canPost {
                 composer(model: model)
@@ -151,7 +151,7 @@ struct ChatThreadView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
+                    .padding(.vertical, Space.s1 + Space.half)
                     .background(.bar)
             }
         }
@@ -223,7 +223,7 @@ struct ChatThreadView: View {
     private func composer(model: ChatThreadModel) -> some View {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let canSend = (!trimmed.isEmpty || attachment != nil || workout != nil) && trimmed.count <= ChatThreadModel.maxLength
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: Space.s1) {
             if model.isQuietHours {
                 quietHoursBar(model: model)
             }
@@ -251,7 +251,7 @@ struct ChatThreadView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            HStack(alignment: .bottom, spacing: 8) {
+            HStack(alignment: .bottom, spacing: Space.s1) {
                 workoutMenu
                 // Photos and videos are part of the Team plan, like chat itself.
                 if auth.isOnTeamPlan {
@@ -265,8 +265,8 @@ struct ChatThreadView: View {
                 }
                 TextField("Message", text: $draft, axis: .vertical)
                     .lineLimit(1...5)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
+                    .padding(.horizontal, Space.s2)
+                    .padding(.vertical, Space.s1)
                     .background(.fill.tertiary, in: .rect(cornerRadius: 20))
                 Button {
                     send(model: model)
@@ -279,8 +279,8 @@ struct ChatThreadView: View {
                 .accessibilityLabel("Send")
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.horizontal, Space.s1 + Space.half)
+        .padding(.vertical, Space.s1)
         .background(.bar)
         .onChange(of: pickedItem) { _, item in
             guard let item else { return }
@@ -291,7 +291,7 @@ struct ChatThreadView: View {
     /// Quiet hours: what happens to a message sent now, and a coach's urgent switch.
     private func quietHoursBar(model: ChatThreadModel) -> some View {
         let opening = QuietHours.nextOpening().formatted(date: .omitted, time: .shortened)
-        return HStack(alignment: .top, spacing: 8) {
+        return HStack(alignment: .top, spacing: Space.s1) {
             Image(systemName: sendsUrgent ? "exclamationmark.triangle.fill" : "moon.zzz.fill")
                 .foregroundStyle(sendsUrgent ? Color.red : Theme.blue)
             Text(sendsUrgent
@@ -412,7 +412,7 @@ private struct AttachmentPreview: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Space.s1) {
             if let thumbnail {
                 Image(uiImage: thumbnail)
                     .resizable()
@@ -550,17 +550,17 @@ private struct MessageBubble: View {
                     Text(message.senderName.isEmpty ? "Unnamed" : message.senderName)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, Space.s1 + Space.half)
                 }
                 if message.isRemoved {
                     Label("Message removed by \(message.removedByName?.isEmpty == false ? message.removedByName! : "a coach")", systemImage: "archivebox")
                         .font(.footnote.italic())
                         .foregroundStyle(.secondary)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
+                        .padding(.horizontal, Space.s1 + Space.half)
+                        .padding(.vertical, Space.s1)
                         .background(.fill.quaternary, in: .rect(cornerRadius: 18))
                 } else {
-                VStack(alignment: isMine ? .trailing : .leading, spacing: 4) {
+                VStack(alignment: isMine ? .trailing : .leading, spacing: Space.half) {
                     if message.isUrgent {
                         Label("Urgent", systemImage: "exclamationmark.triangle.fill")
                             .font(.caption.weight(.bold))
@@ -570,8 +570,8 @@ private struct MessageBubble: View {
                         Label(workout.label, systemImage: "figure.run")
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(Theme.blue)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
+                            .padding(.horizontal, Space.s1)
+                            .padding(.vertical, Space.s1)
                             .background(Theme.blue.opacity(0.1), in: .capsule)
                     }
                     if let media = message.media {
@@ -580,8 +580,8 @@ private struct MessageBubble: View {
                     if !message.text.isEmpty {
                         Text(message.text)
                             .foregroundStyle(isMine ? Color.white : Color.primary)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
+                            .padding(.horizontal, Space.s1 + Space.half)
+                            .padding(.vertical, Space.s1)
                             .background(isMine ? AnyShapeStyle(Theme.blue) : AnyShapeStyle(.background), in: .rect(cornerRadius: 18))
                     }
                 }
@@ -629,7 +629,7 @@ private struct SeenCaption: View {
         HStack {
             Spacer()
             Button(action: onMore) {
-                HStack(spacing: 4) {
+                HStack(spacing: Space.half) {
                     Image(systemName: seen.isEmpty ? "checkmark" : "eye")
                     Text(text)
                     Text("· More")
@@ -642,7 +642,7 @@ private struct SeenCaption: View {
             .accessibilityHint("Shows who has and hasn't seen it")
         }
         .padding(.top, 2)
-        .padding(.horizontal, 4)
+        .padding(.horizontal, Space.half)
     }
 }
 
@@ -678,7 +678,7 @@ private struct ReportMessageView: View {
         NavigationStack {
             Form {
                 Section {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: Space.half) {
                         Text(message.senderName.isEmpty ? "Unnamed" : message.senderName)
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
@@ -757,13 +757,13 @@ struct MessageInfoView: View {
 
         List {
             Section {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: Space.s1) {
                     Text(message.summary)
                     Text("\(message.senderName.isEmpty ? "Unnamed" : message.senderName) · \(message.sentAt.formatted(date: .abbreviated, time: .shortened))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, Space.half)
             }
 
             Section("Seen by \(seen.count)") {
@@ -815,10 +815,10 @@ private struct CoachesChatNote: View {
         }
         .font(.footnote)
         .foregroundStyle(.secondary)
-        .padding(12)
+        .padding(Space.s1 + Space.half)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.blue.opacity(0.08), in: .rect(cornerRadius: 12))
-        .padding(.vertical, 8)
+        .padding(.vertical, Space.s1)
     }
 }
 
@@ -956,11 +956,11 @@ private struct ScheduledBubble: View {
     var body: some View {
         HStack {
             Spacer(minLength: 48)
-            VStack(alignment: .trailing, spacing: 4) {
+            VStack(alignment: .trailing, spacing: Space.half) {
                 Text(message.summary)
                     .foregroundStyle(.primary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
+                    .padding(.horizontal, Space.s1 + Space.half)
+                    .padding(.vertical, Space.s1)
                     .background(.fill.tertiary, in: .rect(cornerRadius: 18))
                     .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.blue.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4])))
                 Label("Sends at \(message.sendAt.formatted(date: .omitted, time: .shortened))", systemImage: "clock")

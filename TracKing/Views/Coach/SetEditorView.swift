@@ -298,7 +298,7 @@ private struct NumberField: View {
 
     var body: some View {
         LabeledContent(title) {
-            HStack(spacing: 4) {
+            HStack(spacing: Space.half) {
                 TextField(title, text: $text, prompt: Text("—"))
                     .keyboardType(.numberPad)
                     .multilineTextAlignment(.trailing)

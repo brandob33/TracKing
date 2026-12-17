@@ -26,7 +26,7 @@ struct ImportQuestionsView: View {
                 if !review.unknownRoutines.isEmpty {
                     Section {
                         ForEach($review.unknownRoutines) { $routine in
-                            VStack(alignment: .leading, spacing: 8) {
+                            VStack(alignment: .leading, spacing: Space.s1) {
                                 Picker(selection: $routine.linkTo) {
                                     Text("Keep as Written").tag(String?.none)
                                     ForEach(routineNames, id: \.self) { name in
@@ -69,7 +69,7 @@ private struct QuestionRow: View {
     @Binding var question: ImportReview.Question
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.s1) {
             if !question.dayName.isEmpty {
                 Text(question.dayName).capsLabel()
             }
@@ -83,7 +83,7 @@ private struct QuestionRow: View {
             Toggle("Remember for Next Time", isOn: $question.remember)
                 .font(.subheadline)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Space.half)
     }
 }
 

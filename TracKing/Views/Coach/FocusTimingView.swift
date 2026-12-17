@@ -262,9 +262,9 @@ private struct MiniLane: View {
         let lane = board.lane(session.id)
         let rep = board.currentRep(for: session)
 
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.s1) {
             Button(action: onSelect) {
-                HStack(spacing: 6) {
+                HStack(spacing: Space.s1) {
                     LaneBadge(colorIndex: colorIndex, size: 20)
                     Text(session.title(eventGroupNames: eventGroupNames))
                         .capsLabel()

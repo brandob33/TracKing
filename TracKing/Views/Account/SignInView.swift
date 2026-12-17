@@ -16,7 +16,7 @@ struct SignInView: View {
         VStack(spacing: 0) {
             Spacer()
 
-            VStack(spacing: 14) {
+            VStack(spacing: Space.s2) {
                 LogoMark(size: 120)
                 Text("TracKing")
                     .font(.action(42))
@@ -26,12 +26,12 @@ struct SignInView: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
             }
-            .padding(.horizontal, 32)
+            .padding(.horizontal, Space.s4)
 
             Spacer()
             Spacer()
 
-            VStack(spacing: 12) {
+            VStack(spacing: Space.s1 + Space.half) {
                 SignInWithAppleButton(.continue) { request in
                     request.requestedScopes = [.fullName, .email]
                     request.nonce = auth.prepareAppleNonce()
@@ -79,8 +79,8 @@ struct SignInView: View {
                 LegalAgreementText()
             }
             .disabled(isWorking)
-            .padding(.horizontal, 24)
-            .padding(.bottom, 8)
+            .padding(.horizontal, Space.s3)
+            .padding(.bottom, Space.s1)
         }
         .background(Color.screenBackground)
         .sheet(isPresented: $isShowingEmail) {
@@ -145,8 +145,8 @@ private struct EmailSignInView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: Space.s3) {
+                    VStack(alignment: .leading, spacing: Space.s1) {
                         Text(isCreating ? "Create your account" : "Welcome back")
                             .font(.system(size: 32, weight: .bold))
                         Text(isCreating ? "Use the email you'll check for team updates." : "Sign in with your email and password.")
@@ -162,14 +162,14 @@ private struct EmailSignInView: View {
                             .focused($focusedField, equals: .email)
                             .submitLabel(.next)
                             .onSubmit { focusedField = .password }
-                            .padding(16)
-                        Divider().padding(.leading, 16)
+                            .padding(Space.s2)
+                        Divider().padding(.leading, Space.s2)
                         SecureField(isCreating ? "Password (6+ characters)" : "Password", text: $password)
                             .textContentType(isCreating ? .newPassword : .password)
                             .focused($focusedField, equals: .password)
                             .submitLabel(.go)
                             .onSubmit { if canSubmit { submit() } }
-                            .padding(16)
+                            .padding(Space.s2)
                     }
                     .background(.background, in: .rect(cornerRadius: 14))
 
@@ -200,7 +200,7 @@ private struct EmailSignInView: View {
                             .disabled(!email.contains("@") || isWorking)
                     }
                 }
-                .padding(24)
+                .padding(Space.s3)
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Color.screenBackground)
@@ -212,7 +212,7 @@ private struct EmailSignInView: View {
                     Text(isCreating ? "Already have an account? **Sign in**" : "New to TracKing? **Create an account**")
                         .font(.subheadline)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
+                        .padding(.vertical, Space.s1 + Space.half)
                 }
                 .tint(.primary)
                 .background(Color.screenBackground)
@@ -270,7 +270,7 @@ private struct SignInButtonLabel<Icon: View>: View {
     @ViewBuilder let icon: Icon
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s1) {
             icon
             Text(title)
         }

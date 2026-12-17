@@ -16,7 +16,7 @@ struct ChatReportsView: View {
             }
             ForEach(model.reports) { report in
                 Section {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: Space.s1) {
                         Text(report.messageText)
                         Text("Sent by \(report.senderName.isEmpty ? "Unnamed" : report.senderName) in \(chatName(report.chatID))")
                             .font(.caption)

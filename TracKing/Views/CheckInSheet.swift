@@ -98,8 +98,8 @@ private struct ScorePicker: View {
     let high: String
 
     var body: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 4) {
+        VStack(spacing: Space.s1) {
+            HStack(spacing: Space.half) {
                 ForEach(WorkoutCheckIn.scores, id: \.self) { score in
                     let isSelected = value == score
                     Button {
@@ -125,7 +125,7 @@ private struct ScorePicker: View {
             .font(.caption)
             .foregroundStyle(.secondary)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Space.half)
     }
 }
 
@@ -134,8 +134,8 @@ struct CheckInSummary: View {
     let checkIn: WorkoutCheckIn
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 16) {
+        VStack(alignment: .leading, spacing: Space.s1) {
+            HStack(spacing: Space.s2) {
                 Label("Feel \(checkIn.feel)/10", systemImage: "face.smiling")
                 Label("Soreness \(checkIn.soreness)/10", systemImage: "bandage")
             }

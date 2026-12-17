@@ -35,7 +35,7 @@ struct NameTimesSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 10) {
+                VStack(spacing: Space.s1) {
                     if let rest = board.lane(sessionID).rest {
                         HStack {
                             Label("Rest", systemImage: "timer")
@@ -103,7 +103,7 @@ struct NameTimesSheet: View {
     }
 
     private var nameTray: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.s1) {
             HStack {
                 Text(unplaced.isEmpty ? "Everyone's placed" : "Not placed · \(unplaced.count)")
                     .font(.subheadline.weight(.semibold))
@@ -122,7 +122,7 @@ struct NameTimesSheet: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], alignment: .leading, spacing: 8) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: Space.s1)], alignment: .leading, spacing: Space.s1) {
                     ForEach(unplaced) { athlete in
                         Button {
                             if let slot = nextOpenSlot {
@@ -132,8 +132,8 @@ struct NameTimesSheet: View {
                             Text(athlete.name.isEmpty ? "Unnamed" : athlete.name)
                                 .font(.body.weight(.semibold))
                                 .lineLimit(1)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 10)
+                                .padding(.horizontal, Space.s2)
+                                .padding(.vertical, Space.s1)
                                 .frame(maxWidth: .infinity)
                                 .foregroundStyle(.tint)
                                 .background(.tint.opacity(0.15), in: .capsule)
@@ -163,7 +163,7 @@ private struct NamedTimeRow: View {
     let onUnplace: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s1 + Space.half) {
             Text("\(place)")
                 .font(.cardTitle)
                 .monospacedDigit()
@@ -180,8 +180,8 @@ private struct NamedTimeRow: View {
                 Button(action: onUnplace) {
                     Text(athlete.name.isEmpty ? "Unnamed" : athlete.name)
                         .font(.body.weight(.semibold))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
+                        .padding(.horizontal, Space.s2)
+                        .padding(.vertical, Space.s1)
                         .frame(minWidth: 90)
                         .foregroundStyle(.white)
                         .background(Theme.finishFill, in: .capsule)
@@ -192,8 +192,8 @@ private struct NamedTimeRow: View {
                 Text(isNext ? "Next" : "Open")
                     .font(.subheadline)
                     .foregroundStyle(isNext ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
+                    .padding(.horizontal, Space.s2)
+                    .padding(.vertical, Space.s1)
                     .overlay {
                         Capsule().strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [5]))
                             .foregroundStyle(isNext ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))

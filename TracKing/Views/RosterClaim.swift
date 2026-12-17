@@ -71,11 +71,11 @@ struct RosterClaimCard: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.go)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
+                    .padding(Space.s2)
                     .cardSurface()
             } else if isEligible, !model.names.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: Space.s1) {
+                    HStack(spacing: Space.s1) {
                         Image(systemName: "person.crop.circle.badge.checkmark")
                             .font(.title2)
                             .foregroundStyle(Theme.blue)
@@ -95,7 +95,7 @@ struct RosterClaimCard: View {
                     }
                     .controlSize(.regular)
                 }
-                .padding(14)
+                .padding(Space.s2)
                 .cardSurface()
             }
         }

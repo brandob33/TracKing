@@ -164,7 +164,7 @@ private struct ProfileHeader: View {
     @Environment(\.eventGroupNames) private var eventGroupNames
 
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: Space.s2) {
             ZStack {
                 Circle()
                     .fill(.tint.opacity(0.15))
@@ -180,7 +180,7 @@ private struct ProfileHeader: View {
             .frame(width: 64, height: 64)
             .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: Space.half) {
                 Text(athlete.name.isEmpty ? "Your Name" : athlete.name)
                     .font(.title3.bold())
                     .foregroundStyle(athlete.name.isEmpty ? .secondary : .primary)
@@ -189,7 +189,7 @@ private struct ProfileHeader: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Space.half)
     }
 }
 

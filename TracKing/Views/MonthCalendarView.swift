@@ -9,13 +9,13 @@ struct MonthCalendarView: View {
     @State private var displayedMonth: Date = Calendar.current.startOfMonth(for: .now)
 
     private let calendar = Calendar.current
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: Space.half), count: 7)
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: Space.s1 + Space.half) {
             header
             weekdayHeader
-            LazyVGrid(columns: columns, spacing: 6) {
+            LazyVGrid(columns: columns, spacing: Space.s1) {
                 ForEach(gridDays) { day in
                     if let date = day.date {
                         dayCell(for: date)
@@ -52,7 +52,7 @@ struct MonthCalendarView: View {
     }
 
     private var weekdayHeader: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Space.half) {
             ForEach(weekdaySymbols, id: \.self) { symbol in
                 Text(symbol)
                     .font(.caption.weight(.semibold))
@@ -70,7 +70,7 @@ struct MonthCalendarView: View {
         return Button {
             selectedDate = date
         } label: {
-            VStack(spacing: 3) {
+            VStack(spacing: Space.half) {
                 Text(date, format: .dateTime.day())
                     .font(.body.weight(isToday || isSelected ? .bold : .regular))
                     .foregroundStyle(isSelected ? Color.white : (isToday ? Theme.blue : Color.primary))

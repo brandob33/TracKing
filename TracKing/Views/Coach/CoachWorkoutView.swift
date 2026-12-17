@@ -617,7 +617,7 @@ struct CoachTimeRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s1 + Space.half) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(athlete.name.isEmpty ? "Unnamed Athlete" : athlete.name)
                     .fontWeight(.medium)

@@ -23,7 +23,7 @@ struct GroupWorkoutEditor: View {
     var body: some View {
         Form {
             Section {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: Space.half) {
                     Text(workout.date, format: .dateTime.weekday(.wide).month(.wide).day())
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.tint)
@@ -157,10 +157,10 @@ private struct CoachSetRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.half) {
             Text(workoutSet.summary)
                 .fontWeight(.medium)
-            HStack(spacing: 12) {
+            HStack(spacing: Space.s1 + Space.half) {
                 if workoutSet.restSeconds > 0 {
                     Label(TimeFormatting.rest(workoutSet.restSeconds), systemImage: "timer")
                 }

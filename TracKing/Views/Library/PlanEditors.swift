@@ -450,7 +450,7 @@ private struct UnitSummary: View {
     let showsTitle: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.half) {
             if showsTitle {
                 Text(unit.title.isEmpty ? unit.kind.title : unit.title)
                     .fontWeight(.semibold)
@@ -595,7 +595,7 @@ struct UnitEditor: View {
 
             Section("Exercises") {
                 ForEach(unit.exercises.indices, id: \.self) { index in
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: Space.s1) {
                         TextField("Exercise, e.g. Hip Thrust Complex", text: $unit.exercises[index].name)
                         HStack {
                             Stepper("\(unit.exercises[index].sets) sets", value: $unit.exercises[index].sets, in: 1...20)
@@ -613,7 +613,7 @@ struct UnitEditor: View {
 
             Section {
                 ForEach(unit.groupNotes.indices, id: \.self) { index in
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: Space.s1) {
                         Picker("For", selection: $unit.groupNotes[index].groupID) {
                             Text("Everyone").tag(String?.none)
                             ForEach(groups) { group in

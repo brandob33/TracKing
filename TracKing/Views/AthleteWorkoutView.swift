@@ -42,7 +42,7 @@ struct AthleteWorkoutView: View {
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal)
-                .padding(.bottom, 10)
+                .padding(.bottom, Space.s1)
             }
 
             switch mode {
@@ -129,8 +129,8 @@ private struct SelfTimingView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 4) {
+            VStack(spacing: Space.s2) {
+                VStack(alignment: .leading, spacing: Space.half) {
                     Text(session.workout.title)
                         .font(.screenTitle)
                     Text(session.workout.date, format: .dateTime.weekday(.wide).month(.wide).day())
@@ -158,7 +158,7 @@ private struct SelfTimingView: View {
                 }
             }
             .padding(.horizontal)
-            .padding(.bottom, 24)
+            .padding(.bottom, Space.s3)
         }
         .keepsScreenAwake()
         .onAppear {
@@ -184,7 +184,7 @@ private struct YourReps: View {
         let current = board.currentRep(for: session)
         let isRunning = board.lane(session.id).isRunning
 
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s1) {
             Text("Your Reps")
                 .font(.cardTitle)
 
@@ -196,7 +196,7 @@ private struct YourReps: View {
                     Button {
                         board.choose(rep, for: session)
                     } label: {
-                        HStack(spacing: 12) {
+                        HStack(spacing: Space.s1 + Space.half) {
                             Text("\(index + 1)")
                                 .font(.subheadline.weight(.semibold))
                                 .monospacedDigit()
@@ -229,8 +229,8 @@ private struct YourReps: View {
                                     .foregroundStyle(.tertiary)
                             }
                         }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
+                        .padding(.horizontal, Space.s2)
+                        .padding(.vertical, Space.s1)
                         .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
@@ -265,8 +265,8 @@ struct BestBadge: View {
     var body: some View {
         Label("Best", systemImage: "crown.fill")
             .font(.caption2.weight(.bold))
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
+            .padding(.horizontal, Space.s1)
+            .padding(.vertical, Space.half)
             .foregroundStyle(Theme.navy)
             .background(Theme.gold, in: .capsule)
             .accessibilityLabel("Your fastest at this distance")

@@ -157,7 +157,7 @@ private struct InviteCoachView: View {
                             .font(.system(.largeTitle, design: .monospaced).weight(.bold))
                             .frame(maxWidth: .infinity)
                             .textSelection(.enabled)
-                            .padding(.vertical, 8)
+                            .padding(.vertical, Space.s1)
                         ShareLink("Share Invite", item: Self.shareText(code: code, teamName: auth.team?.name ?? "the team"))
                     } footer: {
                         Text("Send it only to the coach it's for. It works once and expires in 7 days.")

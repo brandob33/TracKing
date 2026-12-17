@@ -31,31 +31,42 @@ struct DashboardView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: Space.s3) {
                     greeting
 
                     RosterClaimCard()
 
                     WeekStrip(selectedDate: $selectedDate, workoutDays: workoutDays)
-                        .padding(.vertical, 10)
-                        .padding(.horizontal, 6)
-                        .cardSurface()
 
-                    selectedDaySection
+                    VStack(alignment: .leading, spacing: Space.s2) {
+                        selectedDaySection
+                    }
+                    .id(selectedDate)
+                    .transition(.settle)
 
                     if let selectedWeek {
-                        WeekCard(week: selectedWeek)
+                        VStack(alignment: .leading, spacing: Space.s1) {
+                            SectionHeader("This Week")
+                            WeekCard(week: selectedWeek)
+                        }
+                        .transition(.settle)
                     }
                 }
-                .padding()
+                .padding(.horizontal, Space.screen)
+                .padding(.top, Space.s1)
+                .padding(.bottom, Space.s4)
+                .animation(Motion.page, value: selectedDate)
             }
-            .background(Color.screenBackground)
+            .scrollIndicators(.hidden)
+            .screenBackground()
             .navigationTitle(isToday ? "Today" : selectedDate.formatted(.dateTime.weekday(.wide)))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Today") {
-                        selectedDate = calendar.startOfDay(for: .now)
+                        withAnimation(Motion.page) {
+                            selectedDate = calendar.startOfDay(for: .now)
+                        }
                     }
                     .disabled(isToday)
                 }
@@ -67,18 +78,19 @@ struct DashboardView: View {
     }
 
     private var greeting: some View {
-        HStack(spacing: 12) {
-            LogoMark(size: 40)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(firstName.isEmpty ? "Your Training" : "Hi, \(firstName)")
-                    .font(.screenTitle)
+        HStack(alignment: .center, spacing: Space.s2) {
+            VStack(alignment: .leading, spacing: Space.half) {
                 Text(selectedDate, format: .dateTime.weekday(.wide).month(.wide).day())
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .capsLabel(isToday ? Theme.accent : nil)
+                    .contentTransition(.opacity)
+                Text(firstName.isEmpty ? "Your Training" : "Hi, \(firstName)")
+                    .font(.display)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.s1)
             if isToday {
                 WeatherChip()
             }
@@ -98,14 +110,14 @@ struct DashboardView: View {
                 description: Text("No workout is scheduled for this day.")
             )
             .frame(maxWidth: .infinity)
-            .padding(.vertical)
+            .padding(.vertical, Space.s2)
             .cardSurface()
         } else {
             ForEach(selectedDayWorkouts) { workout in
                 NavigationLink(value: workout) {
                     WorkoutCard(workout: workout)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableStyle())
             }
         }
     }
@@ -124,10 +136,10 @@ struct WorkoutCard: View {
         let isDone = totalReps > 0 && loggedReps >= totalReps
         let action = totalReps == 0 ? "Open" : isDone ? "Review" : loggedReps == 0 ? "Start" : "Continue"
 
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
+        VStack(alignment: .leading, spacing: Space.s2) {
+            HStack(spacing: Space.s1) {
                 Text("Session \(workout.sessionNumber)")
-                    .capsLabel(Theme.blue)
+                    .capsLabel()
                 if let focus = workout.week?.focus, !focus.isEmpty {
                     FocusBadge(text: focus)
                 }
@@ -146,14 +158,14 @@ struct WorkoutCard: View {
             Text(workout.title)
                 .font(.screenTitle)
 
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: Space.s1 + Space.half) {
                 ForEach(workout.orderedUnits) { unit in
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.s1 + Space.half) {
                         Image(systemName: unit.kind.systemImage)
-                            .foregroundStyle(.tint)
+                            .foregroundStyle(.secondary)
                             .frame(width: 20)
                             .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: Space.half / 2) {
                             Text(unit.title)
                                 .fontWeight(.medium)
                             let sets = unit.orderedSets.filter { profile.canSee($0.groupID) }
@@ -168,26 +180,23 @@ struct WorkoutCard: View {
             .font(.subheadline)
 
             if totalReps > 0 {
-                ProgressView(value: Double(min(loggedReps, totalReps)), total: Double(totalReps))
-                    .tint(isDone ? Theme.go : Theme.blue)
+                VStack(alignment: .leading, spacing: Space.s1) {
+                    ProgressBar(value: Double(min(loggedReps, totalReps)) / Double(totalReps))
+                    Text(isDone ? "All \(totalReps) reps logged" : "\(loggedReps) of \(totalReps) reps logged")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
             }
 
-            HStack {
-                if totalReps > 0 {
-                    Text(isDone ? "All \(totalReps) reps logged" : "\(loggedReps) of \(totalReps) reps logged")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Label(action, systemImage: isDone ? "checkmark" : "play.fill")
-                .font(.cardTitle)
-                .foregroundStyle(.white)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 10)
-                .background(isDone ? Theme.finishFill : Theme.goFill, in: .capsule)
-            }
+            // The card's one loud thing: the accent button, until the workout is done.
+            Label(action, systemImage: isDone ? "checkmark" : "play.fill")
+                .font(.headline)
+                .foregroundStyle(isDone ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.white))
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(isDone ? Theme.sunken : Theme.accentFill, in: .rect(cornerRadius: Theme.buttonRadius, style: .continuous))
         }
-        .padding()
+        .padding(Space.card)
         .cardSurface()
         .contentShape(.rect(cornerRadius: Theme.cardRadius))
     }
@@ -198,7 +207,7 @@ struct WeekCard: View {
     let week: TrainingWeek
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.s1) {
             HStack {
                 Text(week.teamName)
                     .font(.cardTitle)
@@ -218,9 +227,31 @@ struct WeekCard: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding()
+        .padding(Space.card)
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardSurface()
+    }
+}
+
+/// A thin, rounded progress bar: ink on a soft grey track, the accent once it's full.
+struct ProgressBar: View {
+    /// From 0 to 1.
+    let value: Double
+
+    var body: some View {
+        let clamped = max(0, min(1, value))
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.sunken)
+                Capsule()
+                    .fill(clamped >= 1 ? Theme.accent : Theme.ink)
+                    .frame(width: proxy.size.width * clamped)
+            }
+        }
+        .frame(height: 6)
+        .animation(Motion.state, value: clamped)
+        .accessibilityElement()
+        .accessibilityValue(Text(clamped, format: .percent.precision(.fractionLength(0))))
     }
 }
 

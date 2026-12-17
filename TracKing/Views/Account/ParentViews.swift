@@ -20,13 +20,13 @@ struct ParentProfileView: View {
         NavigationStack {
             Form {
                 Section {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: Space.half) {
                         Text(auth.account?.name ?? "Parent")
                             .font(.title2.weight(.bold))
                         Text("Following \(athleteName)\(auth.team.map { " on \($0.name)" } ?? "")")
                             .foregroundStyle(.secondary)
                     }
-                    .padding(.vertical, 4)
+                    .padding(.vertical, Space.half)
                 } footer: {
                     Text("You see \(athleteName)'s plan, times, and analytics, and the team's announcements. You can't change anything, and teammates don't see that you joined.")
                 }
@@ -133,7 +133,7 @@ struct InviteParentView: View {
                             .font(.system(.largeTitle, design: .monospaced).weight(.bold))
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
+                            .padding(.vertical, Space.s1)
                         ShareLink(item: shareText(code)) {
                             Label("Share Invite", systemImage: "square.and.arrow.up")
                         }

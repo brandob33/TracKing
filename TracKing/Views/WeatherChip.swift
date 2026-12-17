@@ -13,7 +13,7 @@ struct WeatherChip: View {
                 Button {
                     showsDetail = true
                 } label: {
-                    HStack(spacing: 5) {
+                    HStack(spacing: Space.half) {
                         Image(systemName: current.symbolName)
                             .symbolRenderingMode(.multicolor)
                         Text(current.conditions.temperatureText)
@@ -28,8 +28,8 @@ struct WeatherChip: View {
                     }
                     .font(.caption)
                     .monospacedDigit()
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
+                    .padding(.horizontal, Space.s1)
+                    .padding(.vertical, Space.half)
                     .background(.thinMaterial, in: .capsule)
                 }
                 .buttonStyle(.plain)
@@ -66,8 +66,8 @@ private struct WeatherDetailSheet: View {
         NavigationStack {
             ScrollView {
                 if let current = weather.current {
-                    VStack(alignment: .leading, spacing: 18) {
-                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    VStack(alignment: .leading, spacing: Space.s2) {
+                        HStack(alignment: .firstTextBaseline, spacing: Space.s1) {
                             Image(systemName: current.symbolName)
                                 .symbolRenderingMode(.multicolor)
                                 .font(.largeTitle)
@@ -84,9 +84,9 @@ private struct WeatherDetailSheet: View {
                         }
 
                         ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 16) {
+                            HStack(spacing: Space.s2) {
                                 ForEach(current.hours) { hour in
-                                    VStack(spacing: 6) {
+                                    VStack(spacing: Space.s1) {
                                         Text(hour.date, format: .dateTime.hour())
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
@@ -102,7 +102,7 @@ private struct WeatherDetailSheet: View {
                                     .monospacedDigit()
                                 }
                             }
-                            .padding(.vertical, 4)
+                            .padding(.vertical, Space.half)
                         }
 
                         if current.conditions.isNotable, let note = current.conditions.noteText {
@@ -129,7 +129,7 @@ private struct WeatherDetailSheet: View {
     @ViewBuilder
     private var attributionView: some View {
         if let attribution = weather.attribution {
-            HStack(spacing: 8) {
+            HStack(spacing: Space.s1) {
                 AsyncImage(url: colorScheme == .dark ? attribution.combinedMarkDarkURL : attribution.combinedMarkLightURL) { image in
                     image.resizable().scaledToFit()
                 } placeholder: {

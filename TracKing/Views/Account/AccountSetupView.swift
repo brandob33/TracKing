@@ -43,8 +43,8 @@ struct AccountSetupView: View {
 
     private var accountStep: some View {
         ScrollView {
-            VStack(spacing: 24) {
-                VStack(spacing: 8) {
+            VStack(spacing: Space.s3) {
+                VStack(spacing: Space.s1) {
                     LogoMark(size: 72)
                     Text("Set Up Your Account")
                         .font(.system(size: 28, weight: .bold))
@@ -53,15 +53,15 @@ struct AccountSetupView: View {
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
-                .padding(.top, 40)
+                .padding(.top, Space.s5)
 
                 TextField("Your name", text: $name)
                     .textContentType(.name)
                     .font(.title3)
-                    .padding(14)
+                    .padding(Space.s2)
                     .background(.background, in: .rect(cornerRadius: 12))
 
-                VStack(spacing: 12) {
+                VStack(spacing: Space.s1 + Space.half) {
                     RoleChoice(
                         title: "I'm a coach",
                         detail: "Create a team, write workouts, and time every group.",
@@ -112,8 +112,8 @@ struct AccountSetupView: View {
                 Button("Sign Out", role: .destructive) { auth.signOut() }
                     .font(.subheadline)
             }
-            .padding(.horizontal, 24)
-            .padding(.bottom, 32)
+            .padding(.horizontal, Space.s3)
+            .padding(.bottom, Space.s4)
         }
         .sheet(isPresented: $isShowingProtections) {
             YouthProtectionsView()
@@ -188,8 +188,8 @@ struct TeamSetupView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 20) {
-                VStack(spacing: 8) {
+            VStack(spacing: Space.s3) {
+                VStack(spacing: Space.s1) {
                     Image(systemName: isCreating ? "person.3.fill" : "person.badge.plus")
                         .font(.system(size: 44))
                         .foregroundStyle(Theme.blue)
@@ -200,7 +200,7 @@ struct TeamSetupView: View {
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
-                .padding(.top, 40)
+                .padding(.top, Space.s5)
 
                 if isCoach {
                     Picker("Team", selection: $coachChoice) {
@@ -222,7 +222,7 @@ struct TeamSetupView: View {
                     .multilineTextAlignment(isCreating ? .leading : .center)
                     .textInputAutocapitalization(isCreating ? .words : .characters)
                     .autocorrectionDisabled(!isCreating)
-                    .padding(14)
+                    .padding(Space.s2)
                     .background(.background, in: .rect(cornerRadius: 12))
                     .onChange(of: text) { _, newValue in
                         // Keep codes to their length while typing.
@@ -252,8 +252,8 @@ struct TeamSetupView: View {
                 Button("Not Now", action: onDone)
                     .font(.subheadline)
             }
-            .padding(.horizontal, 24)
-            .padding(.bottom, 32)
+            .padding(.horizontal, Space.s3)
+            .padding(.bottom, Space.s4)
         }
         .background(Color.screenBackground)
     }
@@ -311,7 +311,7 @@ struct TeamLevelPicker: View {
     @Binding var level: TeamLevel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s1) {
             Text("Team Level")
                 .font(.subheadline.weight(.semibold))
             Picker("Team Level", selection: $level) {
@@ -333,7 +333,7 @@ struct BirthDateField: View {
     let latest: Date
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s1) {
             HStack {
                 Text("Birthday")
                     .font(.title3)
@@ -354,8 +354,8 @@ struct BirthDateField: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, Space.s2)
+        .padding(.vertical, Space.s1)
         .background(.background, in: .rect(cornerRadius: 12))
     }
 }
@@ -365,7 +365,7 @@ struct YouthNotice: View {
     let onInfo: () -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: Space.s1) {
             Image(systemName: "shield.lefthalf.filled")
                 .foregroundStyle(Theme.blue)
             Text("Some features work differently for athletes under 18, to keep everyone safe.")
@@ -376,7 +376,7 @@ struct YouthNotice: View {
                 .labelStyle(.iconOnly)
                 .font(.title3)
         }
-        .padding(12)
+        .padding(Space.s1 + Space.half)
         .background(Theme.blue.opacity(0.08), in: .rect(cornerRadius: 12))
     }
 }
@@ -443,8 +443,8 @@ struct BirthDatePromptView: View {
 
     private var prompt: some View {
         ScrollView {
-            VStack(spacing: 20) {
-                VStack(spacing: 8) {
+            VStack(spacing: Space.s3) {
+                VStack(spacing: Space.s1) {
                     LogoMark(size: 72)
                     Text("One More Thing")
                         .font(.system(size: 28, weight: .bold))
@@ -453,7 +453,7 @@ struct BirthDatePromptView: View {
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
-                .padding(.top, 40)
+                .padding(.top, Space.s5)
 
                 BirthDateField(date: $birthday, latest: latestBirthday)
 
@@ -484,7 +484,7 @@ struct BirthDatePromptView: View {
                 Button("Sign Out", role: .destructive) { auth.signOut() }
                     .font(.subheadline)
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, Space.s3)
         }
         .background(Color.screenBackground)
         .sheet(isPresented: $isShowingProtections) {
@@ -518,7 +518,7 @@ struct NotAvailableView: View {
     let onBack: () -> Void
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: Space.s2) {
             Spacer()
             LogoMark(size: 72)
             Text("TracKing Isn't Available")
@@ -532,9 +532,9 @@ struct NotAvailableView: View {
                 .buttonStyle(.bordered)
             Button("Sign Out", role: .destructive) { auth.signOut() }
                 .font(.subheadline)
-                .padding(.bottom, 32)
+                .padding(.bottom, Space.s4)
         }
-        .padding(.horizontal, 24)
+        .padding(.horizontal, Space.s3)
         .frame(maxWidth: .infinity)
         .background(Color.screenBackground)
     }
@@ -550,7 +550,7 @@ private struct RoleChoice: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 14) {
+            HStack(spacing: Space.s2) {
                 Image(systemName: systemImage)
                     .font(.title2)
                     .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(Theme.blue))
@@ -569,7 +569,7 @@ private struct RoleChoice: View {
                     .font(.title3)
                     .foregroundStyle(isSelected ? AnyShapeStyle(Theme.blue) : AnyShapeStyle(.tertiary))
             }
-            .padding(14)
+            .padding(Space.s2)
             .cardSurface()
             .overlay {
                 RoundedRectangle(cornerRadius: 16)

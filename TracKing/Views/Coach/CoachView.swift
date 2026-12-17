@@ -113,7 +113,7 @@ struct CoachView: View {
 
                 Section {
                     if roster.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: Space.s1) {
                             Text("No athletes yet")
                                 .fontWeight(.semibold)
                             Text(auth.team == nil
@@ -122,7 +122,7 @@ struct CoachView: View {
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
-                        .padding(.vertical, 4)
+                        .padding(.vertical, Space.half)
                         if let team = auth.team {
                             ShareLink(
                                 item: "Join \(team.name) on TracKing with the code \(team.joinCode).",
@@ -228,13 +228,13 @@ struct CoachView: View {
         let row = LabeledContent {
             Text(TrainingGroup.name(for: athlete.eventGroupID, eventGroupNames: groupNames))
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: Space.s1) {
                 Text(athlete.name.isEmpty ? "Unnamed Athlete" : athlete.name)
                 if athlete.isRosterOnly {
                     Text("Not joined")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6)
+                        .padding(.horizontal, Space.s1)
                         .padding(.vertical, 2)
                         .background(Theme.quietFill, in: .capsule)
                         .accessibilityLabel("hasn't joined yet")
@@ -473,14 +473,14 @@ private struct BulkMoveSheet: View {
             .navigationTitle(selection.isEmpty ? "Move Athletes" : "\(selection.count) Selected")
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .bottom) {
-                VStack(spacing: 8) {
+                VStack(spacing: Space.s1) {
                     if let movedMessage {
                         Label(movedMessage, systemImage: "checkmark.circle.fill")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Theme.go)
                             .transition(.opacity)
                     }
-                    HStack(spacing: 10) {
+                    HStack(spacing: Space.s1) {
                         Menu {
                             ForEach(groups) { group in
                                 Button(group.name) { move(toEventGroup: group.groupID, name: group.name) }
