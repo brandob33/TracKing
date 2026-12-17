@@ -9,6 +9,8 @@ struct LibraryView: View {
     @Query(sort: \WeekTemplate.createdAt, order: .reverse) private var weeks: [WeekTemplate]
     @Query(sort: \WorkoutTemplate.createdAt, order: .reverse) private var workouts: [WorkoutTemplate]
     @Query(sort: \RoutineSeries.name) private var routines: [RoutineSeries]
+    @Query(sort: \EventGroup.order) private var groups: [EventGroup]
+    @AppStorage(libraryGroupFilterKey) private var groupFilter = ""
 
     @State private var sheet: LibrarySheet?
     @State private var isConfirmingDelete = false
@@ -20,8 +22,11 @@ struct LibraryView: View {
     @State private var newFolder: NewFolderRequest?
 
     /// Plans not in a folder; filed ones are inside their folder.
-    private var unfiledWeeks: [WeekTemplate] { weeks.inFolder("") }
-    private var unfiledWorkouts: [WorkoutTemplate] { workouts.inFolder("") }
+    private var unfiledWeeks: [WeekTemplate] { weeks.inFolder("").filter { $0.matches(groupFilter: groupFilter) } }
+    private var unfiledWorkouts: [WorkoutTemplate] { workouts.inFolder("").filter { $0.matches(groupFilter: groupFilter) } }
+    private var groupNames: [String: String] {
+        Dictionary(groups.map { ($0.groupID, $0.name) }, uniquingKeysWith: { first, _ in first })
+    }
     private var folders: [String] { libraryFolders(weeks: weeks, workouts: workouts) }
 
     var body: some View {
@@ -30,7 +35,8 @@ struct LibraryView: View {
                 if !folders.isEmpty {
                     Section {
                         ForEach(folders, id: \.self) { name in
-                            let count = weeks.inFolder(name).count + workouts.inFolder(name).count
+                            let count = weeks.inFolder(name).filter { $0.matches(groupFilter: groupFilter) }.count
+                                + workouts.inFolder(name).filter { $0.matches(groupFilter: groupFilter) }.count
                             NavigationLink(value: LibraryFolder(name: name)) {
                                 LibraryRow(title: name, detail: count == 1 ? "1 plan" : "\(count) plans", systemImage: "folder.fill", showsChevron: false)
                             }
@@ -38,7 +44,7 @@ struct LibraryView: View {
                     } header: {
                         Text("Folders")
                     } footer: {
-                        Text("Plans are filed by the month you put them on the calendar. Open a folder to repeat it next season.")
+                        Text("Every workout you save is filed by its date's month, named for the date and the workout. Open a folder to use it again.")
                     }
                 }
 
@@ -56,7 +62,7 @@ struct LibraryView: View {
                         .tint(.primary)
                         .tag(week.persistentModelID)
                         .contextMenu {
-                            Button(week.lastScheduled == nil ? "Schedule…" : "Schedule Again…", systemImage: "calendar.badge.plus") {
+                            Button("Use for Another Week…", systemImage: "calendar.badge.plus") {
                                 sheet = .scheduleWeek(week)
                             }
                             MoveToFolderMenu(currentFolder: week.folder, folders: folders, onMove: { week.folder = $0 }) {
@@ -80,14 +86,14 @@ struct LibraryView: View {
                         } label: {
                             LibraryRow(
                                 title: workout.name,
-                                detail: workout.day.units.count == 1 ? "1 unit" : "\(workout.day.units.count) units",
+                                detail: workout.libraryDetail(groupNames: groupNames),
                                 systemImage: "figure.run"
                             )
                         }
                         .tint(.primary)
                         .tag(workout.persistentModelID)
                         .contextMenu {
-                            Button(workout.lastScheduled == nil ? "Schedule…" : "Schedule Again…", systemImage: "calendar.badge.plus") {
+                            Button("Use on Another Day…", systemImage: "calendar.badge.plus") {
                                 sheet = .scheduleWorkout(workout)
                             }
                             MoveToFolderMenu(currentFolder: workout.folder, folders: folders, onMove: { workout.folder = $0 }) {
@@ -100,7 +106,7 @@ struct LibraryView: View {
                     Text("Workouts")
                 } footer: {
                     if unfiledWorkouts.isEmpty {
-                        Text("A single day you can put on any date.")
+                        Text("A single day: warm-up, timed reps, and cool-down, on the date you pick.")
                     }
                 }
 
@@ -180,9 +186,13 @@ struct LibraryView: View {
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {
+                    LibraryGroupFilterMenu()
+                }
+                ToolbarItem(placement: .primaryAction) {
                     Menu("Add", systemImage: "plus") {
                         Button("New Week Plan", systemImage: "calendar") { sheet = .newWeek }
                         Button("New Workout", systemImage: "figure.run") { sheet = .newWorkout }
+                        Button("New Warm-up or Cool-down", systemImage: "figure.cooldown") { sheet = .newRoutine }
                         Divider()
                         Button("Import from PDF", systemImage: "doc.viewfinder") { sheet = .importPDF }
                         if itemCount > 0 {

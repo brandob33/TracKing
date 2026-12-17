@@ -14,8 +14,21 @@ struct WeekImport {
     var days: [PlannedDay]
 }
 
-/// Builds or edits a week plan: name, phase and focus, and each day Monday through Sunday.
-/// Edits stay in a draft until Save, so Cancel throws them away.
+/// What Save does in a plan editor.
+enum PlanEditorMode {
+    /// A new plan, or one read from a file: Save asks for its date, puts it on the calendar,
+    /// and files it in the Library under that date.
+    case new
+    /// A Library plan: Save keeps the changes. "Use on Another Day" makes a copy.
+    case edit
+    /// A Library plan opened to use again: Save asks for the new date and which groups, then
+    /// puts a copy on the calendar and in that month's folder. The original stays as it was.
+    case reuse
+}
+
+/// Builds or edits a week plan: each day Monday through Sunday, built the same way as a single
+/// workout. Name, phase, and focus are optional. Edits stay in a draft until Save, so Cancel
+/// throws them away.
 struct WeekPlanEditor: View {
     /// The saved week being edited, or `nil` for a new one.
     let template: WeekTemplate?
@@ -28,47 +41,34 @@ struct WeekPlanEditor: View {
     @State private var focus: String
     @State private var notes: String
     @State private var days: [PlannedDay]
-    @State private var isScheduling = false
-    /// The new Library plan's ID once saved, so sessions scheduled from it remember where they came from.
-    @State private var savedTemplateID: String?
-    /// After saving an import, the coach picks its week; the editor closes once that's done.
-    @State private var closesAfterScheduling = false
-    /// An imported week goes on the calendar when it's saved, starting on the week the sheet says.
-    private let importedMonday: Date?
-    private let isImport: Bool
-    /// Opened with Schedule Again: Save puts it back on the calendar, after any changes.
-    private let schedulesOnSave: Bool
+    @State private var isPickingWeek = false
+    /// Set once it's on the calendar, so the editor closes when the date sheet does.
+    @State private var didSchedule = false
+    private let mode: PlanEditorMode
+    /// The week the sheet first suggests: an import's own week, or 52 weeks after last use.
+    private let suggestedMonday: Date?
 
-    /// - Parameter schedulesOnSave: Save also puts the week on the calendar, suggesting 52 weeks
-    ///   after it was last used.
+    /// - Parameter schedulesOnSave: Opened to use again: Save puts a copy on the calendar.
     init(template: WeekTemplate?, imported: WeekImport? = nil, schedulesOnSave: Bool = false) {
         self.template = template
-        self.importedMonday = imported?.startDate ?? PlanScheduler.suggestedDate(after: template?.lastScheduled)
-        self.isImport = imported != nil
-        self.schedulesOnSave = schedulesOnSave
+        self.mode = template == nil ? .new : (schedulesOnSave ? .reuse : .edit)
+        self.suggestedMonday = imported?.startDate ?? PlanScheduler.suggestedDate(after: template?.lastScheduled)
         _name = State(initialValue: imported?.name ?? template?.name ?? "")
         _phase = State(initialValue: imported?.phase ?? template?.phase ?? "")
         _focus = State(initialValue: imported?.focus ?? template?.focus ?? "")
         _notes = State(initialValue: imported?.notes ?? template?.notes ?? "")
-        let days = imported?.days ?? template?.days ?? Array(repeating: PlannedDay(), count: 7)
-        _days = State(initialValue: days.map { $0.simplified() })
+        var days = imported?.days ?? template?.days ?? []
+        if days.count < 7 { days += Array(repeating: PlannedDay(), count: 7 - days.count) }
+        _days = State(initialValue: days.prefix(7).map { $0.simplified() })
     }
 
-    private var trimmedName: String {
-        name.trimmingCharacters(in: .whitespacesAndNewlines)
+    private var groupChoices: [String] {
+        Array(days.reduce(into: Set<String>()) { $0.formUnion($1.groupIDs) }).sorted()
     }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("Name, e.g. General Prep Week 8", text: $name)
-                    TextField("Phase, e.g. General Prep", text: $phase)
-                    TextField("Focus, e.g. Deload", text: $focus)
-                    TextField("Notes, e.g. Sundays: Rest", text: $notes, axis: .vertical)
-                        .lineLimit(1...4)
-                }
-
                 Section {
                     ForEach(days.indices, id: \.self) { index in
                         NavigationLink {
@@ -77,87 +77,115 @@ struct WeekPlanEditor: View {
                             LabeledContent(Calendar.weekdayNames[index]) {
                                 Text(dayStatus(days[index]))
                                     .foregroundStyle(days[index].isEmpty ? .tertiary : .secondary)
+                                    .lineLimit(1)
                             }
                         }
                     }
                 } header: {
                     Text("Days")
                 } footer: {
-                    Text("Leave a day empty for rest. You don't have to fill in the whole week.")
+                    Text("Each day has a warm-up, timed reps, and a cool-down. Leave a day empty for rest.")
+                }
+
+                if mode == .edit {
+                    Section {
+                        Button("Use for Another Week…", systemImage: "calendar.badge.plus") {
+                            isPickingWeek = true
+                        }
+                        .disabled(days.allSatisfy(\.isEmpty))
+                    } footer: {
+                        Text("Puts a copy on the calendar and in that month's folder. This week stays as it is.")
+                    }
                 }
 
                 Section {
-                    // A new plan is saved first, so the sessions remember which plan they came from.
-                    Button(isUnsaved ? "Save and Add to Calendar" : "Add to Calendar", systemImage: "calendar.badge.plus") {
-                        if isUnsaved {
-                            save()
-                            closesAfterScheduling = true
-                        }
-                        isScheduling = true
-                    }
-                    .disabled(days.allSatisfy(\.isEmpty) || (isUnsaved && trimmedName.isEmpty))
+                    TextField("Name, e.g. General Prep Week 8", text: $name)
+                    TextField("Phase, e.g. General Prep", text: $phase)
+                    TextField("Focus, e.g. Deload", text: $focus)
+                    TextField("Notes, e.g. Sundays: Rest", text: $notes, axis: .vertical)
+                        .lineLimit(1...4)
+                } header: {
+                    Text("Optional")
+                } footer: {
+                    Text("Without a name, the week is saved as \"Week of\" its Monday.")
                 }
             }
-            .navigationTitle(template == nil ? "New Week Plan" : "Week Plan")
+            .navigationTitle(navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(schedulesOnSave ? "Save & Schedule" : "Save") {
-                        save()
-                        if isImport || schedulesOnSave {
-                            // Saved to the Library; now put it on the calendar so it shows on the Workout tab.
-                            closesAfterScheduling = true
-                            isScheduling = true
-                        } else {
+                    Button(mode == .edit ? "Save" : "Next") {
+                        if mode == .edit {
+                            saveTemplate()
                             dismiss()
+                        } else {
+                            isPickingWeek = true
                         }
                     }
-                    .disabled(trimmedName.isEmpty)
+                    .disabled(days.allSatisfy(\.isEmpty))
                 }
             }
-            .sheet(isPresented: $isScheduling, onDismiss: {
-                if closesAfterScheduling { dismiss() }
+            .sheet(isPresented: $isPickingWeek, onDismiss: {
+                if didSchedule { dismiss() }
             }) {
-                ScheduleSheet(kind: .week, initialDate: importedMonday, plannedDates: { monday in
-                    PlanScheduler.plannedDates(for: days, weekOf: monday)
-                }) { monday in
-                    PlanScheduler.schedule(days: days, phase: phase, focus: focus, notes: notes, weekOf: monday, from: savedTemplateID ?? template?.syncID, in: modelContext)
+                ScheduleSheet(
+                    kind: .week,
+                    title: mode == .new ? "Pick the Week" : "Use for Another Week",
+                    initialDate: suggestedMonday,
+                    groupChoices: mode == .new ? [] : groupChoices,
+                    plannedDates: { monday in PlanScheduler.plannedDates(for: days, weekOf: monday) }
+                ) { monday, groupID in
+                    schedule(weekOf: monday, groupID: groupID)
+                    didSchedule = true
                 }
             }
         }
     }
 
-    private var isUnsaved: Bool {
-        template == nil && savedTemplateID == nil
+    private var navigationTitle: String {
+        switch mode {
+        case .new: "New Week Plan"
+        case .edit: "Week Plan"
+        case .reuse: "Use Again"
+        }
     }
 
     private func dayStatus(_ day: PlannedDay) -> String {
-        if day.isEmpty { return "Rest" }
-        if !day.title.isEmpty { return day.title }
-        return day.timedSetSummary ?? "Notes"
+        day.isEmpty ? "Rest" : day.workoutSummary
     }
 
-    private func save() {
-        if let template {
-            template.name = trimmedName
-            template.phase = phase
-            template.focus = focus
-            template.notes = notes
-            template.days = days
-        } else {
-            let saved = WeekTemplate(name: trimmedName, days: days, phase: phase, focus: focus, notes: notes)
-            modelContext.insert(saved)
-            savedTemplateID = saved.syncID
-        }
+    private func saveTemplate() {
+        guard let template else { return }
+        template.name = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? template.name : name
+        template.phase = phase
+        template.focus = focus
+        template.notes = notes
+        template.days = days
+    }
+
+    /// Puts the week on the calendar and files each day and the week in the Library. A copy
+    /// gets its own name, so the original isn't renamed.
+    private func schedule(weekOf monday: Date, groupID: String?) {
+        let planned = groupID.map { id in days.map { $0.only(groupID: id) } } ?? days
+        PlanScheduler.scheduleAndFileWeek(
+            days: planned,
+            name: mode == .new ? name : "",
+            phase: phase,
+            focus: focus,
+            notes: notes,
+            weekOf: monday,
+            in: modelContext
+        )
     }
 }
 
 // MARK: - Workout
 
-/// Builds or edits a single-day workout. Its title is its name in the Library.
+/// Builds or edits one day's workout. A new one is put on the date the coach picks and saved
+/// in the Library as that date and the workout, e.g. "Tue Nov 26 · 4 × 200m".
 struct WorkoutPlanEditor: View {
     let template: WorkoutTemplate?
 
@@ -165,105 +193,124 @@ struct WorkoutPlanEditor: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var day: PlannedDay
-    @State private var isScheduling = false
-    /// The new Library plan's ID once saved, so sessions scheduled from it remember where they came from.
-    @State private var savedTemplateID: String?
-    @State private var closesAfterScheduling = false
-    private let isImport: Bool
-    /// Opened with Schedule Again: Save puts it back on the calendar, after any changes.
-    private let schedulesOnSave: Bool
+    @State private var isPickingDay = false
+    /// Set once it's on the calendar, so the editor closes when the date sheet does.
+    @State private var didSchedule = false
+    private let mode: PlanEditorMode
+    private let suggestedDate: Date?
 
-    /// - Parameter schedulesOnSave: Save also puts the workout on the calendar, suggesting 52
-    ///   weeks after it was last used.
+    /// - Parameter schedulesOnSave: Opened to use again: Save puts a copy on the calendar.
     init(template: WorkoutTemplate?, imported: PlannedDay? = nil, schedulesOnSave: Bool = false) {
         self.template = template
-        self.isImport = imported != nil
-        self.schedulesOnSave = schedulesOnSave
+        self.mode = template == nil ? .new : (schedulesOnSave ? .reuse : .edit)
+        self.suggestedDate = PlanScheduler.suggestedDate(after: template?.lastScheduled)
         _day = State(initialValue: (imported ?? template?.day ?? PlannedDay()).simplified())
-    }
-
-    private var trimmedTitle: String {
-        day.title.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var body: some View {
         NavigationStack {
-            DayPlanEditor(day: $day, heading: template == nil ? "New Workout" : "Workout")
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(schedulesOnSave ? "Save & Schedule" : "Save") {
-                            save()
-                            if isImport || schedulesOnSave {
-                                // Saved to the Library; now pick its date so it shows on the Workout tab.
-                                closesAfterScheduling = true
-                                isScheduling = true
-                            } else {
-                                dismiss()
-                            }
+            DayPlanEditor(day: $day, heading: navigationTitle) {
+                if mode == .edit {
+                    Section {
+                        Button("Use on Another Day…", systemImage: "calendar.badge.plus") {
+                            isPickingDay = true
                         }
-                        .disabled(trimmedTitle.isEmpty)
-                    }
-                    ToolbarItem(placement: .bottomBar) {
-                        // A new plan is saved first, so the session remembers which plan it came from.
-                        Button(isUnsaved ? "Save and Add to Calendar" : "Add to Calendar", systemImage: "calendar.badge.plus") {
-                            if isUnsaved {
-                                save()
-                                closesAfterScheduling = true
-                            }
-                            isScheduling = true
-                        }
-                        .disabled(day.isEmpty || (isUnsaved && trimmedTitle.isEmpty))
+                        .disabled(day.isEmpty)
+                    } footer: {
+                        Text("Puts a copy on the calendar and in that month's folder. This workout stays as it is.")
                     }
                 }
-                .sheet(isPresented: $isScheduling, onDismiss: {
-                    if closesAfterScheduling { dismiss() }
-                }) {
-                    ScheduleSheet(kind: .day, initialDate: PlanScheduler.suggestedDate(after: template?.lastScheduled), plannedDates: { [$0] }) { date in
-                        PlanScheduler.schedule(day, on: date, from: savedTemplateID ?? template?.syncID, in: modelContext)
-                    }
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
                 }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(mode == .edit ? "Save" : "Next") {
+                        if mode == .edit {
+                            saveTemplate()
+                            dismiss()
+                        } else {
+                            isPickingDay = true
+                        }
+                    }
+                    .disabled(day.isEmpty)
+                }
+            }
+            .sheet(isPresented: $isPickingDay, onDismiss: {
+                if didSchedule { dismiss() }
+            }) {
+                ScheduleSheet(
+                    kind: .day,
+                    title: mode == .new ? "Pick the Day" : "Use on Another Day",
+                    initialDate: suggestedDate,
+                    groupChoices: mode == .new ? [] : Array(day.groupIDs).sorted(),
+                    plannedDates: { [$0] }
+                ) { date, groupID in
+                    var planned = groupID.map { day.only(groupID: $0) } ?? day
+                    // A copy is named for its own date and workout.
+                    if mode != .new { planned.title = "" }
+                    PlanScheduler.scheduleAndFile(planned, on: date, in: modelContext)
+                    didSchedule = true
+                }
+            }
         }
     }
 
-    private var isUnsaved: Bool {
-        template == nil && savedTemplateID == nil
+    private var navigationTitle: String {
+        switch mode {
+        case .new: "New Workout"
+        case .edit: "Workout"
+        case .reuse: "Use Again"
+        }
     }
 
-    private func save() {
-        if let template {
-            template.name = trimmedTitle
-            template.day = day
-        } else {
-            let saved = WorkoutTemplate(name: trimmedTitle, day: day)
-            modelContext.insert(saved)
-            savedTemplateID = saved.syncID
+    /// Keeps the Library name in step with the workout, e.g. "Tue Nov 26 · 4 × 200m".
+    private func saveTemplate() {
+        guard let template else { return }
+        template.day = day
+        if let date = template.lastScheduled, template.name.hasPrefix(PlannedDay.datePrefix(for: date)) {
+            template.name = day.libraryName(on: date)
         }
     }
 }
 
 // MARK: - Day
 
-/// One day, kept simple: a name, the timed reps, and a note each for the warm-up, the
-/// workout, and the cool-down. Only timed reps go on the Track Board; everything else a coach
-/// wants athletes to know goes in the notes. Optional extras (location, start times) sit at
-/// the bottom.
-struct DayPlanEditor: View {
+/// One day, built in practice order:
+/// - Warm-up: saved warm-ups from the Library (for everyone or one group), and a note.
+/// - Timed Reps: what gets timed on the Track Board, and a note.
+/// - Cool-down: like the warm-up.
+/// Optional extras (location, start times) sit at the bottom. The same builder is used for a
+/// single workout and for each day of a week plan.
+struct DayPlanEditor<Extra: View>: View {
     @Binding var day: PlannedDay
     let heading: String
+    /// Anything the screen adds at the bottom, like "Use on Another Day".
+    let extra: Extra
 
     @Query(sort: \EventGroup.order) private var groups: [EventGroup]
     @State private var editingSet: SetEditing?
+    @State private var newRoutinePart: PlannedDay.Part?
+    @State private var isPickingSaved = false
+
+    init(day: Binding<PlannedDay>, heading: String, @ViewBuilder extra: () -> Extra) {
+        _day = day
+        self.heading = heading
+        self.extra = extra()
+    }
 
     var body: some View {
         Form {
             Section {
-                TextField("Workout name, e.g. Acceleration Development", text: $day.title)
-            } header: {
-                Text("Name")
+                Button(day.isEmpty ? "Start from a Saved Workout…" : "Replace with a Saved Workout…", systemImage: "tray.and.arrow.down") {
+                    isPickingSaved = true
+                }
+            } footer: {
+                Text("Pick one from a month folder or an uploaded workout, then change anything you like.")
             }
+
+            RoutinePartSection(day: $day, part: .warmUp, groups: groupOptions, newRoutinePart: $newRoutinePart)
 
             Section {
                 ForEach(day.timedSets) { plannedSet in
@@ -280,21 +327,14 @@ struct DayPlanEditor: View {
                 Button("Add Timed Reps", systemImage: "plus") {
                     editingSet = .new
                 }
+                NoteField(title: "Workout Note", prompt: "e.g. Walk back recovery. Hurdlers add 3 × 5 hurdles.", text: note(.workout))
             } header: {
                 Text("Timed Reps")
             } footer: {
-                Text("These are what get timed on the Track Board, in this order. Everything else goes in the notes below.")
+                Text("Timed reps go on the Track Board in this order.")
             }
 
-            Section {
-                NoteField(title: "Warm-up", prompt: "e.g. Warm Up Series A, 3 × 30m build-ups", text: note(.warmUp))
-                NoteField(title: "Workout", prompt: "e.g. Walk back recovery. Hurdlers add 3 × 5 hurdles.", text: note(.workout))
-                NoteField(title: "Cool-down", prompt: "e.g. 800m jog, stretch, foam roll", text: note(.coolDown))
-            } header: {
-                Text("Coach Notes")
-            } footer: {
-                Text("Athletes see these with the workout. Leave any of them blank.")
-            }
+            RoutinePartSection(day: $day, part: .coolDown, groups: groupOptions, newRoutinePart: $newRoutinePart)
 
             Section {
                 TextField("Location, e.g. Track or Turf", text: $day.location)
@@ -302,6 +342,8 @@ struct DayPlanEditor: View {
             } header: {
                 Text("Optional")
             }
+
+            extra
         }
         .navigationTitle(heading)
         .navigationBarTitleDisplayMode(.inline)
@@ -315,14 +357,31 @@ struct DayPlanEditor: View {
                 }
             }
         }
+        .sheet(isPresented: $isPickingSaved) {
+            SavedWorkoutPicker { picked in
+                day = picked
+            }
+        }
+        .sheet(item: $newRoutinePart) { part in
+            // A new warm-up or cool-down is saved to the Library and added to this day.
+            RoutineEditor(routine: nil, kind: part.kind) { name in
+                day.setRoutines(day.routines(part) + [name], for: part)
+            }
+        }
     }
 
-    private func note(_ part: PlannedDay.NotePart) -> Binding<String> {
+    private func note(_ part: PlannedDay.Part) -> Binding<String> {
         Binding {
             day.note(part)
         } set: { text in
             day.setNote(text, for: part)
         }
+    }
+
+    /// Groups a warm-up can be just for: men, women, and the team's event groups.
+    private var groupOptions: [(id: String, name: String)] {
+        [(TrainingGroup.men.id, TrainingGroup.men.name), (TrainingGroup.women.id, TrainingGroup.women.name)]
+            + groups.map { ($0.groupID, $0.name) }
     }
 
     private func groupName(_ id: String?) -> String {
@@ -340,6 +399,201 @@ struct DayPlanEditor: View {
             case .existing(let id): id.uuidString
             }
         }
+    }
+}
+
+extension DayPlanEditor where Extra == EmptyView {
+    init(day: Binding<PlannedDay>, heading: String) {
+        self.init(day: day, heading: heading) { EmptyView() }
+    }
+}
+
+extension PlannedDay.Part: Identifiable {
+    var id: Self { self }
+}
+
+/// The warm-up or cool-down: saved routines from the Library for everyone, ones for a single
+/// group, and a note.
+private struct RoutinePartSection: View {
+    @Binding var day: PlannedDay
+    let part: PlannedDay.Part
+    let groups: [(id: String, name: String)]
+    @Binding var newRoutinePart: PlannedDay.Part?
+
+    @Query(sort: \RoutineSeries.name) private var routines: [RoutineSeries]
+
+    var body: some View {
+        Section {
+            ForEach(day.routines(part), id: \.self) { name in
+                Label(name, systemImage: part.kind.systemImage)
+            }
+            .onDelete { offsets in
+                var names = day.routines(part)
+                names.remove(atOffsets: offsets)
+                day.setRoutines(names, for: part)
+            }
+
+            ForEach(Array(day.groupRoutines(part).enumerated()), id: \.offset) { _, note in
+                Label {
+                    HStack {
+                        Text(note.text)
+                        Spacer()
+                        Text(groupName(note.groupID))
+                            .foregroundStyle(.secondary)
+                    }
+                } icon: {
+                    Image(systemName: part.kind.systemImage)
+                }
+            }
+            .onDelete { offsets in
+                var notes = day.groupRoutines(part)
+                notes.remove(atOffsets: offsets)
+                day.setGroupRoutines(notes, for: part)
+            }
+
+            Menu {
+                Section("For Everyone") {
+                    routineButtons { name in
+                        guard !day.routines(part).contains(name) else { return }
+                        day.setRoutines(day.routines(part) + [name], for: part)
+                    }
+                    Button("New \(part.title)…", systemImage: "plus") {
+                        newRoutinePart = part
+                    }
+                }
+                if !routines.isEmpty {
+                    Menu("For One Group", systemImage: "person.2") {
+                        ForEach(groups, id: \.id) { group in
+                            Menu(group.name) {
+                                routineButtons { name in
+                                    day.setGroupRoutines(day.groupRoutines(part) + [GroupNote(groupID: group.id, text: name)], for: part)
+                                }
+                            }
+                        }
+                    }
+                }
+            } label: {
+                Label("Add \(part.title)", systemImage: "plus")
+            }
+
+            NoteField(title: "\(part.title) Note", prompt: prompt, text: noteBinding)
+        } header: {
+            Text(part.title)
+        }
+    }
+
+    /// Saved routines, this part's kind first (warm-ups for the warm-up), then the rest.
+    @ViewBuilder
+    private func routineButtons(_ add: @escaping (String) -> Void) -> some View {
+        let matching = routines.filter { PlannedDay.Part.of($0.kind) == part }
+        let others = routines.filter { PlannedDay.Part.of($0.kind) != part }
+        ForEach(matching) { routine in
+            Button(routine.name) { add(routine.name) }
+        }
+        if !others.isEmpty {
+            Menu("Other Routines") {
+                ForEach(others) { routine in
+                    Button(routine.name) { add(routine.name) }
+                }
+            }
+        }
+    }
+
+    private var prompt: String {
+        part == .warmUp ? "e.g. 3 × 30m build-ups" : "e.g. 800m jog, stretch, foam roll"
+    }
+
+    private var noteBinding: Binding<String> {
+        Binding {
+            day.note(part)
+        } set: { text in
+            day.setNote(text, for: part)
+        }
+    }
+
+    private func groupName(_ id: String?) -> String {
+        guard let id else { return "Everyone" }
+        return groups.first { $0.id == id }?.name ?? TrainingGroup.name(for: id)
+    }
+}
+
+/// Picks a saved workout to start a day from: any workout in the Library, newest first and
+/// by folder, narrowed to one event group if the coach wants only what that group ran.
+private struct SavedWorkoutPicker: View {
+    let onPick: (PlannedDay) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @Query(sort: \WorkoutTemplate.createdAt, order: .reverse) private var workouts: [WorkoutTemplate]
+    @Query(sort: \EventGroup.order) private var groups: [EventGroup]
+    @State private var groupID: String?
+    @State private var search = ""
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Picker("Which Group", selection: $groupID) {
+                        Text("All Groups").tag(String?.none)
+                        ForEach(groups) { group in
+                            Text(group.name).tag(String?.some(group.groupID))
+                        }
+                    }
+                } footer: {
+                    Text(groupID == nil ? "Brings in every group's reps." : "Brings in only that group's reps, plus anything for everyone.")
+                }
+
+                ForEach(folders, id: \.self) { folder in
+                    Section(folder.isEmpty ? "Uploaded" : folder) {
+                        ForEach(matching.filter { $0.folder == folder }) { workout in
+                            Button {
+                                let day = workout.day.simplified()
+                                onPick(groupID.map { day.only(groupID: $0) } ?? day)
+                                dismiss()
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(workout.name)
+                                        .foregroundStyle(.primary)
+                                    if let summary = workout.day.simplified().timedSetSummary {
+                                        Text(summary)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if matching.isEmpty {
+                    ContentUnavailableView("No Saved Workouts", systemImage: "tray", description: Text("Workouts you save or upload show up here."))
+                }
+            }
+            .searchable(text: $search, prompt: "e.g. 200m")
+            .navigationTitle("Saved Workouts")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
+    }
+
+    /// Workouts that match the search and, with a group picked, have something for that group.
+    private var matching: [WorkoutTemplate] {
+        workouts
+            .filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }
+            .filter { workout in groupID.map { workout.day.includes(groupID: $0) } ?? true }
+            .sorted { ($0.lastScheduled ?? $0.createdAt) > ($1.lastScheduled ?? $1.createdAt) }
+    }
+
+    /// Folders in the order their newest workout appears.
+    private var folders: [String] {
+        var seen: [String] = []
+        for workout in matching where !seen.contains(workout.folder) {
+            seen.append(workout.folder)
+        }
+        return seen
     }
 }
 
@@ -475,6 +729,8 @@ private struct PlannedSetEditor: View {
 /// Builds or edits a warm-up, cool-down, or drill series: its name and drills, in order.
 struct RoutineEditor: View {
     let routine: RoutineSeries?
+    /// Called with the new routine's name once it's saved, e.g. to add it to a day.
+    var onSaved: ((String) -> Void)? = nil
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -485,10 +741,11 @@ struct RoutineEditor: View {
     @State private var drills: [String]
     @State private var notes: String
 
-    init(routine: RoutineSeries?, imported: (name: String, drills: [String])? = nil) {
+    init(routine: RoutineSeries?, kind: UnitKind = .warmUp, imported: (name: String, drills: [String])? = nil, onSaved: ((String) -> Void)? = nil) {
         self.routine = routine
+        self.onSaved = onSaved
         _name = State(initialValue: imported?.name ?? routine?.name ?? "")
-        _kind = State(initialValue: routine?.kind ?? .warmUp)
+        _kind = State(initialValue: routine?.kind ?? kind)
         _drills = State(initialValue: imported?.drills ?? routine?.drills ?? [""])
         _notes = State(initialValue: routine?.notes ?? "")
     }
@@ -535,7 +792,7 @@ struct RoutineEditor: View {
                         .lineLimit(1...5)
                 }
             }
-            .navigationTitle(routine == nil ? "New Warm-up" : "Routine")
+            .navigationTitle(routine == nil ? (kind == .coolDown ? "New Cool-down" : "New Warm-up") : "Routine")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -567,12 +824,14 @@ struct RoutineEditor: View {
         } else {
             modelContext.insert(RoutineSeries(name: trimmedName, kind: kind, drills: cleanDrills, notes: notes))
         }
+        onSaved?(trimmedName)
     }
 }
 
 // MARK: - Scheduling
 
-/// Picks the date (or week) to put a plan on, and warns about anything it would replace.
+/// Picks the date (or week) to put a plan on, and which groups when it's a copy, and warns
+/// about anything it would replace.
 struct ScheduleSheet: View {
     enum Kind {
         case day
@@ -580,16 +839,31 @@ struct ScheduleSheet: View {
     }
 
     let kind: Kind
+    let title: String
+    /// Groups the coach can narrow a copy to. Empty hides the choice.
+    let groupChoices: [String]
     /// The dates the plan would fill, given the picked day (or that week's Monday).
     let plannedDates: (Date) -> [Date]
-    let onSchedule: (Date) -> Void
+    /// The picked day (or Monday), and the one group picked, or `nil` for all of them.
+    let onSchedule: (Date, String?) -> Void
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Query(sort: \EventGroup.order) private var groups: [EventGroup]
     @State private var date: Date
+    @State private var groupID: String?
 
-    init(kind: Kind, initialDate: Date? = nil, plannedDates: @escaping (Date) -> [Date], onSchedule: @escaping (Date) -> Void) {
+    init(
+        kind: Kind,
+        title: String = "Add to Calendar",
+        initialDate: Date? = nil,
+        groupChoices: [String] = [],
+        plannedDates: @escaping (Date) -> [Date],
+        onSchedule: @escaping (Date, String?) -> Void
+    ) {
         self.kind = kind
+        self.title = title
+        self.groupChoices = groupChoices
         self.plannedDates = plannedDates
         self.onSchedule = onSchedule
         _date = State(initialValue: Calendar.current.startOfDay(for: initialDate ?? .now))
@@ -610,6 +884,21 @@ struct ScheduleSheet: View {
                 } footer: {
                     if kind == .week {
                         Text("Starts Monday, \(target.formatted(.dateTime.month(.wide).day())).")
+                    } else {
+                        Text("Saved in the Library as \(PlannedDay.datePrefix(for: target)), in the \(PlanScheduler.monthFolder(for: target)) folder.")
+                    }
+                }
+
+                if groupChoices.count > 1 {
+                    Section {
+                        Picker("Which Groups", selection: $groupID) {
+                            Text("All Groups").tag(String?.none)
+                            ForEach(groupChoices, id: \.self) { id in
+                                Text(groupName(id)).tag(String?.some(id))
+                            }
+                        }
+                    } footer: {
+                        Text(groupID == nil ? "Every group's reps come along." : "Only that group's reps come along, plus anything for everyone.")
                     }
                 }
 
@@ -626,21 +915,25 @@ struct ScheduleSheet: View {
                     }
                 }
             }
-            .navigationTitle("Add to Calendar")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(replacing.isEmpty ? "Add" : "Replace") {
-                        onSchedule(target)
+                    Button(replacing.isEmpty ? "Save" : "Replace") {
+                        onSchedule(target, groupID)
                         dismiss()
                     }
                 }
             }
         }
         .presentationDetents([.large])
+    }
+
+    private func groupName(_ id: String) -> String {
+        groups.first { $0.groupID == id }?.name ?? TrainingGroup.name(for: id)
     }
 }
 
