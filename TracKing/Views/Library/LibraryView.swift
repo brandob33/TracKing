@@ -104,15 +104,6 @@ struct LibraryView: View {
                     }
                 }
 
-                if routines.isEmpty {
-                    Section {
-                    } header: {
-                        Text("Warm-ups & Routines")
-                    } footer: {
-                        Text("Warm-ups, mobility, drills, and cool-downs, each in its own section. Import your warm-up booklet, or add them one at a time.")
-                    }
-                }
-
                 // One section per kind of routine, in the order a practice runs.
                 ForEach(routineGroups, id: \.kind) { group in
                     Section {
@@ -192,7 +183,6 @@ struct LibraryView: View {
                     Menu("Add", systemImage: "plus") {
                         Button("New Week Plan", systemImage: "calendar") { sheet = .newWeek }
                         Button("New Workout", systemImage: "figure.run") { sheet = .newWorkout }
-                        Button("New Routine", systemImage: "flame") { sheet = .newRoutine }
                         Divider()
                         Button("Import from PDF", systemImage: "doc.viewfinder") { sheet = .importPDF }
                         if itemCount > 0 {
