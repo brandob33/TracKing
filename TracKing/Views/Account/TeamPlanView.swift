@@ -31,7 +31,7 @@ struct TeamPlanView: View {
                     feature("person.badge.key.fill", "Assistant coaches", "Invite coaches and choose what each can do.")
                     feature("bubble.left.and.bubble.right.fill", "Team chat", "Group chats, announcements, coach chats, photos, and videos, with youth safety built in.")
                     feature("figure.and.child.holdinghands", "Parent accounts", "Parents follow their athlete's workouts, times, and analytics. View only.")
-                    feature("chart.xyaxis.line", "Analytics and check-in flags", "Progress, on-pace rates, bests, and who's feeling low or sore.")
+                    feature("chart.xyaxis.line", "Analytics for you and your athletes", "Progress, on-pace rates, bests, and check-in flags for you. Every athlete gets their own analytics too.")
                     feature("doc.text.magnifyingglass", "AI plan uploads", "Upload the PDF you already write.")
                 }
 

@@ -34,7 +34,7 @@ struct TeamPlanPaywall: View {
         SellingPoint(systemImage: "person.3.fill", title: "Your whole roster", detail: "No 5-athlete cap. Time every sprinter, hurdler, and walk-on."),
         SellingPoint(systemImage: "person.badge.key.fill", title: "Your whole staff", detail: "Assistant coaches time their own groups on their own phones. Every time lands in one place."),
         SellingPoint(systemImage: "doc.text.magnifyingglass", title: "Upload the plan you already write", detail: "Drop in your PDF. TracKing builds the warm-ups, timed reps, and cool-downs for you."),
-        SellingPoint(systemImage: "chart.xyaxis.line", title: "Analytics that coach with you", detail: "Progress, on-pace rates, and bests for every athlete, plus flags for who's sore or feeling off."),
+        SellingPoint(systemImage: "chart.xyaxis.line", title: "Analytics for you and your athletes", detail: "You see progress, on-pace rates, and bests for everyone, plus flags for who's sore or feeling off. Every athlete gets their own analytics too, so they see themselves getting faster."),
         SellingPoint(systemImage: "bubble.left.and.bubble.right.fill", title: "Team chat, built safe for minors", detail: "Announcements, group chats, photos, and video, with youth safety rules built in."),
         SellingPoint(systemImage: "figure.and.child.holdinghands", title: "Parents in the loop", detail: "View-only parent accounts see workouts and times, so you field fewer \"how was practice?\" texts."),
     ]
