@@ -74,15 +74,11 @@ struct SetDraftSections: View {
                     }
                 }
             }
-            NumberField(title: "Distance", unit: "m", prompt: "Required", text: $draft.distanceText)
+            NumberField(title: "Distance", unit: "m", prompt: draft.label.isBlank ? "Required" : "—", text: $draft.distanceText)
             Stepper("Reps: \(draft.reps)", value: $draft.reps, in: 1...50)
             Stepper("Sets: \(draft.setCount)", value: $draft.setCount, in: 1...20)
         } header: {
             Text("Reps")
-        } footer: {
-            if !draft.hasDistanceOrName {
-                Text("Add a distance. For reps without one, give them a name under Details instead.")
-            }
         }
 
         Section {
@@ -92,89 +88,45 @@ struct SetDraftSections: View {
             }
         } header: {
             Text("Rest · Optional")
-        } footer: {
-            Text("Rest starts by itself on the Track Board when a rep ends.")
         }
 
         Section {
-            Picker("Goal Times", selection: $draft.goalMode) {
-                ForEach(GoalMode.allCases, id: \.self) { mode in
-                    Text(mode.title).tag(mode)
+            TargetFields(target: $draft.men)
+        } header: {
+            Text("Goal Times · Men · Optional")
+        }
+
+        Section {
+            Button("Copy Men's Goals to Women", systemImage: "arrow.down.doc") {
+                draft.women = draft.men
+            }
+            .disabled(draft.men == TargetDraft() || draft.women == draft.men)
+            TargetFields(target: $draft.women)
+        } header: {
+            Text("Goal Times · Women · Optional")
+        }
+
+        if draft.hasGoal {
+            Section {
+                Toggle(isOn: $draft.isPRDay) {
+                    InfoLabel(title: "PR Day", info: "Turn on when you want athletes to beat the goal. Reps faster than the goal count as on target instead of off pace.")
                 }
             }
-            .pickerStyle(.segmented)
-
-            switch draft.goalMode {
-            case .none:
-                EmptyView()
-            case .same:
-                TargetFields(target: $draft.everyone)
-            case .separate:
-                TargetFields(title: "Men", target: $draft.men)
-                TargetFields(title: "Women", target: $draft.women)
-            }
-
-            if draft.goalMode != .none {
-                Toggle("PR Day", isOn: $draft.isPRDay)
-            }
-        } header: {
-            Text("Goal Times · Optional")
-        } footer: {
-            Text(draft.goalMode == .none
-                ? draft.goalFooter
-                : draft.goalFooter + (draft.isPRDay
-                    ? " PR Day: reps faster than the goal count as on target."
-                    : " Reps faster than the goal show as off pace unless it's a PR Day."))
         }
 
         Section {
-            TextField("Name, e.g. Flys or Accelerations", text: $draft.label)
-            NumberField(title: "Intensity", unit: "%", prompt: "—", text: $draft.intensityText)
-            TextField("Surface, e.g. Grass or Track", text: $draft.surface)
+            NumberField(title: "Intensity", unit: "%", prompt: "e.g. 85", text: $draft.intensityText)
             TextField("Notes", text: $draft.notes, axis: .vertical)
                 .lineLimit(1...6)
         } header: {
             Text("Details · Optional")
+        } footer: {
+            Text("For a percentage workout, set Intensity and leave the goal times blank.")
         }
     }
 }
 
 // MARK: - Draft
-
-/// Whether a set has goal times, and whether men and women share them.
-enum GoalMode: CaseIterable {
-    case none
-    case same
-    case separate
-
-    var title: String {
-        switch self {
-        case .none: "None"
-        case .same: "Same"
-        case .separate: "Men & Women"
-        }
-    }
-
-    var footer: String {
-        switch self {
-        case .none: "Athletes can still log times without a goal."
-        case .same: "Men and women share one goal time."
-        case .separate: "Men and women each get their own goal. Leave one blank for no goal."
-        }
-    }
-}
-
-extension SetDraft {
-    /// What the goal settings mean for athletes, including the on-target window.
-    var goalFooter: String {
-        switch goalMode {
-        case .none:
-            return goalMode.footer
-        case .same, .separate:
-            return goalMode.footer + " A range like 17–18 counts 17.00 to 18.99; a single goal counts within 0.2s. Set On Target ± to use your own window."
-        }
-    }
-}
 
 /// The text fields for one goal time. Times are typed the way athletes enter them, e.g. "16.0" or "1:08.4".
 struct TargetDraft: Equatable {
@@ -236,10 +188,8 @@ struct SetDraft {
     var restText = ""
     var setRestText = ""
     var notes = ""
-    var goalMode = GoalMode.none
     /// Faster than the goal counts as on target.
     var isPRDay = false
-    var everyone = TargetDraft()
     var men = TargetDraft()
     var women = TargetDraft()
 
@@ -261,13 +211,18 @@ struct SetDraft {
         let menTarget = targets.first { $0.groupID == TrainingGroup.men.id }
         let womenTarget = targets.first { $0.groupID == TrainingGroup.women.id }
         if menTarget != nil || womenTarget != nil {
-            goalMode = .separate
             men = TargetDraft(menTarget)
             women = TargetDraft(womenTarget)
         } else if let shared = targets.first {
-            goalMode = .same
-            everyone = TargetDraft(shared)
+            // One goal for everyone fills both boxes.
+            men = TargetDraft(shared)
+            women = TargetDraft(shared)
         }
+    }
+
+    /// Whether men or women have a goal time.
+    var hasGoal: Bool {
+        !men.goalText.isBlank || !women.goalText.isBlank
     }
 
     /// A set needs a distance, or a name for reps that don't have one.
@@ -279,12 +234,7 @@ struct SetDraft {
         guard hasDistanceOrName else { return false }
         let numbersValid = [distanceText, intensityText].allSatisfy { $0.isBlank || Int($0) != nil }
         let restValid = [restText, setRestText].allSatisfy { $0.isBlank || TimeFormatting.parse($0) != nil }
-        let goalsValid = switch goalMode {
-        case .none: true
-        case .same: everyone.isValid
-        case .separate: men.isValid && women.isValid
-        }
-        return numbersValid && restValid && goalsValid
+        return numbersValid && restValid && men.isValid && women.isValid
     }
 
     func apply(to workoutSet: WorkoutSet) {
@@ -297,12 +247,11 @@ struct SetDraft {
         workoutSet.restSeconds = Self.seconds(restText)
         workoutSet.setRestSeconds = setCount > 1 ? Self.seconds(setRestText) : 0
         workoutSet.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
-        workoutSet.isPRDay = isPRDay
-        workoutSet.targets = switch goalMode {
-        case .none: []
-        case .same: [everyone.target(for: nil)].compactMap(\.self)
-        case .separate: [men.target(for: TrainingGroup.men.id), women.target(for: TrainingGroup.women.id)].compactMap(\.self)
-        }
+        workoutSet.isPRDay = hasGoal && isPRDay
+        // The same goal in both boxes is saved once, for everyone.
+        workoutSet.targets = men == women
+            ? [men.target(for: nil)].compactMap(\.self)
+            : [men.target(for: TrainingGroup.men.id), women.target(for: TrainingGroup.women.id)].compactMap(\.self)
     }
 
     /// Rest typed as "4:00" or "90", in whole seconds.
@@ -343,33 +292,80 @@ private struct NumberField: View {
 /// A time field typed like "4:00" or "16.5".
 private struct TimeField: View {
     let title: String
+    var info: String? = nil
     let prompt: String
     @Binding var text: String
 
     var body: some View {
-        LabeledContent(title) {
+        LabeledContent {
             TextField(title, text: $text, prompt: Text(prompt))
                 .keyboardType(.numbersAndPunctuation)
                 .multilineTextAlignment(.trailing)
                 .monospacedDigit()
+        } label: {
+            if let info {
+                InfoLabel(title: title, info: info)
+            } else {
+                Text(title)
+            }
         }
     }
 }
 
-/// Goal, optional upper end of a range, and optional pace per 100m.
+/// Goal, optional upper end of a range, optional pace per 100m, and the on-target window.
 private struct TargetFields: View {
-    var title: String?
     @Binding var target: TargetDraft
 
     var body: some View {
-        if let title {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-        }
         TimeField(title: "Goal", prompt: "e.g. 16.0", text: $target.goalText)
-        TimeField(title: "Up To (Range)", prompt: "Optional", text: $target.maxText)
-        TimeField(title: "Pace /100m", prompt: "Optional", text: $target.paceText)
-        TimeField(title: "On Target ±", prompt: target.maxText.isBlank ? "0.2" : "Top second", text: $target.windowText)
+        TimeField(
+            title: "Up To (Range)",
+            info: "Makes the goal a range. Goal 17 up to 18 counts anything from 17.00 to 18.99 as on target.",
+            prompt: "Optional",
+            text: $target.maxText
+        )
+        TimeField(
+            title: "Pace /100m",
+            info: "For longer reps: the pace per 100m athletes should hold, e.g. 16.0 for a 300m in 48.0.",
+            prompt: "Optional",
+            text: $target.paceText
+        )
+        TimeField(
+            title: "On Target ±",
+            info: "How close to the goal counts as on target, in seconds either side. Leave blank for 0.2s, or the top second of a range.",
+            prompt: target.maxText.isBlank ? "0.2" : "Top second",
+            text: $target.windowText
+        )
+    }
+}
+
+/// A field's name with an ⓘ the coach can tap for a short explanation.
+struct InfoLabel: View {
+    let title: String
+    let info: String
+
+    @State private var isShowingInfo = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title)
+            Button {
+                isShowingInfo = true
+            } label: {
+                Image(systemName: "info.circle")
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("About \(title)")
+            .popover(isPresented: $isShowingInfo) {
+                Text(info)
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 280)
+                    .padding()
+                    .presentationCompactAdaptation(.popover)
+            }
+        }
     }
 }
 
