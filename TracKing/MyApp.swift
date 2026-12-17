@@ -27,9 +27,19 @@ import GoogleSignIn
     var body: some Scene {
         WindowGroup {
             ContentView()
+                // Invite links (trackingreps.com/join) wait until the join screen can use them.
                 // Google's sign-in sheet hands its result back through the app's URL scheme.
                 .onOpenURL { url in
-                    GIDSignIn.sharedInstance.handle(url)
+                    if let invite = InviteLink.parse(url) {
+                        InviteLink.savePending(invite)
+                    } else {
+                        GIDSignIn.sharedInstance.handle(url)
+                    }
+                }
+                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                    if let url = activity.webpageURL, let invite = InviteLink.parse(url) {
+                        InviteLink.savePending(invite)
+                    }
                 }
         }
         .modelContainer(for: SampleData.modelTypes)

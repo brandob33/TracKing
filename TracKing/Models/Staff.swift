@@ -140,6 +140,17 @@ final class StaffModel {
         try await teamRef.collection("members").document(athlete.id).updateData(["status": FieldValue.delete()])
     }
 
+    /// Lets every waiting athlete in at once. Firestore batches hold up to 500 writes.
+    func approveAll() async throws {
+        for chunk in stride(from: 0, to: pendingAthletes.count, by: 450).map({ Array(pendingAthletes[$0..<min($0 + 450, pendingAthletes.count)]) }) {
+            let batch = db.batch()
+            for athlete in chunk {
+                batch.updateData(["status": FieldValue.delete()], forDocument: teamRef.collection("members").document(athlete.id))
+            }
+            try await batch.commit()
+        }
+    }
+
     func decline(_ athlete: Person) async throws {
         try await remove(athlete)
     }

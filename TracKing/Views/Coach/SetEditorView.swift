@@ -348,7 +348,10 @@ struct InfoLabel: View {
 
     var body: some View {
         HStack(spacing: 6) {
+            // The label keeps its full width; the field next to it shrinks instead.
             Text(title)
+                .lineLimit(1)
+                .fixedSize()
             Button {
                 isShowingInfo = true
             } label: {
@@ -358,11 +361,15 @@ struct InfoLabel: View {
             .buttonStyle(.borderless)
             .accessibilityLabel("About \(title)")
             .popover(isPresented: $isShowingInfo) {
+                // A fixed width, then as tall as the text needs, so no line is cut off.
                 Text(info)
                     .font(.callout)
+                    .lineLimit(nil)
+                    .multilineTextAlignment(.leading)
+                    .frame(width: 260, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 280)
-                    .padding()
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
                     .presentationCompactAdaptation(.popover)
             }
         }

@@ -145,7 +145,7 @@ private struct InviteCoachView: View {
     @State private var errorMessage: String?
 
     static func shareText(code: String, teamName: String) -> String {
-        "You're invited to coach \(teamName) on TracKing. Sign up as a coach, tap Join as Coach, and enter \(code). This invite works once and expires in 7 days."
+        InviteLink.coachShareText(teamName: teamName, code: code)
     }
 
     var body: some View {
@@ -329,6 +329,21 @@ struct AthleteJoiningView: View {
                     if let expiresAt = team.joinCodeExpiresAt {
                         LabeledContent(team.isJoinCodeExpired ? "Expired" : "Expires", value: expiresAt.formatted(date: .abbreviated, time: .omitted))
                     }
+                    ShareLink(
+                        item: InviteLink.teamShareText(teamName: team.name, code: team.joinCode, expiresAt: team.joinCodeExpiresAt),
+                        subject: Text("Join \(team.name) on TracKing")
+                    ) {
+                        Label("Share Invite Link", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(team.isJoinCodeExpired)
+                    Button("Copy Link", systemImage: "link") {
+                        UIPasteboard.general.url = InviteLink.url(.team, code: team.joinCode)
+                    }
+                    .disabled(team.isJoinCodeExpired)
+                } footer: {
+                    Text(team.isJoinCodeExpired
+                        ? "This code has expired, so its link doesn't work either. Make a new code below."
+                        : "The link opens TracKing with your code filled in. Without the app, it shows the code and where to get TracKing.")
                 }
 
                 Section {

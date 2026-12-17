@@ -125,10 +125,10 @@ struct CoachView: View {
                         .padding(.vertical, 4)
                         if let team = auth.team {
                             ShareLink(
-                                item: "Join \(team.name) on TracKing with the code \(team.joinCode).",
+                                item: InviteLink.teamShareText(teamName: team.name, code: team.joinCode, expiresAt: team.joinCodeExpiresAt),
                                 subject: Text("Join \(team.name) on TracKing")
                             ) {
-                                Label("Share Code \(team.joinCode)", systemImage: "square.and.arrow.up")
+                                Label("Share Invite Link", systemImage: "square.and.arrow.up")
                             }
                         }
                     }
@@ -374,6 +374,12 @@ private struct JoinRequestsSection: View {
 
     var body: some View {
         Section {
+            if staff.pendingAthletes.count > 1 {
+                Button("Approve All \(staff.pendingAthletes.count)", systemImage: "checkmark.circle.fill") {
+                    run { try await staff.approveAll() }
+                }
+                .fontWeight(.semibold)
+            }
             ForEach(staff.pendingAthletes) { athlete in
                 HStack {
                     Text(athlete.name)
@@ -391,7 +397,7 @@ private struct JoinRequestsSection: View {
             if let errorMessage {
                 Text(errorMessage).foregroundStyle(.red)
             } else {
-                Text("They used your team code. Approve only athletes you know.")
+                Text("They used your team code or invite link. Approve only athletes you know. If you added them by name, they can claim it once they're in, and keep their times.")
             }
         }
     }

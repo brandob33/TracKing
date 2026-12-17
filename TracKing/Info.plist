@@ -12,6 +12,14 @@
 				<string>com.googleusercontent.apps.775488431646-vea8btbmtv970n22676r9d8qou2lo4r2</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>Invite Links</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>trackingreps</string>
+			</array>
+		</dict>
 	</array>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>TracKing uses your approximate location to show the weather at practice and save the temperature and wind with each rep. Your location is only used to get the forecast and is never saved.</string>
