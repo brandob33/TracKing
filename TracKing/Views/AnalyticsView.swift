@@ -105,6 +105,7 @@ struct CoachAnalyticsView: View {
                     }
                 }
             }
+            .appListStyle()
             .navigationTitle("Analytics")
             .navigationBarTitleDisplayMode(sectionPicker == nil ? .automatic : .inline)
             .toolbar {
@@ -205,25 +206,30 @@ struct AthleteAnalyticsList: View {
             )
         } else {
             ScrollView {
-                VStack(alignment: .leading, spacing: Space.s1 + Space.half) {
-                    Picker("Page", selection: $page) {
-                        ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    ModeSwitcher(selection: $page, options: Page.allCases, title: \.rawValue)
+                        .padding(.bottom, Space.s1)
 
-                    switch page {
-                    case .overview:
-                        OverviewPage(analytics: analytics, isOwn: isOwn)
-                    case .progress:
-                        ProgressPage(analytics: analytics)
-                    case .pace:
-                        PacePage(analytics: analytics, isOwn: isOwn)
+                    Group {
+                        switch page {
+                        case .overview:
+                            OverviewPage(analytics: analytics, isOwn: isOwn)
+                        case .progress:
+                            ProgressPage(analytics: analytics)
+                        case .pace:
+                            PacePage(analytics: analytics, isOwn: isOwn)
+                        }
                     }
+                    .id(page)
+                    .transition(.settle)
                 }
-                .padding(.horizontal)
-                .padding(.bottom, Space.s3)
+                .padding(.horizontal, Space.screen)
+                .padding(.top, Space.s1)
+                .padding(.bottom, Space.s4)
+                .animation(Motion.page, value: page)
             }
-            .background(Theme.screen)
+            .scrollIndicators(.hidden)
+            .screenBackground()
         }
     }
 }
@@ -426,7 +432,7 @@ private struct BestRow: View {
                     .foregroundStyle(Theme.goldText)
                     .padding(.horizontal, Space.s1)
                     .padding(.vertical, 2)
-                    .background(Theme.gold.opacity(0.2), in: .capsule)
+                    .background(Theme.accentWash, in: .capsule)
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
@@ -872,7 +878,7 @@ private struct ConditionsBadge: View {
             .foregroundStyle(Theme.goldText)
             .padding(.horizontal, Space.s1)
             .padding(.vertical, 2)
-            .background(Theme.gold.opacity(0.16), in: .capsule)
+            .background(Theme.accentWash, in: .capsule)
             .accessibilityLabel(conditions.noteText ?? "")
     }
 }

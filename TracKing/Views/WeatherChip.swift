@@ -30,7 +30,7 @@ struct WeatherChip: View {
                     .monospacedDigit()
                     .padding(.horizontal, Space.s1)
                     .padding(.vertical, Space.half)
-                    .background(.thinMaterial, in: .capsule)
+                    .background(Theme.card, in: .capsule)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(accessibilityText(current))

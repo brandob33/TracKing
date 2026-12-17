@@ -572,10 +572,12 @@ private struct RoleChoice: View {
             .padding(Space.s2)
             .cardSurface()
             .overlay {
-                RoundedRectangle(cornerRadius: 16)
-                    .strokeBorder(isSelected ? Theme.blue : .clear, lineWidth: 2)
+                RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
+                    .strokeBorder(Theme.accent, lineWidth: 2)
+                    .opacity(isSelected ? 1 : 0)
             }
-            .contentShape(.rect(cornerRadius: 16))
+            .animation(Motion.state, value: isSelected)
+            .contentShape(.rect(cornerRadius: Theme.cardRadius))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])

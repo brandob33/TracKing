@@ -138,6 +138,7 @@ struct ProfileView: View {
                     DeleteAccountButton()
                 }
             }
+            .appListStyle()
             .navigationTitle("Profile")
             .sheet(isPresented: $isJoiningTeam) {
                 TeamSetupView { isJoiningTeam = false }

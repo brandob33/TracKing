@@ -45,7 +45,7 @@ nonisolated enum Theme {
     static let card = Color(light: 0xFFFFFF, dark: 0x1C1C1E)
     /// A step below the card, for things grouped inside a card: a clock well, a time cell,
     /// a quiet button. Also used for quiet chips on the screen.
-    static let sunken = Color(light: 0xF2F2F7, dark: 0x2C2C2E)
+    static let sunken = Color(light: 0xEBEBF0, dark: 0x2C2C2E)
     /// Quiet button and chip fills. The same as `sunken`.
     static let quietFill = sunken
     /// A divider, used sparingly: inside long lists, never around cards.

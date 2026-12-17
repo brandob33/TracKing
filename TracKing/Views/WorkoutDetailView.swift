@@ -369,7 +369,7 @@ private struct RepTimeRow: View {
                 .focused(focus, equals: key)
                 .frame(width: 88)
                 .padding(.vertical, Space.s1)
-                .background(.fill.tertiary, in: .rect(cornerRadius: 8))
+                .sunkenSurface()
             }
 
             if restSeconds > 0, !isViewOnly {

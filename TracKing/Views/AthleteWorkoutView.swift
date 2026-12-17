@@ -37,27 +37,30 @@ struct AthleteWorkoutView: View {
         VStack(spacing: 0) {
             // A parent sees the plan and times, but doesn't time or log anything.
             if !isViewOnly {
-                Picker("View", selection: $mode) {
-                    ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal)
-                .padding(.bottom, Space.s1)
+                ModeSwitcher(selection: $mode, options: Mode.allCases, title: \.rawValue)
+                    .padding(.horizontal, Space.screen)
+                    .padding(.top, Space.s1)
+                    .padding(.bottom, Space.s1)
             }
 
-            switch mode {
-            case .timing:
-                if let athlete {
-                    SelfTimingView(session: GroupSession(workout: workout, personalAthlete: athlete))
-                } else {
-                    ContentUnavailableView("No Profile", systemImage: "person.crop.circle.badge.questionmark")
-                        .frame(maxHeight: .infinity)
+            ZStack {
+                switch mode {
+                case .timing:
+                    if let athlete {
+                        SelfTimingView(session: GroupSession(workout: workout, personalAthlete: athlete))
+                            .transition(.settle)
+                    } else {
+                        ContentUnavailableView("No Profile", systemImage: "person.crop.circle.badge.questionmark")
+                            .frame(maxHeight: .infinity)
+                    }
+                case .plan:
+                    WorkoutDetailView(workout: workout)
+                        .transition(.settle)
                 }
-            case .plan:
-                WorkoutDetailView(workout: workout)
             }
+            .frame(maxHeight: .infinity, alignment: .top)
         }
-        .background(Color.screenBackground)
+        .screenBackground()
         .navigationTitle("Session \(workout.sessionNumber)")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -129,13 +132,12 @@ private struct SelfTimingView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: Space.s2) {
+            VStack(spacing: Space.s3) {
                 VStack(alignment: .leading, spacing: Space.half) {
+                    Text(session.workout.date, format: .dateTime.weekday(.wide).month(.wide).day())
+                        .capsLabel()
                     Text(session.workout.title)
                         .font(.screenTitle)
-                    Text(session.workout.date, format: .dateTime.weekday(.wide).month(.wide).day())
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -153,13 +155,17 @@ private struct SelfTimingView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, Space.half)
+                        .padding(.top, -Space.s1)
 
                     YourReps(session: session)
                 }
             }
-            .padding(.horizontal)
-            .padding(.bottom, Space.s3)
+            .padding(.horizontal, Space.screen)
+            .padding(.top, Space.s1)
+            .padding(.bottom, Space.s4)
         }
+        .scrollIndicators(.hidden)
         .keepsScreenAwake()
         .onAppear {
             // An athlete timing themselves can use the volume buttons for GO and Finish.
@@ -185,8 +191,7 @@ private struct YourReps: View {
         let isRunning = board.lane(session.id).isRunning
 
         VStack(alignment: .leading, spacing: Space.s1) {
-            Text("Your Reps")
-                .font(.cardTitle)
+            SectionHeader("Your Reps")
 
             VStack(spacing: 0) {
                 ForEach(Array(session.repSequence.enumerated()), id: \.offset) { index, rep in
@@ -221,24 +226,22 @@ private struct YourReps: View {
                                     .fontWeight(.semibold)
                                     .monospacedDigit()
                             } else if rep == current {
-                                Text("Up next")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.tint)
+                                Chip(text: "Up next", isAccent: true)
                             } else {
                                 Text("—")
                                     .foregroundStyle(.tertiary)
                             }
                         }
                         .padding(.horizontal, Space.s2)
-                        .padding(.vertical, Space.s1)
+                        .padding(.vertical, Space.s1 + Space.half)
                         .contentShape(.rect)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableStyle())
                     .disabled(isRunning)
                     .accessibilityHint("Makes this your next rep")
 
                     if index < session.repSequence.count - 1 {
-                        Divider().padding(.leading, 50)
+                        Divider().overlay(Theme.hairline).padding(.leading, 56)
                     }
                 }
             }
@@ -267,8 +270,8 @@ struct BestBadge: View {
             .font(.caption2.weight(.bold))
             .padding(.horizontal, Space.s1)
             .padding(.vertical, Space.half)
-            .foregroundStyle(Theme.navy)
-            .background(Theme.gold, in: .capsule)
+            .foregroundStyle(Theme.accent)
+            .background(Theme.accentWash, in: .capsule)
             .accessibilityLabel("Your fastest at this distance")
     }
 }

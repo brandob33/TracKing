@@ -267,7 +267,7 @@ struct ChatThreadView: View {
                     .lineLimit(1...5)
                     .padding(.horizontal, Space.s2)
                     .padding(.vertical, Space.s1)
-                    .background(.fill.tertiary, in: .rect(cornerRadius: 20))
+                    .background(Theme.sunken, in: .rect(cornerRadius: 20, style: .continuous))
                 Button {
                     send(model: model)
                 } label: {
@@ -558,7 +558,7 @@ private struct MessageBubble: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, Space.s1 + Space.half)
                         .padding(.vertical, Space.s1)
-                        .background(.fill.quaternary, in: .rect(cornerRadius: 18))
+                        .background(Theme.sunken.opacity(0.6), in: .rect(cornerRadius: 18, style: .continuous))
                 } else {
                 VStack(alignment: isMine ? .trailing : .leading, spacing: Space.half) {
                     if message.isUrgent {
@@ -961,8 +961,7 @@ private struct ScheduledBubble: View {
                     .foregroundStyle(.primary)
                     .padding(.horizontal, Space.s1 + Space.half)
                     .padding(.vertical, Space.s1)
-                    .background(.fill.tertiary, in: .rect(cornerRadius: 18))
-                    .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.blue.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4])))
+                    .background(Theme.accentWash, in: .rect(cornerRadius: 18, style: .continuous))
                 Label("Sends at \(message.sendAt.formatted(date: .omitted, time: .shortened))", systemImage: "clock")
                     .font(.caption2)
                     .foregroundStyle(.secondary)

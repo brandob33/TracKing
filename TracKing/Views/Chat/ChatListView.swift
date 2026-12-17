@@ -137,6 +137,7 @@ struct ChatListView: View {
                     )
                 }
             }
+            .appListStyle()
             .navigationTitle("Chat")
             .searchable(text: $search, prompt: store.isCoach ? "Search chats and athletes" : "Search chats")
             .navigationDestination(for: String.self) { chatID in
@@ -346,9 +347,10 @@ private struct ChatRow: View {
         HStack(alignment: .top, spacing: Space.s1 + Space.half) {
             Image(systemName: chat.isArchived ? "archivebox.fill" : chat.isCoachesChat ? "person.2.fill" : chat.isDirect ? "person.fill" : chat.isAnnouncement ? "megaphone.fill" : "bubble.left.and.bubble.right.fill")
                 .font(.body)
-                .foregroundStyle(.white)
-                .frame(width: 40, height: 40)
-                .background(chat.isArchived ? Color.gray : (chat.isDirect || chat.isCoachesChat) ? Theme.goldText : chat.isAnnouncement ? Theme.navy : Theme.blue, in: .circle)
+                // Neutral avatars; the accent is saved for unread.
+                .foregroundStyle(isUnread ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.secondary))
+                .frame(width: 44, height: 44)
+                .background(isUnread ? Theme.accentWash : Theme.sunken, in: .circle)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Space.half) {
                 HStack(alignment: .firstTextBaseline) {

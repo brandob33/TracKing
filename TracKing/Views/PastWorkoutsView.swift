@@ -62,6 +62,7 @@ struct PastWorkoutsView: View {
                     )
                 }
             }
+            .appListStyle()
             .navigationTitle("History")
             .toolbar {
                 ToolbarItem(placement: .principal) {
@@ -181,6 +182,7 @@ struct PastWorkoutDetailView: View {
                 }
             }
         }
+        .appListStyle()
         .navigationTitle("Session \(workout.sessionNumber)")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

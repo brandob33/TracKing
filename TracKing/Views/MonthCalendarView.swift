@@ -68,23 +68,21 @@ struct MonthCalendarView: View {
         let hasWorkout = workoutDays.contains(date)
 
         return Button {
-            selectedDate = date
+            withAnimation(Motion.state) { selectedDate = date }
         } label: {
             VStack(spacing: Space.half) {
                 Text(date, format: .dateTime.day())
                     .font(.body.weight(isToday || isSelected ? .bold : .regular))
-                    .foregroundStyle(isSelected ? Color.white : (isToday ? Theme.blue : Color.primary))
-                    .frame(width: 34, height: 34)
+                    .foregroundStyle(isSelected ? Color.white : (isToday ? Theme.accent : Color.primary))
+                    .frame(width: 36, height: 36)
                     .background {
                         if isSelected {
-                            Circle().fill(Theme.finishFill)
-                        } else if isToday {
-                            Circle().strokeBorder(Theme.blue, lineWidth: 1.5)
+                            Circle().fill(Theme.accentFill)
                         }
                     }
                 Circle()
-                    .fill(hasWorkout ? Theme.blue : Color.clear)
-                    .frame(width: 5, height: 5)
+                    .fill(hasWorkout ? Theme.faintInk : Color.clear)
+                    .frame(width: 4, height: 4)
             }
             .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(.rect)

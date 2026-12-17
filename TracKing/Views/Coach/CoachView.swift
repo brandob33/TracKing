@@ -157,6 +157,7 @@ struct CoachView: View {
                     }
                 }
             }
+            .appListStyle()
             .navigationTitle("Team")
             .navigationBarTitleDisplayMode(sectionPicker == nil ? .automatic : .inline)
 

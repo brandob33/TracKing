@@ -145,6 +145,7 @@ struct LibraryView: View {
                     }
                 }
             }
+            .appListStyle()
             .navigationTitle("Library")
             .navigationDestination(for: LibraryFolder.self) { folder in
                 LibraryFolderView(folder: folder)

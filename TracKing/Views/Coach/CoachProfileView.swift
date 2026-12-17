@@ -149,6 +149,7 @@ struct CoachProfileView: View {
                     DeleteAccountButton()
                 }
             }
+            .appListStyle()
             .navigationTitle("Profile")
             .sheet(isPresented: $isShowingPlans) {
                 TeamPlanView()

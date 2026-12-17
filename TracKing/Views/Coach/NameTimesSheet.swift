@@ -183,7 +183,7 @@ private struct NamedTimeRow: View {
                         .padding(.horizontal, Space.s2)
                         .padding(.vertical, Space.s1)
                         .frame(minWidth: 90)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.onInk)
                         .background(Theme.finishFill, in: .capsule)
                 }
                 .buttonStyle(.plain)
@@ -191,22 +191,20 @@ private struct NamedTimeRow: View {
             } else {
                 Text(isNext ? "Next" : "Open")
                     .font(.subheadline)
-                    .foregroundStyle(isNext ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                    .foregroundStyle(isNext ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.tertiary))
                     .padding(.horizontal, Space.s2)
                     .padding(.vertical, Space.s1)
-                    .overlay {
-                        Capsule().strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [5]))
-                            .foregroundStyle(isNext ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
-                    }
+                    .background(isNext ? Theme.accentWash : Theme.sunken, in: .capsule)
             }
         }
-        .padding()
+        .padding(Space.card)
         .cardSurface()
         .overlay {
-            if isNext {
-                RoundedRectangle(cornerRadius: 16).strokeBorder(.tint, lineWidth: 2)
-            }
+            RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
+                .strokeBorder(Theme.accent, lineWidth: 2)
+                .opacity(isNext ? 1 : 0)
         }
+        .animation(Motion.state, value: isNext)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Place \(place), \(TimeFormatting.stopwatch(seconds)), \(athlete?.name ?? "open")")
     }
