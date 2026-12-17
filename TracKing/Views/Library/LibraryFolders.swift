@@ -253,7 +253,7 @@ struct LibraryFolderView: View {
     }
 
     var body: some View {
-        List {
+        List { Group {
             if let repeatedCount {
                 Section {
                     Label(repeatedCount == 1 ? "1 plan is on the calendar again." : "\(repeatedCount) plans are on the calendar again.", systemImage: "checkmark.circle.fill")
@@ -301,6 +301,9 @@ struct LibraryFolderView: View {
                 }
             }
         }
+        .listRowBackground(Theme.card)
+        }
+        .themedList()
         .overlay {
             if weeks.isEmpty && workouts.isEmpty {
                 if groupFilter.isEmpty {
@@ -413,7 +416,7 @@ private struct FolderScheduleSheet: View {
         let count = weeks.count + workouts.count
 
         NavigationStack {
-            Form {
+            Form { Group {
                 Section {
                     DatePicker("First week", selection: $start, displayedComponents: .date)
                         .datePickerStyle(.graphical)
@@ -436,6 +439,9 @@ private struct FolderScheduleSheet: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle("Schedule Folder")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

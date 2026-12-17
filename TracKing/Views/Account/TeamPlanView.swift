@@ -9,12 +9,13 @@ struct TeamPlanView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var isManaging = false
     @State private var isRedeeming = false
+    @State private var isShowingPitch = false
 
     private var isHeadCoach: Bool { auth.access.isHeadCoach }
 
     var body: some View {
         NavigationStack {
-            List {
+            List { Group {
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("TracKing Team")
@@ -49,6 +50,10 @@ struct TeamPlanView: View {
                         }
                     }
                 } else if isHeadCoach {
+                    Section {
+                        Button("See Everything You Get", systemImage: "crown.fill") { isShowingPitch = true }
+                            .fontWeight(.semibold)
+                    }
                     purchaseSection
                 } else {
                     Section {
@@ -63,6 +68,9 @@ struct TeamPlanView: View {
                     }
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle("Plans")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -71,6 +79,7 @@ struct TeamPlanView: View {
                 }
             }
             .manageSubscriptionsSheet(isPresented: $isManaging)
+            .sheet(isPresented: $isShowingPitch) { TeamPlanPaywall() }
             // Founding-team prices and free codes for coaches are App Store offer codes. A
             // redeemed code arrives as a normal purchase (TeamSubscription's Transaction.updates).
             .offerCodeRedemption(isPresented: $isRedeeming) { _ in
@@ -169,6 +178,7 @@ struct TeamPlanView: View {
 /// A short "this is part of the Team plan" note with a button to see the plans.
 struct TeamPlanPrompt: View {
     let message: String
+    @Environment(AuthModel.self) private var auth
     @State private var isShowingPlans = false
 
     var body: some View {
@@ -181,7 +191,12 @@ struct TeamPlanPrompt: View {
         }
         .padding()
         .sheet(isPresented: $isShowingPlans) {
-            TeamPlanView()
+            // A head coach on Free gets the full pitch; everyone else sees the plans.
+            if auth.access.isHeadCoach && auth.team?.isOnTeamPlan != true {
+                TeamPlanPaywall()
+            } else {
+                TeamPlanView()
+            }
         }
     }
 }

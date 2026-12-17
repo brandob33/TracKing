@@ -15,9 +15,12 @@ struct SplitOffSheet: View {
 
     var body: some View {
         NavigationStack {
-            List(session.athletes, id: \.athleteID, selection: $selection) { athlete in
+            List(session.athletes, id: \.athleteID, selection: $selection) { athlete in Group {
                 Text(athlete.name.isEmpty ? "Unnamed Athlete" : athlete.name)
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .environment(\.editMode, .constant(.active))
             .navigationTitle("Time Separately")
             .navigationBarTitleDisplayMode(.inline)

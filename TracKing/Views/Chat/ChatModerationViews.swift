@@ -8,7 +8,7 @@ struct ChatReportsView: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        List {
+        List { Group {
             if let errorMessage {
                 Section {
                     Text(errorMessage).foregroundStyle(.red)
@@ -43,6 +43,9 @@ struct ChatReportsView: View {
                 }
             }
         }
+        .listRowBackground(Theme.card)
+        }
+        .themedList()
         .overlay {
             if model.reports.isEmpty {
                 ContentUnavailableView("No Open Reports", systemImage: "checkmark.shield", description: Text("Messages your athletes or coaches report show up here."))
@@ -70,7 +73,7 @@ struct BlockedPeopleView: View {
     @Environment(ChatStore.self) private var store
 
     var body: some View {
-        List {
+        List { Group {
             ForEach(auth.blockedIDs.sorted(), id: \.self) { id in
                 HStack {
                     Text(store.members[id]?.displayName ?? "Someone no longer on the team")
@@ -82,6 +85,9 @@ struct BlockedPeopleView: View {
                 }
             }
         }
+        .listRowBackground(Theme.card)
+        }
+        .themedList()
         .overlay {
             if auth.blockedIDs.isEmpty {
                 ContentUnavailableView("No One Blocked", systemImage: "hand.raised", description: Text("Long-press someone's message in a chat to block them. You won't see their messages, and they aren't told."))

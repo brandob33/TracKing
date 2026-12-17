@@ -26,7 +26,7 @@ struct CoachProfileView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 Section {
                     HStack(spacing: 16) {
                         Text(initials)
@@ -149,6 +149,9 @@ struct CoachProfileView: View {
                     DeleteAccountButton()
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle("Profile")
             .sheet(isPresented: $isShowingPlans) {
                 TeamPlanView()

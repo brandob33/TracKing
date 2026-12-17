@@ -43,7 +43,7 @@ struct CoachAnalyticsView: View {
         let rows = selectedDistance.map { Leaderboard.rows(at: $0, athletes: roster, results: results) } ?? []
 
         NavigationStack {
-            List {
+            List { Group {
                 Section {
                     NavigationLink {
                         CheckInFlagsView(athletes: roster, checkIns: checkIns)
@@ -105,6 +105,9 @@ struct CoachAnalyticsView: View {
                     }
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle("Analytics")
             .navigationBarTitleDisplayMode(sectionPicker == nil ? .automatic : .inline)
             .toolbar {

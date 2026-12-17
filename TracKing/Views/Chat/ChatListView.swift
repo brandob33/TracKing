@@ -76,7 +76,7 @@ struct ChatListView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            List {
+            List { Group {
                 if store.isCoach && store.isActive {
                     Picker("Show", selection: $filter) {
                         ForEach(ChatFilter.allCases) { Text($0.rawValue).tag($0) }
@@ -118,6 +118,9 @@ struct ChatListView: View {
                     }
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .overlay {
                 if !store.isActive {
                     ContentUnavailableView(
@@ -267,7 +270,7 @@ private struct NewDirectMessageView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            List { Group {
                 if let errorMessage {
                     Text(errorMessage).foregroundStyle(.red)
                 }
@@ -297,6 +300,9 @@ private struct NewDirectMessageView: View {
                     }
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .overlay {
                 if store.directMessagePeople.isEmpty {
                     ContentUnavailableView(
@@ -432,7 +438,7 @@ struct ChatEditorView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 Section {
                     TextField("Chat Name", text: $draft.name)
                     Picker("Type", selection: $draft.isAnnouncement) {
@@ -502,6 +508,9 @@ struct ChatEditorView: View {
                     }
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle(isNew ? "New Chat" : "Edit Chat")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

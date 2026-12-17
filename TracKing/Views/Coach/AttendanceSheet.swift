@@ -100,6 +100,7 @@ struct AttendanceSheet: View {
                     }
                 }
             }
+            .themedList()
             .navigationTitle("Attendance")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

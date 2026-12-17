@@ -68,7 +68,7 @@ struct WeekPlanEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 Section {
                     ForEach(days.indices, id: \.self) { index in
                         NavigationLink {
@@ -110,6 +110,9 @@ struct WeekPlanEditor: View {
                     Text("Without a name, the week is saved as \"Week of\" its Monday.")
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle(navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -301,7 +304,7 @@ struct DayPlanEditor<Extra: View>: View {
     }
 
     var body: some View {
-        Form {
+        Form { Group {
             Section {
                 Button(day.isEmpty ? "Start from a Saved Workout…" : "Replace with a Saved Workout…", systemImage: "tray.and.arrow.down") {
                     isPickingSaved = true
@@ -345,6 +348,9 @@ struct DayPlanEditor<Extra: View>: View {
 
             extra
         }
+        .listRowBackground(Theme.card)
+        }
+        .themedList()
         .navigationTitle(heading)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $editingSet) { editing in
@@ -530,7 +536,7 @@ private struct SavedWorkoutPicker: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            List { Group {
                 Section {
                     Picker("Which Group", selection: $groupID) {
                         Text("All Groups").tag(String?.none)
@@ -568,6 +574,9 @@ private struct SavedWorkoutPicker: View {
                     ContentUnavailableView("No Saved Workouts", systemImage: "tray", description: Text("Workouts you save or upload show up here."))
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .searchable(text: $search, prompt: "e.g. 200m")
             .navigationTitle("Saved Workouts")
             .navigationBarTitleDisplayMode(.inline)
@@ -701,9 +710,12 @@ private struct PlannedSetEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 SetDraftSections(draft: $draft, groupID: $plannedSet.groupID)
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle(isNew ? "New Timed Reps" : "Edit Timed Reps")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -761,7 +773,7 @@ struct RoutineEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 Section {
                     TextField("Name, e.g. Warm Up Series A", text: $name)
                     Picker("Type", selection: $kind) {
@@ -792,6 +804,9 @@ struct RoutineEditor: View {
                         .lineLimit(1...5)
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle(routine == nil ? (kind == .coolDown ? "New Cool-down" : "New Warm-up") : "Routine")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -877,7 +892,7 @@ struct ScheduleSheet: View {
         let replacing = PlanScheduler.existingWorkouts(on: plannedDates(target), in: modelContext)
 
         NavigationStack {
-            Form {
+            Form { Group {
                 Section {
                     DatePicker(kind == .week ? "Week of" : "Date", selection: $date, displayedComponents: .date)
                         .datePickerStyle(.graphical)
@@ -915,6 +930,9 @@ struct ScheduleSheet: View {
                     }
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

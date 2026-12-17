@@ -411,7 +411,7 @@ struct YouthProtectionsView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            List { Group {
                 Section {
                     ForEach(YouthProtections.items, id: \.title) { item in
                         Label {
@@ -431,6 +431,9 @@ struct YouthProtectionsView: View {
                     Text("High school teams use these for every athlete. They follow U.S. Center for SafeSport and high school federation guidance for coaches.")
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle("For Athletes Under 18")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

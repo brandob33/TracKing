@@ -18,7 +18,7 @@ struct ParentProfileView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 Section {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(auth.account?.name ?? "Parent")
@@ -87,6 +87,9 @@ struct ParentProfileView: View {
                     DeleteAccountButton()
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle("Profile")
             .sheet(isPresented: $isAddingAthlete) {
                 AddAthleteView()
@@ -126,7 +129,7 @@ struct InviteParentView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 Section {
                     if let code {
                         Text(code)
@@ -147,6 +150,9 @@ struct InviteParentView: View {
                     Text("Your parent or guardian downloads TracKing, picks I'm a parent, and enters this code. It works once and expires in 7 days. They'll see \(athleteName == "you" ? "your" : athleteName + "'s") workouts, times, and team announcements, and can't change anything.")
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle("Invite a Parent")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -176,7 +182,7 @@ struct AddAthleteView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 Section {
                     TextField("Parent invite", text: $code)
                         .textInputAutocapitalization(.characters)
@@ -190,6 +196,9 @@ struct AddAthleteView: View {
                     }
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle("Add an Athlete")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

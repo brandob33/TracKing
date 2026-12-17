@@ -125,7 +125,7 @@ private struct RosterClaimSheet: View {
 
     var body: some View {
         NavigationStack {
-            List(shown) { name in
+            List(shown) { name in Group {
                 Button {
                     confirming = name
                 } label: {
@@ -139,6 +139,9 @@ private struct RosterClaimSheet: View {
                     }
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .searchable(text: $search, prompt: "Your name")
             .overlay {
                 if shown.isEmpty {

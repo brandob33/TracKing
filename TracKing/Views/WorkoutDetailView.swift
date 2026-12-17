@@ -11,7 +11,7 @@ struct WorkoutDetailView: View {
     @State private var restTimer: RestTimer?
 
     var body: some View {
-        List {
+        List { Group {
             Section {
                 WorkoutHeader(workout: workout, startTime: workout.startTime(for: profile))
                 if !workout.notes.isEmpty {
@@ -29,6 +29,9 @@ struct WorkoutDetailView: View {
                 )
             }
         }
+        .listRowBackground(Theme.card)
+        }
+        .themedList()
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Session \(workout.sessionNumber)")
         .navigationBarTitleDisplayMode(.inline)

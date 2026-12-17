@@ -676,7 +676,7 @@ private struct ReportMessageView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 Section {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(message.senderName.isEmpty ? "Unnamed" : message.senderName)
@@ -717,6 +717,9 @@ private struct ReportMessageView: View {
                     }
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle("Report Message")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -755,7 +758,7 @@ struct MessageInfoView: View {
         let seen = model.seenBy(message)
         let unseen = model.notSeenBy(message)
 
-        List {
+        List { Group {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(message.summary)
@@ -792,6 +795,9 @@ struct MessageInfoView: View {
                 }
             }
         }
+        .listRowBackground(Theme.card)
+        }
+        .themedList()
         .navigationTitle("Message Info")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -889,7 +895,7 @@ private struct ChatMembersView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            List { Group {
                 Section {
                     if !chat.isDirect && !chat.isCoachesChat {
                         LabeledContent("Type", value: chat.isAnnouncement ? "Announcements" : "Open")
@@ -910,6 +916,9 @@ private struct ChatMembersView: View {
                     }
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle(store.title(of: chat))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

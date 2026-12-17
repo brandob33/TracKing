@@ -74,7 +74,7 @@ struct ContactSafetyView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 Section {
                     Text("Tell TracKing about something that worries you: a coach, a teammate, or anything in the app. Your coaches don't see this. If someone is in danger right now, call 911.")
                         .font(.subheadline)
@@ -111,6 +111,9 @@ struct ContactSafetyView: View {
                     }
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle("Contact TracKing Safety")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -144,9 +147,12 @@ struct ContactSafetyView: View {
 }
 
 #Preview {
-    List {
+    List { Group {
         LegalSupportSection()
     }
+    .listRowBackground(Theme.card)
+    }
+    .themedList()
     .safeAreaInset(edge: .bottom) {
         LegalAgreementText().padding()
     }

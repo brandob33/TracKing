@@ -22,7 +22,7 @@ struct CheckInSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 Section {
                     ScorePicker(value: $feel, low: "Awful", high: "Great")
                 } header: {
@@ -44,6 +44,9 @@ struct CheckInSheet: View {
                     Text("Your coach sees your scores and note with your times.")
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle(workout.title.isEmpty ? "Check In" : workout.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
