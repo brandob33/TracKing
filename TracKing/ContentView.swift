@@ -14,6 +14,8 @@ enum AppRole: String, Codable {
 /// second account. Release builds always show the tabs for the account type.
 enum AthletePreview {
     static let key = "PreviewAsAthlete"
+    /// The App Store demo's launch argument for the athlete tabs.
+    static let appStoreKey = "AppStoreAthleteView"
 
     static var isAvailable: Bool {
         #if DEBUG
@@ -55,6 +57,15 @@ struct ContentView: View {
     @AppStorage(AthletePreview.key) private var isPreviewingAsAthlete = false
     /// The open tab, so a tapped chat notification can switch to Chat.
     @State private var selectedTab: AppTab = .workout
+
+    /// Whether a coach is looking at the athlete tabs. In the App Store demo that's set only by
+    /// the scheme's `-AppStoreAthleteView YES` argument, since the banner with Back to Coach is hidden.
+    private var showsAthletePreview: Bool {
+        if SampleData.isAppStoreDemo {
+            return UserDefaults.standard.bool(forKey: AthletePreview.appStoreKey)
+        }
+        return isPreviewingAsAthlete
+    }
 
     /// The athlete using this device, as opposed to teammates on the coach's roster.
     private var deviceAthlete: Athlete? {
@@ -113,9 +124,13 @@ struct ContentView: View {
                 BirthDatePromptView()
             case .ready:
                 switch auth.account?.role {
-                case .coach? where AthletePreview.isAvailable && isPreviewingAsAthlete:
+                case .coach? where AthletePreview.isAvailable && showsAthletePreview:
                     athleteTabs
-                        .safeAreaInset(edge: .top, spacing: 0) { athletePreviewBanner }
+                        // The App Store demo hides the banner so athlete screenshots look real.
+                        // Switch views there with the scheme's -AppStoreAthleteView argument.
+                        .safeAreaInset(edge: .top, spacing: 0) {
+                            if !SampleData.isAppStoreDemo { athletePreviewBanner }
+                        }
                 case .coach?: coachTabs
                 case .athlete? where auth.isPendingApproval: PendingApprovalView()
                 case .athlete?: athleteTabs
@@ -251,7 +266,7 @@ struct ContentView: View {
 
     /// Whether the athlete's tabs are showing: an athlete, or a coach trying the athlete view.
     private var showsAthleteTabs: Bool {
-        auth.account?.role == .athlete || (AthletePreview.isAvailable && isPreviewingAsAthlete)
+        auth.account?.role == .athlete || (AthletePreview.isAvailable && showsAthletePreview)
     }
 
     /// The first tab this person has: Today for athletes, and for coaches the first their

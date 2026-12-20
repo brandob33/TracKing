@@ -108,6 +108,11 @@ final class PracticeWeather {
 
     /// Fetches the weather unless it was fetched in the last 15 minutes. Safe to call often.
     func refreshIfNeeded() {
+        // App Store demo: the same sunny afternoon every time, with no location prompt.
+        if SampleData.isAppStoreDemo {
+            if current == nil { current = Self.demoSnapshot() }
+            return
+        }
         if let current, Date.now.timeIntervalSince(current.fetchedAt) < Self.freshFor { return }
         guard !isFetching else { return }
         isFetching = true
@@ -115,6 +120,28 @@ final class PracticeWeather {
             defer { isFetching = false }
             await refresh()
         }
+    }
+
+    /// 70°F and sunny with a light breeze, for App Store screenshots.
+    private static func demoSnapshot(now: Date = .now) -> Snapshot {
+        let calendar = Calendar.current
+        let thisHour = calendar.dateInterval(of: .hour, for: now)?.start ?? now
+        let hours = (0..<12).map { offset -> Hour in
+            let temperature = 21.0 + 2 * sin(Double(offset) / 12 * .pi) - Double(max(0, offset - 6)) * 0.8
+            return Hour(
+                date: thisHour.addingTimeInterval(Double(offset) * 3600),
+                temperatureC: temperature,
+                rainChance: offset < 6 ? 0 : 0.1,
+                symbolName: offset < 5 ? "sun.max.fill" : offset < 8 ? "cloud.sun.fill" : "moon.stars.fill"
+            )
+        }
+        return Snapshot(
+            conditions: RepConditions(temperatureC: 21, windSpeedMps: 2.2, windGustMps: 4),
+            rainChance: 0,
+            symbolName: "sun.max.fill",
+            hours: hours,
+            fetchedAt: now
+        )
     }
 
     private func refresh() async {
