@@ -431,6 +431,19 @@ final class ChatStore {
         isDemo = true
         isActive = true
 
+        if SampleData.isAppStoreDemo {
+            let demo = AppStoreDemo.chats(coachID: uid)
+            self.members = Dictionary(demo.members.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            demoMessages = [:]
+            chats = demo.chats.map { chat, messages in
+                demoMessages[chat.id] = messages
+                var chat = chat
+                setLastMessage(of: &chat, to: messages.last)
+                return chat
+            }
+            return
+        }
+
         var members = [uid: ChatMember(id: uid, name: "Coach", role: .coach)]
         for athlete in SampleData.roster() {
             let id = "demo.\(athlete.name.lowercased())"

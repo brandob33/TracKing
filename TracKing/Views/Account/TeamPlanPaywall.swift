@@ -19,7 +19,7 @@ struct TeamPlanPaywall: View {
     /// Whether to pop it up now: a head coach whose team is on Free, at most once a week.
     @MainActor
     static func shouldShow(auth: AuthModel, lastShown: Double) -> Bool {
-        guard auth.access.isHeadCoach, let team = auth.team, !team.isOnTeamPlan else { return false }
+        guard !SampleData.isDemo, auth.access.isHeadCoach, let team = auth.team, !team.isOnTeamPlan else { return false }
         return Date.now.timeIntervalSince1970 - lastShown > interval
     }
 
