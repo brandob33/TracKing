@@ -17,6 +17,10 @@ struct AnalyticsView: View {
     }
 }
 
+/// Opens the Check-Ins page. It's pushed by value, like the athlete pages opened from it:
+/// mixing in a link that holds its own view put the athlete's page behind Check-Ins.
+private struct CheckInsRoute: Hashable {}
+
 /// The coach's Analytics tab: a leaderboard at one distance, and the roster to open any
 /// athlete's full breakdown. Both can be narrowed to one event group.
 struct CoachAnalyticsView: View {
@@ -45,9 +49,7 @@ struct CoachAnalyticsView: View {
         NavigationStack {
             List { Group {
                 Section {
-                    NavigationLink {
-                        CheckInFlagsView(athletes: roster, checkIns: checkIns)
-                    } label: {
+                    NavigationLink(value: CheckInsRoute()) {
                         CheckInsLinkLabel(athletes: roster, checkIns: checkIns)
                     }
                 }
@@ -114,6 +116,9 @@ struct CoachAnalyticsView: View {
                 if let sectionPicker {
                     ToolbarItem(placement: .principal) { sectionPicker }
                 }
+            }
+            .navigationDestination(for: CheckInsRoute.self) { _ in
+                CheckInFlagsView(athletes: roster, checkIns: checkIns)
             }
             .navigationDestination(for: Athlete.self) { athlete in
                 AthleteAnalyticsList(profile: athlete.profile, results: results, checkIns: checkIns, isOwn: false)

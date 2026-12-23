@@ -554,7 +554,7 @@ enum AppStoreDemo {
     }
 
     static func roster() -> [Athlete] {
-        [
+        let athletes = [
             Athlete(name: "Maya", genderGroupID: women, eventGroupID: shortSprint),
             Athlete(name: "Jaylen", genderGroupID: men, eventGroupID: shortSprint),
             Athlete(name: "Sofia", genderGroupID: women, eventGroupID: shortSprint),
@@ -572,6 +572,9 @@ enum AppStoreDemo {
             Athlete(name: "Grace", genderGroupID: women, eventGroupID: distanceID),
             Athlete(name: "Owen", genderGroupID: men, eventGroupID: distanceID),
         ]
+        // The chats use the same IDs, so messaging someone from the roster finds them there.
+        athletes.forEach { $0.athleteID = memberID($0.name) }
+        return athletes
     }
 
     // MARK: Weeks
