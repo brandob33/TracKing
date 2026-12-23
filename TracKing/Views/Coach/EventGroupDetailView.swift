@@ -13,7 +13,7 @@ struct EventGroupDetailView: View {
     }
 
     var body: some View {
-        List {
+        List { Group {
             Section("Name") {
                 TextField("Group Name", text: $group.name)
             }
@@ -51,6 +51,9 @@ struct EventGroupDetailView: View {
                 }
             }
         }
+        .listRowBackground(Theme.card)
+        }
+        .themedList()
         .navigationTitle(group.name.isEmpty ? "Event Group" : group.name)
     }
 }

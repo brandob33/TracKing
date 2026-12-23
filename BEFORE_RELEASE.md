@@ -4,7 +4,7 @@ Things to finish before TracKing goes to TestFlight or the App Store.
 
 ## Where things stand (updated 2026-12-12)
 
-Built: coach-only times, Analytics with check-in flags, athlete view, team chat (group chats, announcements, direct messages, photos and videos, read receipts, reporting, blocking, coach moderation), push notifications, head and assistant coaches with permissions, coach invites, join approval and code expiry, AI PDF import with a consent sheet, Library folders with Schedule Again, Focus mode with swiping and a GO delay, legal pages at trackingreps.com, and the Team plan (StoreKit subscriptions, checked by the server). Youth safety and parent accounts (built 2026-12-12, not compiled yet): team level, birth year (13+), coaches chats instead of one-on-one chats for minors, two coaches per chat, quiet hours 5 AM to 9 PM, messages kept on record, workout-linked messages, parent accounts (view only) with a no-contact switch, and chat search, filters, and pins. 67/67 rules tests pass.
+Built: coach-only times, Analytics with check-in flags, athlete view, team chat (group chats, announcements, direct messages, photos and videos, read receipts, reporting, blocking, coach moderation), push notifications, head and assistant coaches with permissions, coach invites, join approval and code expiry, AI PDF import with a consent sheet, Library folders with Schedule Again, Focus mode with swiping and a GO delay, legal pages at trackingreps.com, and the Team plan (StoreKit subscriptions, checked by the server). Youth safety and parent accounts (built 2026-12-12; compiles, deployed 2026-12-13): team level, birth year (13+), coaches chats instead of one-on-one chats for minors, two coaches per chat, quiet hours 5 AM to 9 PM, messages kept on record, workout-linked messages, parent accounts (view only) with a no-contact switch, and chat search, filters, and pins. 71/71 rules tests pass.
 
 **Next, in order** (details in the sections below):
 
@@ -23,7 +23,18 @@ Built: coach-only times, Analytics with check-in flags, athlete view, team chat 
      - Offer codes only work in App Store builds and TestFlight (sandbox); they can't be tested in Xcode's StoreKit file.
    - Later, after one year: raise prices to $19.99/month and $179.99/year with "Keep current price for existing subscribers" (Subscription Prices > Planned Price Changes).
    - **Still yours to fill in:** Content Rights, Age Ratings questionnaire (rate 13+), App Privacy answers and privacy URL, App Review contact (name, phone, email) and a demo coach login, screenshots, and the first build. The first subscriptions go to review with version 1.0.
-3b. **Deploy the youth safety build** (after it compiles and passes TESTING.md 10b on TestFlight): `firebase deploy --only firestore:rules,firestore:indexes,functions`. The scheduled functions (`sendScheduledMessages` every 5 minutes, `purgeRetainedTeams` daily) turn on Cloud Scheduler, which the Blaze plan covers (3 jobs free per month, then $0.10 per job each month). Then set `coachCount` on existing teams by touching one coach member doc per team (or run a one-off script), since the server only recounts when a member changes. Until then, existing High school teams can't post in group chats. Teams without a `level` are treated as High school.
+3b. ~~Deploy the youth safety build~~ deployed 2026-12-13 (`firestore:rules,firestore:indexes,storage,functions`), including `sendScheduledMessages` and `purgeRetainedTeams` on Cloud Scheduler. `coachCount` was backfilled on the one existing team (UCI: 1 coach), so its group chats stay closed for posting until a second coach joins or its level is set to one that allows it.
+3c. **Report alerts and safety reports** (built 2026-12-13; compiles after the iOS 26 import fix; rules, index, and functions deployed 2026-12-13; see `SAFETY_OPERATIONS.md` > Reports):
+   - ~~Deploy~~ done (new: `safetyReports` rules, a collection-group index on `reports.status`, and `alertOnTeamReport`, `alertOnSafetyReport`, `reportDigest`).
+   - **Email through Resend** (replaces the Trigger Email extension; nothing to install in Firebase):
+     1. Sign up at resend.com (free: 3,000 emails a month, 100 a day).
+     2. Domains > Add Domain > `trackingreps.com`. Add the DNS records it shows (a DKIM TXT record, plus an MX and an SPF TXT record on the `send` subdomain) in GoDaddy > DNS. They don't touch the site's records or the root domain's email. Wait for Verified.
+     3. API Keys > Create API Key (Sending access, trackingreps.com only). Then: `firebase functions:secrets:set RESEND_API_KEY` and paste it.
+     4. `firebase deploy --only functions`.
+     Alerts come from `alerts@trackingreps.com`; replying goes to brandonburnsdev@gmail.com. Every email (sent or failed) is logged in Firestore `emailLog`.
+   - In Firestore, create `config/operator` with `uid` (your TracKing account's ID, from Authentication > Users) and `email` (`brandonburnsdev@gmail.com`). Urgent pushes go to that account's phones.
+   - Test: report an athlete's message as Minor safety, report a coach's message, and send Contact TracKing Safety from an athlete with "Also tell my parent" on. Expect three emails from alerts@trackingreps.com (two URGENT), a push on your phone, and a push on the parent's phone.
+   - Incident export: set up `tools/incident-export` on your Mac once (its README) and try it on the test team.
 4. **App Check:** App Attest looks registered in Firebase console > App Check; confirm the iOS app shows App Attest there before TestFlight.
 5. **Age:** rate the app 13+ in App Store Connect (the terms and sign-in say 13+, with a parent's or guardian's permission under 18). Adopt Apple's Declared Age Range API (iOS 26) alongside the birth year; Texas's app store age law is in effect. See `SAFETY_OPERATIONS.md`.
 5b. **Safety operations:** read `SAFETY_OPERATIONS.md` and set up the report inbox, the removal request form, and the NCMEC registration before beta. Have an attorney review the youth safety design before the App Store launch.
@@ -103,6 +114,13 @@ Import from PDF sends the coach's PDF (page images and text) to Google's Gemini 
 
 - [x] Demo data only loads in debug builds run with `-DemoData YES` (on in the shared TracKing scheme). It includes four past weeks of practice times and check-ins for the sample roster, so Analytics and Results have something to show. TestFlight and App Store builds never load it, and team sync is paused while it's on.
 - [x] Before testing sync on real phones, untick `-DemoData YES` in Edit Scheme > Run > Arguments and delete the app once, so the sample plan is gone.
+
+## Weather (WeatherKit)
+
+- [ ] In the Apple Developer portal, Identifiers > the TracKing App ID: tick **WeatherKit** under both Capabilities and App Services, then save. It can take about 30 minutes to start working. Xcode then picks up the `com.apple.developer.weatherkit` entitlement already in `TracKing.entitlements`.
+- [ ] 500,000 weather calls a month are free with the developer membership. TracKing fetches at most every 15 minutes per open phone, so a few hundred teams stay far below it.
+- [ ] App Store Connect App Privacy: location is used to fetch the weather and isn't collected (it never reaches our servers). Reps store only temperature and wind. Add a line to the privacy policy that the app uses approximate location for the forecast and doesn't save it.
+- [ ] Apple requires the Weather mark and a link to its data sources wherever WeatherKit data shows. They're in the weather sheet (tap the chip); keep them if the design changes.
 
 ## Other
 

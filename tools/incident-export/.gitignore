@@ -1,0 +1,5 @@
+node_modules/
+# Never commit exports or a service account key.
+incidents/
+*.json.key
+service-account*.json

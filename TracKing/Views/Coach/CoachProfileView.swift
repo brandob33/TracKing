@@ -26,7 +26,7 @@ struct CoachProfileView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 Section {
                     HStack(spacing: 16) {
                         Text(initials)
@@ -70,8 +70,8 @@ struct CoachProfileView: View {
                                 .textSelection(.enabled)
                         }
                         ShareLink(
-                            "Share Join Code",
-                            item: "Join \(team.name) on TracKing with code \(team.joinCode)"
+                            "Share Invite Link",
+                            item: InviteLink.teamShareText(teamName: team.name, code: team.joinCode, expiresAt: team.joinCodeExpiresAt)
                         )
                         .disabled(team.isJoinCodeExpired)
                         NavigationLink {
@@ -149,6 +149,9 @@ struct CoachProfileView: View {
                     DeleteAccountButton()
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle("Profile")
             .sheet(isPresented: $isShowingPlans) {
                 TeamPlanView()

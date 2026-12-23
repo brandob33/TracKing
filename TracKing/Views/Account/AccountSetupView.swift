@@ -156,6 +156,9 @@ struct TeamSetupView: View {
     @State private var text = ""
     @State private var isWorking = false
     @State private var message: String?
+    /// An invite link that was opened, waiting to be used here.
+    @AppStorage(InviteLink.pendingCodeKey) private var pendingCode = ""
+    @AppStorage(InviteLink.pendingKindKey) private var pendingKind = ""
 
     enum CoachChoice: String, CaseIterable {
         case create = "Create a Team"
@@ -208,7 +211,8 @@ struct TeamSetupView: View {
                     }
                     .pickerStyle(.segmented)
                     .onChange(of: coachChoice) {
-                        text = ""
+                        // Keep a code filled in from an invite link.
+                        if text != pendingCode || pendingCode.isEmpty { text = "" }
                         message = nil
                     }
                 }
@@ -256,6 +260,25 @@ struct TeamSetupView: View {
             .padding(.bottom, 32)
         }
         .background(Color.screenBackground)
+        .onAppear(perform: useInviteLink)
+        .onChange(of: pendingCode) { useInviteLink() }
+    }
+
+    /// Fills in the code from an invite link, if it's the right kind for this account.
+    private func useInviteLink() {
+        guard !pendingCode.isEmpty, let kind = InviteLink.Kind(rawValue: pendingKind), let role = auth.account?.role else { return }
+        guard kind.role == role else {
+            message = switch kind {
+            case .team: "That invite link is for athletes. Ask your coach for the right kind of invite."
+            case .coach: "That invite link is for coaches."
+            case .parent: "That invite link is for parents."
+            }
+            InviteLink.clearPending()
+            return
+        }
+        if kind == .coach { coachChoice = .join }
+        text = pendingCode
+        message = nil
     }
 
     private func submit() {
@@ -272,6 +295,7 @@ struct TeamSetupView: View {
                 } else {
                     try await auth.joinTeam(code: trimmed)
                 }
+                InviteLink.clearPending()
                 onDone()
             } catch {
                 message = error.localizedDescription
@@ -387,7 +411,7 @@ struct YouthProtectionsView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            List { Group {
                 Section {
                     ForEach(YouthProtections.items, id: \.title) { item in
                         Label {
@@ -407,6 +431,9 @@ struct YouthProtectionsView: View {
                     Text("High school teams use these for every athlete. They follow U.S. Center for SafeSport and high school federation guidance for coaches.")
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle("For Athletes Under 18")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

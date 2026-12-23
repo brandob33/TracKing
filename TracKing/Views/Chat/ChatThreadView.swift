@@ -648,7 +648,8 @@ private struct SeenCaption: View {
 
 // MARK: - Reporting
 
-/// Reports a message to the team's chat coaches, with a reason and an optional note.
+/// Reports a message, with a reason and an optional note. Reports about a coach's message go
+/// only to TracKing; the rest go to the team's chat coaches, and Minor Safety reaches TracKing too.
 private struct ReportMessageView: View {
     let message: ChatMessage
     let chatID: String
@@ -656,12 +657,26 @@ private struct ReportMessageView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var reason = ReportReason.harassment
     @State private var note = ""
+    @State private var notifyParents = false
     @State private var isSending = false
     @State private var errorMessage: String?
 
+    private var aboutCoach: Bool { store.members[message.senderID]?.role == .coach }
+    private var isAthlete: Bool { store.me?.role == .athlete }
+
+    private var whoSeesIt: String {
+        if aboutCoach {
+            return "Only TracKing sees this report. Your coaches don't, and the person you report isn't told."
+        }
+        if reason == .minorSafety {
+            return "TracKing and your team's coaches see the report and who sent it. The person you report isn't told."
+        }
+        return "Your team's coaches see the report and who sent it. The person you report isn't told."
+    }
+
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 Section {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(message.senderName.isEmpty ? "Unnamed" : message.senderName)
@@ -673,7 +688,17 @@ private struct ReportMessageView: View {
                 }
                 Section("Why are you reporting it?") {
                     Picker("Reason", selection: $reason) {
-                        ForEach(ReportReason.allCases) { Text($0.rawValue).tag($0) }
+                        ForEach(ReportReason.allCases) { reason in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(reason.rawValue)
+                                if let detail = reason.detail {
+                                    Text(detail)
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .tag(reason)
+                        }
                     }
                     .pickerStyle(.inline)
                     .labelsHidden()
@@ -681,14 +706,20 @@ private struct ReportMessageView: View {
                 Section {
                     TextField("Anything else (optional)", text: $note, axis: .vertical)
                         .lineLimit(2...5)
+                    if isAthlete {
+                        Toggle("Also tell my parent", isOn: $notifyParents)
+                    }
                 } footer: {
                     if let errorMessage {
                         Text(errorMessage).foregroundStyle(.red)
                     } else {
-                        Text("Your team's coaches see the report and who sent it. The person you report isn't told. If someone is in danger, contact emergency services.")
+                        Text(whoSeesIt + (isAthlete ? " If your parent has a TracKing parent account, they get a notification that you sent a report (not what it says)." : "") + " If someone is in danger, call 911.")
                     }
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle("Report Message")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -706,7 +737,7 @@ private struct ReportMessageView: View {
         isSending = true
         Task {
             do {
-                try await store.report(message, in: chatID, reason: reason, note: note)
+                try await store.report(message, in: chatID, reason: reason, note: note, notifyParents: notifyParents)
                 dismiss()
             } catch {
                 errorMessage = error.localizedDescription
@@ -727,7 +758,7 @@ struct MessageInfoView: View {
         let seen = model.seenBy(message)
         let unseen = model.notSeenBy(message)
 
-        List {
+        List { Group {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(message.summary)
@@ -764,6 +795,9 @@ struct MessageInfoView: View {
                 }
             }
         }
+        .listRowBackground(Theme.card)
+        }
+        .themedList()
         .navigationTitle("Message Info")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -861,7 +895,7 @@ private struct ChatMembersView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            List { Group {
                 Section {
                     if !chat.isDirect && !chat.isCoachesChat {
                         LabeledContent("Type", value: chat.isAnnouncement ? "Announcements" : "Open")
@@ -882,6 +916,9 @@ private struct ChatMembersView: View {
                     }
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle(store.title(of: chat))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

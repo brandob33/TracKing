@@ -55,4 +55,14 @@ enum Haptics {
     static func restOver() {
         notification.notificationOccurred(.success)
     }
+
+    /// A light tick for flipping a choice, like marking someone here or out.
+    static func selection() {
+        light.impactOccurred(intensity: 0.5)
+    }
+
+    /// Something finished well, like the last rep of practice.
+    static func success() {
+        notification.notificationOccurred(.success)
+    }
 }

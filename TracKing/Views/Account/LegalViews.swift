@@ -19,8 +19,15 @@ struct LegalAgreementText: View {
 
 /// Terms, privacy, and a way to reach support, for the athlete and coach Profile tabs.
 struct LegalSupportSection: View {
+    @State private var isContactingSafety = false
+
     var body: some View {
         Section {
+            Button {
+                isContactingSafety = true
+            } label: {
+                Label("Contact TracKing Safety", systemImage: "exclamationmark.shield")
+            }
             Link(destination: LegalLinks.termsOfUse) {
                 Label("Terms of Use", systemImage: "doc.text")
             }
@@ -41,15 +48,111 @@ struct LegalSupportSection: View {
         } header: {
             Text("Legal & Support")
         } footer: {
-            Text("Email \(LegalLinks.supportEmail) for help, or to report abuse or a safety concern. We reply within 24 hours.")
+            Text("Contact TracKing Safety goes straight to TracKing, not your coaches. Email \(LegalLinks.supportEmail) for help. We reply within 24 hours.")
+        }
+        .sheet(isPresented: $isContactingSafety) {
+            ContactSafetyView()
+        }
+    }
+}
+
+/// A safety concern sent straight to TracKing (not the team's coaches), for when there's no one
+/// message to report, or the problem is a coach.
+struct ContactSafetyView: View {
+    @Environment(AuthModel.self) private var auth
+    @Environment(\.dismiss) private var dismiss
+    @State private var reason = ReportReason.minorSafety
+    @State private var note = ""
+    @State private var notifyParents = false
+    @State private var isSending = false
+    @State private var errorMessage: String?
+
+    private var isAthlete: Bool { auth.account?.role == .athlete }
+    private var canSend: Bool {
+        !isSending && !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form { Group {
+                Section {
+                    Text("Tell TracKing about something that worries you: a coach, a teammate, or anything in the app. Your coaches don't see this. If someone is in danger right now, call 911.")
+                        .font(.subheadline)
+                }
+                Section("What's it about?") {
+                    Picker("Reason", selection: $reason) {
+                        ForEach(ReportReason.allCases) { reason in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(reason.rawValue)
+                                if let detail = reason.detail {
+                                    Text(detail)
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .tag(reason)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                }
+                Section {
+                    TextField("What happened? Who was involved, and when?", text: $note, axis: .vertical)
+                        .lineLimit(4...10)
+                    if isAthlete {
+                        Toggle("Also tell my parent", isOn: $notifyParents)
+                    }
+                } footer: {
+                    if let errorMessage {
+                        Text(errorMessage).foregroundStyle(.red)
+                    } else {
+                        Text("TracKing gets your name and what you write, and may reply by email."
+                             + (isAthlete ? " If your parent has a TracKing parent account, they get a notification that you contacted TracKing (not what you wrote)." : ""))
+                    }
+                }
+            }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
+            .navigationTitle("Contact TracKing Safety")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", role: .cancel) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Send", action: send).disabled(!canSend)
+                }
+            }
+        }
+    }
+
+    private func send() {
+        guard let uid = auth.uid, let account = auth.account else {
+            errorMessage = "Sign in to contact TracKing, or email \(LegalLinks.supportEmail)."
+            return
+        }
+        isSending = true
+        Task {
+            do {
+                try await SafetyReports.contact(uid: uid, name: account.name, role: account.role, teamID: account.teamID,
+                                                reason: reason, note: note, notifyParents: notifyParents)
+                dismiss()
+            } catch {
+                errorMessage = error.localizedDescription
+                isSending = false
+            }
         }
     }
 }
 
 #Preview {
-    List {
+    List { Group {
         LegalSupportSection()
     }
+    .listRowBackground(Theme.card)
+    }
+    .themedList()
     .safeAreaInset(edge: .bottom) {
         LegalAgreementText().padding()
     }

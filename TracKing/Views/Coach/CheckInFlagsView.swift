@@ -23,7 +23,7 @@ struct CheckInFlagsView: View {
         let fine = checkedIn.filter { !range.isFlagged($0.1) }
         let missing = athletes.filter { latest[$0.athleteID] == nil }
 
-        List {
+        List { Group {
             Section {
                 if flagged.isEmpty {
                     Label(checkedIn.isEmpty ? "No check-ins this week yet." : "Everyone's in range.", systemImage: "checkmark.circle")
@@ -56,6 +56,9 @@ struct CheckInFlagsView: View {
                 }
             }
         }
+        .listRowBackground(Theme.card)
+        }
+        .themedList()
         .navigationTitle("Check-Ins")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -119,7 +122,7 @@ private struct CheckInRangeEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 Section {
                     Stepper("Feel \(lowFeel) or lower", value: $lowFeel, in: 1...9)
                 } footer: {
@@ -138,6 +141,9 @@ private struct CheckInRangeEditor: View {
                     .disabled(lowFeel == CheckInRange.standard.lowFeel && highSoreness == CheckInRange.standard.highSoreness)
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle("Flag Check-Ins")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

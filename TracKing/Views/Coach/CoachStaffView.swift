@@ -8,7 +8,7 @@ struct CoachStaffView: View {
     @State private var isInviting = false
 
     var body: some View {
-        List {
+        List { Group {
             if let staff {
                 let access = auth.access
                 if !access.isHeadCoach {
@@ -63,6 +63,9 @@ struct CoachStaffView: View {
                 }
             }
         }
+        .listRowBackground(Theme.card)
+        }
+        .themedList()
         .navigationTitle("Coaches")
         .navigationDestination(for: StaffModel.Person.self) { coach in
             if let staff {
@@ -145,12 +148,12 @@ private struct InviteCoachView: View {
     @State private var errorMessage: String?
 
     static func shareText(code: String, teamName: String) -> String {
-        "You're invited to coach \(teamName) on TracKing. Sign up as a coach, tap Join as Coach, and enter \(code). This invite works once and expires in 7 days."
+        InviteLink.coachShareText(teamName: teamName, code: code)
     }
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 if let code {
                     Section {
                         Text(code)
@@ -171,6 +174,9 @@ private struct InviteCoachView: View {
                     }
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle(code == nil ? "Invite a Coach" : "Invite Ready")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -225,7 +231,7 @@ private struct CoachPermissionsView: View {
     }
 
     var body: some View {
-        Form {
+        Form { Group {
             PermissionToggles(permissions: $permissions)
 
             Section {
@@ -237,6 +243,9 @@ private struct CoachPermissionsView: View {
                 }
             }
         }
+        .listRowBackground(Theme.card)
+        }
+        .themedList()
         .navigationTitle(coach.name)
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: permissions) {
@@ -318,7 +327,7 @@ struct AthleteJoiningView: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        Form {
+        Form { Group {
             if let team = auth.team {
                 Section {
                     LabeledContent("Team Code") {
@@ -329,6 +338,21 @@ struct AthleteJoiningView: View {
                     if let expiresAt = team.joinCodeExpiresAt {
                         LabeledContent(team.isJoinCodeExpired ? "Expired" : "Expires", value: expiresAt.formatted(date: .abbreviated, time: .omitted))
                     }
+                    ShareLink(
+                        item: InviteLink.teamShareText(teamName: team.name, code: team.joinCode, expiresAt: team.joinCodeExpiresAt),
+                        subject: Text("Join \(team.name) on TracKing")
+                    ) {
+                        Label("Share Invite Link", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(team.isJoinCodeExpired)
+                    Button("Copy Link", systemImage: "link") {
+                        UIPasteboard.general.url = InviteLink.url(.team, code: team.joinCode)
+                    }
+                    .disabled(team.isJoinCodeExpired)
+                } footer: {
+                    Text(team.isJoinCodeExpired
+                        ? "This code has expired, so its link doesn't work either. Make a new code below."
+                        : "The link opens TracKing with your code filled in. Without the app, it shows the code and where to get TracKing.")
                 }
 
                 Section {
@@ -376,6 +400,9 @@ struct AthleteJoiningView: View {
                 }
             }
         }
+        .listRowBackground(Theme.card)
+        }
+        .themedList()
         .navigationTitle("Team Level & Joining")
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Make a new team code?", isPresented: $isConfirmingNewCode, titleVisibility: .visible) {

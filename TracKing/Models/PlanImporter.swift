@@ -20,6 +20,8 @@ struct ImportedWeek {
     var focus: String
     @Guide(description: "Notes for the whole week, e.g. Meso 5 Micro 4, themes, or reminders")
     var notes: String
+    @Guide(description: "Start times written once for the whole week, e.g. Practice 1:30 PM in the header. Empty if every day lists its own.")
+    var startTimes: [ImportedStartTime]
     @Guide(description: "Every day in the plan, Monday through Sunday")
     var days: [ImportedWeekDay]
 }
@@ -35,7 +37,7 @@ struct ImportedWeekDay {
 struct ImportedDay {
     @Guide(description: "Short title for the day, e.g. Speed Endurance. Empty if it's a rest day.")
     var title: String
-    @Guide(description: "Practice start times, one per group if the coach lists several")
+    @Guide(description: "This day's practice start times, one per group if the coach lists several. Copy them for every practice day that shows one.")
     var startTimes: [ImportedStartTime]
     @Guide(description: "The units in order: warm-up first, then the workout, then cool down.")
     var units: [ImportedUnit]
@@ -57,9 +59,9 @@ struct ImportedQuestion {
 
 @Generable
 struct ImportedStartTime {
-    @Guide(description: "Men, Women, a group, or empty for everyone")
+    @Guide(description: "Men, Women, an event group, or empty for everyone. Never an activity like Practice or Lift.")
     var who: String
-    @Guide(description: "e.g. 1:30 PM")
+    @Guide(description: "The start time with AM or PM, e.g. 1:30 PM. For a range like 1:30-3:30 PM, just the start.")
     var time: String
 }
 
@@ -75,7 +77,7 @@ struct ImportedUnit {
     var sets: [ImportedSet]
     @Guide(description: "Lifting or strength exercises, e.g. Hip Thrust Complex 2 sets of 8")
     var exercises: [ImportedExercise]
-    @Guide(description: "Notes for one group or athlete, e.g. Hurdlers = above + drills")
+    @Guide(description: "Notes for one group or athlete, e.g. Hurdlers = above + drills. In a warm-up or cool-down, a routine one group does instead is a note whose text is just the routine's name.")
     var groupNotes: [ImportedNote]
 }
 
@@ -86,7 +88,7 @@ enum ImportedKind {
 
 @Generable
 struct ImportedSet {
-    @Guide(description: "Label like SS or LS, else empty")
+    @Guide(description: "A name the coach gave these reps, e.g. Blocks or Flys, else empty. Groups go in onlyFor, not here.")
     var label: String
     @Guide(description: "Number of sets, usually 1")
     var sets: Int
@@ -95,7 +97,7 @@ struct ImportedSet {
     var meters: Int
     @Guide(description: "Effort percent, 0 if none")
     var intensityPercent: Int
-    @Guide(description: "e.g. Grass or Track, else empty")
+    @Guide(description: "Leave empty; mention the surface in the unit's details instead")
     var surface: String
     @Guide(description: "Rest between reps in minutes, 0 if none")
     var restMinutes: Double
@@ -310,22 +312,31 @@ enum PlanImporter {
         You read track and field practice plans that coaches write. They're usually Excel or Google \
         Sheets saved as PDF, but any layout is possible: a column per day, a row per day, a list, or paragraphs.
         Copy what the coach wrote; never invent workouts, times, or rests. If something doesn't fit a \
-        field, put it in the unit's details or the day's notes instead of dropping it.
+        field, put it in a unit's details or the day's notes instead of dropping it.
+        The app builds every day in three parts, in practice order:
+        1. Warm-up (kind warmUp): named warm-up routines in routines, and anything else for the warm-up \
+        (bands, activation, build-ups, drills before the workout) in details. When one group does a \
+        different saved routine, add a group note for that group whose text is just the routine's name.
+        2. Workout (kind running): only reps a coach would time, in order, in sets. Put everything else \
+        about the workout (recovery between reps, accelerations or strides with no distance, \
+        instructions, extra work for one group) in its details or group notes. Use one running unit per day.
+        3. Cool-down (kind coolDown): like the warm-up, for what comes after the workout.
+        Lifting, recovery, ice baths, and reminders go in the day's notes. Don't use other kinds of \
+        units; drills, mobility, or plyometrics belong in the warm-up if they come before the workout and \
+        the cool-down if after.
+        Start times: fill in each practice day's start times. Check every day, not just the first. A time \
+        written once for the whole week (a header or title row) goes in the week's start times.
         Shorthand coaches use: "2x3x50" is 2 sets of 3 reps of 50 meters. "3 x 20M = BLOCKS" is 3 reps \
-        of 20 meters labeled Blocks. "1x40/60/75M" is three items: 40, 60, and 75 meters. "2 x Accels" \
-        is 2 reps with no distance. "(13.5) 16.0" is a pace per 100m of 13.5 and a goal of 16.0 seconds. \
-        M is men and W is women. "R: 4" is 4 minutes rest between reps. "R: 8/2/5" is 8 minutes after \
-        the first item, then 2 between reps and 5 between sets. "SS:" or "LS:" at the start of a line \
-        means those items are only for that group. "Hip Thrust Complex = 1 Set + 10 Reps" is an exercise.
-        Each day has three main sections: a warm-up unit (with the start times and named warm-up \
-        routines), the workout (running units), and a cool-down unit. Lifting, recovery, ice baths, and \
-        reminders go in the day's notes. Use another kind of unit (drills, mobility, plyometrics, strength, \
-        rehab) only when the coach labels a section that way.
-        Put each item in the section the coach wrote it under. Only when the sheet doesn't say, use what \
-        coaches usually do, e.g. bands and activation go in the warm-up. If an item still doesn't clearly \
-        belong anywhere, don't guess: add it to the day's questions and leave it out of the units.
-        Notes written next to a section (e.g. under the warm-up, or "Hurdlers = above + drills") go in that \
-        unit's details or group notes, not in the day's notes.
+        of 20 meters labeled Blocks. "1x40/60/75M" is three items: 40, 60, and 75 meters. \
+        "(13.5) 16.0" is a pace per 100m of 13.5 and a goal of 16.0 seconds. A range like 17-18 is a goal \
+        of 17 up to 18. M is men and W is women: give each their own goal when the coach lists both. \
+        "@ 85%" is the effort percent; a rep with a percent and no time has no goal. "R: 4" is 4 minutes \
+        rest between reps. "R: 8/2/5" is 8 minutes after the first item, then 2 between reps and 5 between \
+        sets. "SS:" or "LS:" at the start of a line means those items are only for that group. \
+        "Hip Thrust Complex = 1 Set + 10 Reps" is an exercise for the day's notes.
+        Put each item in the part the coach wrote it under. Only when the sheet doesn't say, use what \
+        coaches usually do. If an item still doesn't clearly belong anywhere, don't guess: add it to the \
+        day's questions and leave it out of the units.
         When the plan names a saved routine, put its name in the unit's routines and don't copy its drills.
         The coach's reading guide, if given, describes their own sheets and always wins over these rules.
         """
@@ -364,6 +375,9 @@ enum PlanImporter {
         task: String
     ) async throws -> Content {
         guard FirebaseApp.app() != nil else { throw ImportError.geminiUnavailable }
+        // Reading with Gemini through Foundation Models needs iOS 27. On iOS 26 the caller
+        // falls back to reading on the iPhone.
+        guard #available(iOS 27, *) else { throw ImportError.geminiUnavailable }
         let gemini = FirebaseAI.firebaseAI(backend: .agentPlatform(), useLimitedUseAppCheckTokens: true).geminiLanguageModel(name: geminiModelName)
         let session = LanguageModelSession(model: gemini, instructions: geminiInstructions)
         do {
@@ -573,6 +587,15 @@ enum PlanImporter {
         let request = task()
         let text = String(document.text.prefix(6000))
 
+        // iOS 26's on-device model reads text only; page pictures need iOS 27.
+        guard #available(iOS 27, *) else {
+            let session = LanguageModelSession(instructions: instructions)
+            return try await session.respond(generating: type) {
+                request
+                "Document text:"
+                String(text.prefix(4000))
+            }.content
+        }
         do {
             let session = LanguageModelSession(instructions: instructions)
             return try await session.respond(generating: type) {
@@ -602,7 +625,11 @@ extension ImportedWeek {
     func plannedDays(groups: [EventGroup]) -> [PlannedDay] {
         Calendar.weekdayNames.map { weekday in
             let match = days.first { $0.weekday.lowercased().hasPrefix(weekday.lowercased().prefix(3)) }
-            return match?.day.plannedDay(groups: groups) ?? PlannedDay()
+            guard let day = match?.day else { return PlannedDay() }
+            // A practice day without its own time gets the week's, e.g. one from the header.
+            let isPractice = !day.units.isEmpty
+            let inherited = isPractice && day.startTimes.isEmpty ? startTimes : []
+            return day.plannedDay(groups: groups, extraStartTimes: inherited)
         }
     }
 
@@ -617,16 +644,22 @@ extension ImportedWeek {
 extension ImportedDay {
     /// Turns what the model read into a Library day, matching group names to the team's groups.
     /// Start times go on the warm-up, the way the day editor shows them.
-    func plannedDay(groups: [EventGroup]) -> PlannedDay {
+    func plannedDay(groups: [EventGroup], extraStartTimes: [ImportedStartTime] = []) -> PlannedDay {
         var units = units.map { $0.plannedUnit(groups: groups) }
-        let times = startTimes.compactMap { start -> GroupStartTime? in
-            guard var time = GroupStartTime(parsing: start.time) else { return nil }
+        var times: [GroupStartTime] = []
+        for start in startTimes + extraStartTimes {
+            guard var time = GroupStartTime(parsing: start.time) else { continue }
             switch start.who.lowercased().trimmingCharacters(in: .whitespaces) {
             case "men", "m", "boys": time.groupID = TrainingGroup.men.id
             case "women", "w", "girls": time.groupID = TrainingGroup.women.id
-            default: time.groupID = GroupMatcher.groupID(for: start.who, in: groups)
+            // Only the team's own groups: a word like "Practice" isn't an athlete, and a time
+            // for a group nobody's in would be hidden from everyone.
+            default: time.groupID = GroupMatcher.knownGroupID(for: start.who, in: groups)
             }
-            return time
+            // One time per group.
+            if !times.contains(where: { $0.groupID == time.groupID }) {
+                times.append(time)
+            }
         }
         if !times.isEmpty {
             if let warmUp = units.firstIndex(where: { $0.kind == .warmUp }) {
@@ -705,19 +738,30 @@ extension ImportedKind {
 }
 
 extension GroupStartTime {
-    /// Reads times like "1:30 PM", "1:30PM", or "13:30".
+    /// Reads the first time in text like "1:30 PM", "1:30pm", "1:30 p.m.", "13:30", "2 PM", or
+    /// a range like "1:30-3:30 PM". Without AM or PM, 1 to 5 o'clock is taken as afternoon,
+    /// since that's when practices are.
     init?(parsing text: String) {
-        let cleaned = text.uppercased().replacingOccurrences(of: " ", with: "")
-        guard !cleaned.isEmpty else { return nil }
-        let isPM = cleaned.hasSuffix("PM")
-        let isAM = cleaned.hasSuffix("AM")
-        let digits = cleaned.replacingOccurrences(of: "AM", with: "").replacingOccurrences(of: "PM", with: "")
-        let parts = digits.split(separator: ":").compactMap { Int($0) }
-        guard let first = parts.first, first < 24 else { return nil }
+        let pattern = /(?i)(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?\s?m\.?|p\.?\s?m\.?)?/
+        // The first number that's clearly a time: it has minutes or AM/PM. Skips dates like 11/16.
+        guard let match = text.matches(of: pattern).first(where: { $0.2 != nil || $0.3 != nil }),
+              let first = Int(match.1), first < 24 else { return nil }
+        let minute = match.2.flatMap { Int($0) }.map { min($0, 59) } ?? 0
+        var meridiem = match.3.map { $0.lowercased().filter(\.isLetter) }
+        if meridiem == nil {
+            // "1:30-3:30 PM": the range's AM or PM covers its start too.
+            let rest = text[match.range.upperBound...]
+            if let later = rest.firstMatch(of: /(?i)^\s*[-–to ]+\s*\d{1,2}(?:[:.]\d{2})?\s*(a\.?\s?m\.?|p\.?\s?m\.?)/) {
+                meridiem = later.1.lowercased().filter(\.isLetter)
+            }
+        }
         var hour = first
-        if isPM, hour < 12 { hour += 12 }
-        if isAM, hour == 12 { hour = 0 }
-        self.init(groupID: nil, hour: hour, minute: parts.count > 1 ? min(parts[1], 59) : 0)
+        switch meridiem {
+        case "pm": if hour < 12 { hour += 12 }
+        case "am": if hour == 12 { hour = 0 }
+        default: if (1...5).contains(hour) { hour += 12 }
+        }
+        self.init(groupID: nil, hour: hour, minute: minute)
     }
 }
 

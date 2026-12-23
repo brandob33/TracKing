@@ -1,0 +1,15 @@
+{
+  "name": "tracking-incident-export",
+  "private": true,
+  "type": "module",
+  "description": "Pulls everything about a team or account into one folder with a SHA-256 fingerprint. Run on your Mac only.",
+  "scripts": {
+    "export": "node export.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.6.0"
+  }
+}

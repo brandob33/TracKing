@@ -11,7 +11,7 @@ struct WorkoutDetailView: View {
     @State private var restTimer: RestTimer?
 
     var body: some View {
-        List {
+        List { Group {
             Section {
                 WorkoutHeader(workout: workout, startTime: workout.startTime(for: profile))
                 if !workout.notes.isEmpty {
@@ -29,6 +29,9 @@ struct WorkoutDetailView: View {
                 )
             }
         }
+        .listRowBackground(Theme.card)
+        }
+        .themedList()
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Session \(workout.sessionNumber)")
         .navigationBarTitleDisplayMode(.inline)
@@ -229,9 +232,15 @@ struct UnitInfoSection: View {
 
     @Environment(\.athleteProfile) private var profile
     @Environment(\.eventGroupNames) private var eventGroupNames
+    @Query private var routines: [RoutineSeries]
 
     private var visibleNotes: [GroupNote] {
         unit.groupNotes.filter { profile.canSee($0.groupID) }
+    }
+
+    /// Whether a group note names a saved warm-up or cool-down, so it can open it.
+    private func routineName(_ note: GroupNote) -> String? {
+        routines.first { $0.name == note.text }?.name
     }
 
     var body: some View {
@@ -268,10 +277,28 @@ struct UnitInfoSection: View {
             }
 
             ForEach(visibleNotes, id: \.self) { note in
-                CoachNote(
-                    title: note.groupID.map { "For \(TrainingGroup.name(for: $0, eventGroupNames: eventGroupNames))" } ?? "Coach's Note",
-                    text: note.text
-                )
+                if let name = routineName(note) {
+                    // A warm-up or cool-down picked for one group.
+                    NavigationLink(value: SeriesRoute(name: name)) {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(name)
+                                if let groupID = note.groupID {
+                                    Text("For \(TrainingGroup.name(for: groupID, eventGroupNames: eventGroupNames))")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        } icon: {
+                            Image(systemName: "list.bullet.rectangle")
+                        }
+                    }
+                } else {
+                    CoachNote(
+                        title: note.groupID.map { "For \(TrainingGroup.name(for: $0, eventGroupNames: eventGroupNames))" } ?? "Coach's Note",
+                        text: note.text
+                    )
+                }
             }
         }
     }

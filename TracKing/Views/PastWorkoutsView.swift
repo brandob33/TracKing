@@ -32,7 +32,7 @@ struct PastWorkoutsView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            List { Group {
                 ForEach(weekGroups) { group in
                     Section {
                         ForEach(group.workouts) { workout in
@@ -51,6 +51,9 @@ struct PastWorkoutsView: View {
                     }
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .overlay {
                 if weekGroups.isEmpty {
                     ContentUnavailableView(
@@ -146,7 +149,7 @@ struct PastWorkoutDetailView: View {
         let checkIn = checkIns.first { $0.workoutID == workout.syncID && $0.athleteID == profile.athleteID }
         let history = AthleteHistory(results: allResults, athleteID: profile.athleteID)
 
-        List {
+        List { Group {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(workout.date, format: .dateTime.weekday(.wide).month(.wide).day())
@@ -181,6 +184,9 @@ struct PastWorkoutDetailView: View {
                 }
             }
         }
+        .listRowBackground(Theme.card)
+        }
+        .themedList()
         .navigationTitle("Session \(workout.sessionNumber)")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

@@ -17,10 +17,27 @@ struct CoachWorkoutView: View {
     @State private var planSessionID: String?
     @State private var isCombining = false
     @State private var editing: EditPlanRoute?
+    @State private var copyResult: String?
 
     enum Mode: String, CaseIterable {
         case timing = "Timing"
         case plan = "Plan"
+        case results = "Results"
+    }
+
+    /// The views this coach can use: timing needs timing, results needs timing or results.
+    private var modes: [Mode] {
+        Mode.allCases.filter { mode in
+            switch mode {
+            case .timing: access.can(.timing)
+            case .plan: true
+            case .results: access.can(.timing) || access.can(.results)
+            }
+        }
+    }
+
+    private var shownMode: Mode {
+        modes.contains(mode) ? mode : (modes.first ?? .plan)
     }
 
     private let calendar = Calendar.current
@@ -44,6 +61,19 @@ struct CoachWorkoutView: View {
         Set(workouts.map { calendar.startOfDay(for: $0.date) })
     }
 
+    /// Copies the week before the one showing onto this week, filling only empty days.
+    private func copyLastWeek() {
+        guard let lastWeek = calendar.date(byAdding: .day, value: -7, to: date) else { return }
+        let copied = PlanScheduler.copyWeek(from: lastWeek, to: date, in: modelContext, calendar: calendar)
+        let lastMonday = calendar.monday(onOrBefore: lastWeek).formatted(.dateTime.month(.abbreviated).day())
+        if copied == 0 {
+            copyResult = "Nothing to copy. Either the week of \(lastMonday) has no sessions, or every one of its days already has a session this week."
+        } else {
+            Haptics.success()
+            copyResult = "Copied \(copied == 1 ? "1 session" : "\(copied) sessions") from the week of \(lastMonday). Days that already had a session were left alone. Edit any of them in Plan."
+        }
+    }
+
     var body: some View {
         let sessions = workout.map { GroupSession.all(in: $0, groups: groups, athletes: athletes) } ?? []
 
@@ -55,18 +85,20 @@ struct CoachWorkoutView: View {
 
                 if let workout {
                     // Coaches who don't time see only the plan.
-                    Picker("View", selection: $mode) {
-                        ForEach(Mode.allCases.filter { $0 == .plan || access.can(.timing) }, id: \.self) { Text($0.rawValue).tag($0) }
+                    Picker("View", selection: Binding(get: { shownMode }, set: { mode = $0 })) {
+                        ForEach(modes, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     .padding(.horizontal)
                     .padding(.bottom, 10)
 
-                    switch access.can(.timing) ? mode : .plan {
+                    switch shownMode {
                     case .timing:
                         TrackBoardView(workout: workout, sessions: sessions)
                     case .plan:
                         planView(sessions: sessions)
+                    case .results:
+                        CoachResultsPanel(workout: workout)
                     }
                 } else {
                     ContentUnavailableView {
@@ -87,7 +119,7 @@ struct CoachWorkoutView: View {
                 }
             }
             .background(Color.screenBackground)
-            .navigationTitle("Workout")
+            .navigationTitle("Today")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: SeriesRoute.self) { route in
                 SeriesDetailView(name: route.name)
@@ -98,12 +130,22 @@ struct CoachWorkoutView: View {
             .toolbar {
                 if access.can(.plan) {
                     ToolbarItem(placement: .primaryAction) {
-                        Button("Combine Groups", systemImage: "rectangle.stack.badge.plus") {
-                            isCombining = true
+                        Menu("Plan Options", systemImage: "ellipsis.circle") {
+                            Button("Combine Groups", systemImage: "rectangle.stack.badge.plus") {
+                                isCombining = true
+                            }
+                            .disabled(workout == nil)
+                            Button("Copy Last Week Here", systemImage: "doc.on.doc") {
+                                copyLastWeek()
+                            }
                         }
-                        .disabled(workout == nil)
                     }
                 }
+            }
+            .alert("Copy Last Week", isPresented: Binding(get: { copyResult != nil }, set: { if !$0 { copyResult = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(copyResult ?? "")
             }
             .sheet(isPresented: $isCombining) {
                 if let workout {
@@ -217,6 +259,9 @@ struct DayHeader: View {
                     .font(.caption.weight(.semibold))
                 }
                 Spacer(minLength: 4)
+                if calendar.isDateInToday(date) {
+                    WeatherChip()
+                }
                 if let focus = workout?.week?.focus, !focus.isEmpty {
                     FocusBadge(text: focus)
                 }
@@ -250,7 +295,7 @@ private struct CombineGroupsSheet: View {
 
     var body: some View {
         NavigationStack {
-            List(groups, selection: $selection) { group in
+            List(groups, selection: $selection) { group in Group {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(group.name)
                     if let partners = partnerNames(for: group) {
@@ -261,6 +306,9 @@ private struct CombineGroupsSheet: View {
                 }
                 .tag(group.groupID)
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .environment(\.editMode, .constant(.active))
             .navigationTitle("Combine Groups")
             .navigationBarTitleDisplayMode(.inline)
@@ -310,7 +358,7 @@ struct CoachGroupSessionView: View {
     private var workout: Workout { session.workout }
 
     var body: some View {
-        List {
+        List { Group {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(workout.date, format: .dateTime.weekday(.wide).month(.wide).day())
@@ -348,6 +396,9 @@ struct CoachGroupSessionView: View {
                 }
             }
         }
+        .listRowBackground(Theme.card)
+        }
+        .themedList()
         // Unit notes and start times follow what these groups should see.
         .environment(\.athleteProfile, session.profile)
         .sheet(item: $timingRep) { rep in
@@ -372,7 +423,7 @@ struct RepTimesSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            List { Group {
                 Section {
                     if athletes.isEmpty {
                         Text("Nobody in this group runs this rep.")
@@ -405,6 +456,9 @@ struct RepTimesSheet: View {
                     }
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Rep \(repNumber) · \(workoutSet.repName)")
             .navigationBarTitleDisplayMode(.inline)

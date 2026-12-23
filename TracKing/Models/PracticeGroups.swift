@@ -112,8 +112,9 @@ struct GroupSession: Identifiable {
         self.dayGroup = nil
         self.personalAthlete = nil
         let splitOff = Set(workout.dayGroups.flatMap(\.athleteIDs))
+        let absent = Set(workout.absentAthleteIDs)
         self.athletes = allAthletes.filter {
-            !$0.isDeviceUser && groupIDs.contains($0.eventGroupID) && !splitOff.contains($0.athleteID)
+            !$0.isDeviceUser && groupIDs.contains($0.eventGroupID) && !splitOff.contains($0.athleteID) && !absent.contains($0.athleteID)
         }
     }
 
@@ -121,7 +122,8 @@ struct GroupSession: Identifiable {
         self.workout = workout
         self.dayGroup = dayGroup
         self.personalAthlete = nil
-        let members = allAthletes.filter { dayGroup.athleteIDs.contains($0.athleteID) }
+        let absent = Set(workout.absentAthleteIDs)
+        let members = allAthletes.filter { dayGroup.athleteIDs.contains($0.athleteID) && !absent.contains($0.athleteID) }
         self.athletes = members
         var ids: [String] = []
         for athlete in members where !ids.contains(athlete.eventGroupID) {
@@ -142,9 +144,9 @@ struct GroupSession: Identifiable {
 
     /// Every group (or combination) practicing in a session, earliest start first, then any
     /// day groups. Groups that start at the same time keep the coach's order. A group whose
-    /// athletes have all been split off into day groups is left out.
+    /// athletes have all been split off into day groups or marked absent is left out.
     static func all(in workout: Workout, groups: [EventGroup], athletes: [Athlete]) -> [GroupSession] {
-        let splitOff = Set(workout.dayGroups.flatMap(\.athleteIDs))
+        let splitOff = Set(workout.dayGroups.flatMap(\.athleteIDs)).union(workout.absentAthleteIDs)
         let regular = workout.practiceGroups(from: groups)
             .map { GroupSession(workout: workout, groupIDs: $0, allAthletes: athletes) }
             .filter { session in

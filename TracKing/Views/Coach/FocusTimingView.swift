@@ -196,6 +196,10 @@ private struct FocusLane: View {
                 }
                 .frame(maxHeight: .infinity)
             } else {
+                if let offer = board.undoOffers[session.id] {
+                    UndoFinishBar(offer: offer, large: true) { board.undoFinish(session) }
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
                 if let rest = lane.rest {
                     RestBody(session: session, rest: rest, large: true)
                 } else {

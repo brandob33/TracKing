@@ -14,6 +14,8 @@ enum AppRole: String, Codable {
 /// second account. Release builds always show the tabs for the account type.
 enum AthletePreview {
     static let key = "PreviewAsAthlete"
+    /// The App Store demo's launch argument for the athlete tabs.
+    static let appStoreKey = "AppStoreAthleteView"
 
     static var isAvailable: Bool {
         #if DEBUG
@@ -43,15 +45,46 @@ struct ContentView: View {
     @State private var chats = ChatStore()
     @State private var subscription = TeamSubscription()
     @State private var isShowingSplash = true
+    /// An invite link that was opened, waiting for its join screen.
+    @AppStorage(InviteLink.pendingCodeKey) private var pendingInviteCode = ""
+    @State private var isShowingInviteJoin = false
+    @State private var isShowingAlreadyOnTeam = false
+    /// The Team plan pitch pops up for a head coach on Free, at most once a week.
+    @AppStorage(TeamPlanPaywall.lastShownKey) private var paywallLastShown: Double = 0
+    @State private var isShowingPaywall = false
     /// For a parent following siblings: whose data this phone holds now.
     @State private var syncedParentAthleteID: String?
     @AppStorage(AthletePreview.key) private var isPreviewingAsAthlete = false
     /// The open tab, so a tapped chat notification can switch to Chat.
     @State private var selectedTab: AppTab = .workout
 
+    /// Whether a coach is looking at the athlete tabs. In the App Store demo that's set only by
+    /// the scheme's `-AppStoreAthleteView YES` argument, since the banner with Back to Coach is hidden.
+    private var showsAthletePreview: Bool {
+        if SampleData.isAppStoreDemo {
+            return UserDefaults.standard.bool(forKey: AthletePreview.appStoreKey)
+        }
+        return isPreviewingAsAthlete
+    }
+
     /// The athlete using this device, as opposed to teammates on the coach's roster.
     private var deviceAthlete: Athlete? {
         athletes.first { $0.isDeviceUser }
+    }
+
+    private enum InvitePrompt: Equatable {
+        case none, join, alreadyOnTeam
+    }
+
+    /// What to do with an opened invite link right now.
+    private var invitePrompt: InvitePrompt {
+        guard !pendingInviteCode.isEmpty, auth.state == .ready, !auth.needsBirthDate, let account = auth.account else { return .none }
+        if account.role == .parent {
+            // A parent who hasn't followed anyone yet already sees the join screen. One who has
+            // can add a sibling with another parent invite.
+            return auth.linkedAthleteID == nil ? .none : .join
+        }
+        return account.teamID == nil ? .join : .alreadyOnTeam
     }
 
     /// Who the athlete screens are for. In demo mode that's Brandon from the sample roster,
@@ -91,9 +124,13 @@ struct ContentView: View {
                 BirthDatePromptView()
             case .ready:
                 switch auth.account?.role {
-                case .coach? where AthletePreview.isAvailable && isPreviewingAsAthlete:
+                case .coach? where AthletePreview.isAvailable && showsAthletePreview:
                     athleteTabs
-                        .safeAreaInset(edge: .top, spacing: 0) { athletePreviewBanner }
+                        // The App Store demo hides the banner so athlete screenshots look real.
+                        // Switch views there with the scheme's -AppStoreAthleteView argument.
+                        .safeAreaInset(edge: .top, spacing: 0) {
+                            if !SampleData.isAppStoreDemo { athletePreviewBanner }
+                        }
                 case .coach?: coachTabs
                 case .athlete? where auth.isPendingApproval: PendingApprovalView()
                 case .athlete?: athleteTabs
@@ -138,6 +175,37 @@ struct ContentView: View {
             NotificationRouter.shared.opensToday = false
         }
         .onChange(of: syncKey, initial: true) { startOrStopSync() }
+        // An invite link opens the join screen with its code filled in, once the person is
+        // signed in and set up. Someone already on a team is told instead.
+        .onChange(of: invitePrompt, initial: true) { _, prompt in
+            switch prompt {
+            case .join: isShowingInviteJoin = true
+            case .alreadyOnTeam: isShowingAlreadyOnTeam = true
+            case .none: break
+            }
+        }
+        .sheet(isPresented: $isShowingInviteJoin, onDismiss: InviteLink.clearPending) {
+            TeamSetupView { isShowingInviteJoin = false }
+                .environment(auth)
+        }
+        .task(id: "\(auth.state == .ready)/\(auth.access.isHeadCoach)/\(auth.team?.isOnTeamPlan == true)/\(auth.team != nil)") {
+            // Wait a moment so it doesn't cover the app the instant it opens.
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, auth.state == .ready, !isPreviewingAsAthlete, !isShowingInviteJoin,
+                  TeamPlanPaywall.shouldShow(auth: auth, lastShown: paywallLastShown) else { return }
+            paywallLastShown = Date.now.timeIntervalSince1970
+            isShowingPaywall = true
+        }
+        .sheet(isPresented: $isShowingPaywall) {
+            TeamPlanPaywall()
+                .environment(auth)
+                .environment(subscription)
+        }
+        .alert("You're Already on a Team", isPresented: $isShowingAlreadyOnTeam) {
+            Button("OK") { InviteLink.clearPending() }
+        } message: {
+            Text("You're on \(auth.team?.name ?? "a team") already. To use this invite, leave your team in Profile first, then open the link again.")
+        }
         // The head coach's App Store subscription keeps the team's plan current.
         .task(id: "\(auth.uid ?? "")/\(auth.account?.teamID ?? "")/\(auth.access.isHeadCoach)") {
             subscription.teamID = auth.account?.teamID
@@ -198,7 +266,7 @@ struct ContentView: View {
 
     /// Whether the athlete's tabs are showing: an athlete, or a coach trying the athlete view.
     private var showsAthleteTabs: Bool {
-        auth.account?.role == .athlete || (AthletePreview.isAvailable && isPreviewingAsAthlete)
+        auth.account?.role == .athlete || (AthletePreview.isAvailable && showsAthletePreview)
     }
 
     /// The first tab this person has: Today for athletes, and for coaches the first their
@@ -206,8 +274,7 @@ struct ContentView: View {
     private var firstTab: AppTab {
         if showsAthleteTabs || auth.account?.role == .parent { return .today }
         let access = auth.access
-        if access.can(.timing) || access.can(.plan) { return .workout }
-        if access.can(.results) { return .results }
+        if access.can(.timing) || access.can(.plan) || access.can(.results) { return .workout }
         return .chat
     }
 
@@ -260,23 +327,19 @@ struct ContentView: View {
     private var coachTabs: some View {
         let access = auth.access
         return TabView(selection: $selectedTab) {
-            if access.can(.timing) || access.can(.plan) {
-                Tab("Workout", systemImage: "stopwatch.fill", value: AppTab.workout) {
+            if access.can(.timing) || access.can(.plan) || access.can(.results) {
+                Tab("Today", systemImage: "stopwatch.fill", value: AppTab.workout) {
                     CoachWorkoutView()
                 }
             }
-            if access.can(.timing) || access.can(.results) {
-                Tab("Results", systemImage: "list.number", value: AppTab.results) {
-                    CoachResultsView()
+            if access.can(.plan) {
+                Tab("Library", systemImage: "books.vertical.fill", value: AppTab.library) {
+                    LibraryView()
                 }
             }
-            if access.can(.results) {
-                Tab("Analytics", systemImage: "chart.xyaxis.line", value: AppTab.analytics) {
-                    if auth.isOnTeamPlan {
-                        CoachAnalyticsView()
-                    } else {
-                        PlanLockedView(title: "Analytics", systemImage: "chart.xyaxis.line", description: "Progress at every distance, on-pace rates, training bests, and check-ins come with the Team plan.")
-                    }
+            if access.can(.roster) || access.can(.plan) || access.can(.results) {
+                Tab("Team", systemImage: "person.3.fill", value: AppTab.team) {
+                    CoachTeamView()
                 }
             }
             Tab("Chat", systemImage: "bubble.left.and.bubble.right.fill", value: AppTab.chat) {
@@ -287,16 +350,6 @@ struct ContentView: View {
                 }
             }
             .badge(chats.unreadCount)
-            if access.can(.plan) {
-                Tab("Library", systemImage: "books.vertical.fill", value: AppTab.library) {
-                    LibraryView()
-                }
-            }
-            if access.can(.roster) || access.can(.plan) {
-                Tab("Team", systemImage: "person.3.fill", value: AppTab.team) {
-                    CoachView()
-                }
-            }
             Tab("Profile", systemImage: "person.crop.circle.fill", value: AppTab.profile) {
                 CoachProfileView()
             }

@@ -38,13 +38,13 @@ nonisolated enum Theme {
     // MARK: Surfaces
 
     /// The screen behind the cards: a cool light grey, or near-black with a hint of navy.
-    static let screen = Color(light: 0xF3F5F8, dark: 0x0B0F17)
+    static let screen = Color(light: 0xDCE3EC, dark: 0x0B0F17)
     /// Cards and grouped rows: white, or a dark navy-tinted grey.
     static let card = Color(light: 0xFFFFFF, dark: 0x151B26)
     /// The thin line around cards and between rows.
-    static let hairline = Color(light: 0xE3E7EE, dark: 0x252E3D)
+    static let hairline = Color(light: 0xC9D3DF, dark: 0x252E3D)
     /// Quiet button and chip fills.
-    static let quietFill = Color(light: 0xEEF1F5, dark: 0x1F2733)
+    static let quietFill = Color(light: 0xEEF2F6, dark: 0x1F2733)
 
     // MARK: Shape and spacing
 

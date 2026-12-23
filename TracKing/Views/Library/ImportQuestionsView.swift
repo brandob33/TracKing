@@ -10,7 +10,7 @@ struct ImportQuestionsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 if !review.questions.isEmpty {
                     Section {
                         ForEach($review.questions) { $question in
@@ -51,6 +51,9 @@ struct ImportQuestionsView: View {
                     }
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle("A Few Questions")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -98,7 +101,7 @@ struct ImportGuideEditor: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        Form {
+        Form { Group {
             // Editing waits for the saved guide, so Save can't replace it with what's typed here.
             if !guide.isLoaded {
                 Section {
@@ -128,6 +131,9 @@ struct ImportGuideEditor: View {
                 }
             }
         }
+        .listRowBackground(Theme.card)
+        }
+        .themedList()
         .navigationTitle("Reading Guide")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

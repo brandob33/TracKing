@@ -18,9 +18,30 @@ How TracKing handles youth safety behind the scenes: what the app does, and what
 
 ## Reports
 
-Reports land in `teams/{team}/reports` with `status: "open"`. Coaches with chat permission see their own team's reports in the app. To see every open report across all teams, in Firebase console > Firestore > Query: collection group `reports`, where `status == open`. (Add a collection-group index if the console asks.)
+Where a report goes depends on who sent the message:
+
+| Report | Who sees it | Where it lives |
+| --- | --- | --- |
+| A message from an athlete or parent | The team's coaches with chat permission, and TracKing (email) | `teams/{team}/reports` |
+| A message from a coach | Only TracKing, so a coach never sees a report about themselves | `safetyReports` (top level) |
+| Profile > Contact TracKing Safety (no one message) | Only TracKing | `safetyReports`, `kind: "contact"` |
+
+No one can read `safetyReports` in the app; open them in Firebase console > Firestore > `safetyReports`.
+
+**Alerts** (functions `alertOnTeamReport`, `alertOnSafetyReport`, `reportDigest`):
+
+- Every report emails TracKing (`config/operator.email`, default brandonburnsdev@gmail.com) with the reason, team, reporter, the message, and a console link.
+- **Minor safety** reports (sexual content involving a minor, grooming, someone in danger) are marked URGENT in the subject and also push to the operator's phone (`config/operator.uid`).
+- Each morning at 8 AM Pacific, one email lists reports still open after 24 hours. Close a safety report in the console by setting `status` to `resolved` (add `action` and a note on what you did).
+- When an athlete ticks "Also tell my parent", their linked parents get a push saying they sent a report, not what it says.
+
+Email goes out through Resend from alerts@trackingreps.com (replies go to brandonburnsdev@gmail.com), and every email is logged in `emailLog`, with `status: failed` if it didn't send. See BEFORE_RELEASE.md 3c for setup.
 
 Check open reports at least once a day during the beta. Anything involving a minor and sexual content, threats, or grooming: handle the same day.
+
+## Pulling records for an incident
+
+Run `tools/incident-export` on your Mac (see its README). It saves the team's or account's chats (removed messages included), reports, roster, sign-in record, and photos and videos into one folder, with a SHA-256 fingerprint; `--hold` turns on a legal hold. Email yourself the fingerprint right after, and keep the folder encrypted.
 
 ## Child sexual abuse material (CSAM): required reporting
 
@@ -45,7 +66,7 @@ Platforms that host user images must remove reported non-consensual intimate ima
 ## Data retention
 
 - Messages in chats kept on record: kept while the team exists, and for 1 year after the team is deleted (`RETENTION_YEARS` in functions/index.js). `retainedTeams/{team}` shows when each will be purged.
-- To pull records after an incident: in Firebase console > Firestore, open `teams/{teamID}/chats` (the team document itself may be gone; the chats are still there), or `retainedTeams` to find a deleted team by name. Set `legalHold: true` on `retainedTeams/{teamID}` to stop the purge while a case is open.
+- To pull records after an incident: run `tools/incident-export` (above). By hand: Firebase console > Firestore, `teams/{teamID}/chats` (the team document itself may be gone; the chats are still there), or `retainedTeams` to find a deleted team by name. Set `legalHold: true` on `retainedTeams/{teamID}` (or run the export with `--hold`) to stop the purge while a case is open; a hold set before the team is deleted stays on.
 - Only the owner (BurnsDev) can open retained records, through the Firebase console. No coach, athlete or parent can read them in the app.
 - School or district deletion requests: if a school or district asks for its students' records to be deleted, delete them within 30 days (delete the team's chats and Storage files, or set `retainUntil` to now so the daily purge takes them). Exceptions: an open report, a `legalHold`, or anything reported to NCMEC. Reply in writing with what was deleted and what was kept and why.
 - Removed messages: kept with the chat, visible only in the head coach's export.

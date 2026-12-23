@@ -40,7 +40,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, MessagingDelegate, UNU
     /// new week's plan. Rest alerts stay hidden, since the Track Board already shows and beeps for them.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         let info = notification.request.content.userInfo
-        if info["type"] as? String == "week" { return [.banner, .list, .sound] }
+        if ["week", "safety"].contains(info["type"] as? String) { return [.banner, .list, .sound] }
         guard let chatID = info["chatID"] as? String else { return [] }
         let isOpen = await MainActor.run { NotificationRouter.shared.visibleChatID == chatID }
         return isOpen ? [] : [.banner, .list, .sound]

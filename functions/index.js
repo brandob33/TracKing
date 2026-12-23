@@ -1,5 +1,7 @@
 // Cloud Functions for TracKing.
 //
+// notifyOnJoinRequest: tells coaches when an athlete asks to join, and the athlete once approved.
+//
 // notifyOnWeekPosted: when a coach puts the first session of a week on the calendar, tell the
 // team's athletes once ("Your coach posted the plan for the week of Mar 1"). Later sessions that
 // week and edits to existing ones don't notify. Coaches don't get it.
@@ -14,7 +16,7 @@
 // Modeled on CommunicAI's notifyOnNewMessage.
 
 const {setGlobalOptions} = require("firebase-functions");
-const {onDocumentCreated, onDocumentDeleted, onDocumentWritten} = require("firebase-functions/v2/firestore");
+const {onDocumentCreated, onDocumentDeleted, onDocumentUpdated, onDocumentWritten} = require("firebase-functions/v2/firestore");
 const {onCall, onRequest, HttpsError} = require("firebase-functions/v2/https");
 const {onSchedule} = require("firebase-functions/v2/scheduler");
 const fs = require("fs");
@@ -24,6 +26,7 @@ const {initializeApp} = require("firebase-admin/app");
 const {getFirestore, FieldValue, Timestamp} = require("firebase-admin/firestore");
 const {getMessaging} = require("firebase-admin/messaging");
 const {getStorage} = require("firebase-admin/storage");
+const {defineSecret} = require("firebase-functions/params");
 
 setGlobalOptions({maxInstances: 10});
 initializeApp();
@@ -190,6 +193,46 @@ exports.notifyOnWeekPosted = onDocumentCreated(
       };
       logger.info("week push", {teamID, weekKey, athletes: athletes.length});
       await Promise.all(athletes.map((uid) => pushToUser(uid, notification, {type: "week", weekOf: weekKey, teamID}, `week-${teamID}`)));
+    },
+);
+
+// notifyOnJoinRequest: when an athlete asks to join a team that approves athletes, tell the
+// coaches who can approve them (the head coach and coaches with roster permission). When a coach
+// approves them, tell the athlete they're in.
+exports.notifyOnJoinRequest = onDocumentWritten(
+    "teams/{teamID}/members/{uid}",
+    async (event) => {
+      const before = event.data.before.exists ? event.data.before.data() : null;
+      const after = event.data.after.exists ? event.data.after.data() : null;
+      if (!after || after.role !== "athlete") return;
+      const {teamID, uid} = event.params;
+      const db = getFirestore();
+      const teamDoc = await db.doc(`teams/${teamID}`).get();
+      if (!teamDoc.exists) return;
+      const team = teamDoc.data();
+      const teamName = team.name || "your team";
+      const name = after.name || "An athlete";
+
+      const isNewRequest = after.status === "pending" && (!before || before.status !== "pending");
+      const wasApproved = before && before.status === "pending" && after.status !== "pending";
+
+      if (isNewRequest) {
+        const headCoach = team.headCoachID || team.createdBy;
+        const members = await db.collection(`teams/${teamID}/members`).where("role", "==", "coach").get();
+        const coaches = members.docs
+            .filter((doc) => doc.id === headCoach || (doc.data().permissions || []).includes("roster"))
+            .map((doc) => doc.id);
+        logger.info("join request push", {teamID, coaches: coaches.length});
+        await Promise.all(coaches.map((coachID) => pushToUser(coachID, {
+          title: "Join request",
+          body: `${name} wants to join ${teamName}. Approve them on the Team tab.`,
+        }, {type: "joinRequest", teamID}, `join-${teamID}`)));
+      } else if (wasApproved) {
+        await pushToUser(uid, {
+          title: teamName,
+          body: "Your coach approved you. You're on the team.",
+        }, {type: "joinApproved", teamID}, `join-${teamID}`);
+      }
     },
 );
 
@@ -400,6 +443,74 @@ exports.appStoreNotifications = onRequest(async (req, res) => {
 // countAthletes: keeps `athleteCount` on the team (athletes on it or waiting for approval), so
 // the security rules can hold Free teams to 5 athletes. It also keeps `coachCount`, which the
 // rules use to require at least two coaches in every chat that protects a minor.
+/** When an athlete claims a name their coach added (teams/{team}/roster/{id}), move everything
+ * filed under that name to their account: logged times, attendance, and day groups. Their
+ * member document gets the name's groups if the coach hadn't picked theirs yet, and the
+ * roster ID, so they can't claim a second name. Then the name comes off the roster, since
+ * the athlete is on it themselves now. */
+exports.claimRosterSpot = onDocumentUpdated("teams/{teamID}/roster/{rosterID}", async (event) => {
+  const before = event.data.before.data() || {};
+  const after = event.data.after.data() || {};
+  const uid = after.claimedBy;
+  if (!uid || before.claimedBy) return;
+  const {teamID, rosterID} = event.params;
+  const db = getFirestore();
+  const teamRef = db.collection("teams").doc(teamID);
+
+  const member = await teamRef.collection("members").doc(uid).get();
+  if (!member.exists || member.data().role !== "athlete" || member.data().rosterID) {
+    // Not an athlete on the team, or already linked: undo the claim.
+    await event.data.after.ref.update({claimedBy: null, claimedAt: FieldValue.delete()});
+    return;
+  }
+
+  // Times: one document per athlete per rep, with the athlete's ID at the end of its ID.
+  const results = await teamRef.collection("results").where("athleteID", "==", rosterID).get();
+  let batch = db.batch();
+  let writes = 0;
+  const flush = async () => {
+    if (writes > 0) await batch.commit();
+    batch = db.batch();
+    writes = 0;
+  };
+  for (const doc of results.docs) {
+    const data = doc.data();
+    const newID = `${data.workoutID}_${data.setID}_${data.repNumber}_${uid}`;
+    batch.set(teamRef.collection("results").doc(newID), {...data, athleteID: uid});
+    batch.delete(doc.ref);
+    writes += 2;
+    if (writes >= 400) await flush();
+  }
+  await flush();
+
+  // Sessions that mark them absent or time them in a day group.
+  const workouts = await teamRef.collection("workouts").get();
+  for (const doc of workouts.docs) {
+    const data = doc.data();
+    const absent = data.absentAthleteIDs || [];
+    const dayGroups = data.dayGroups || [];
+    const inDayGroup = dayGroups.some((group) => (group.athleteIDs || []).includes(rosterID));
+    if (!absent.includes(rosterID) && !inDayGroup) continue;
+    const swap = (ids) => ids.map((id) => (id === rosterID ? uid : id));
+    batch.update(doc.ref, {
+      absentAthleteIDs: swap(absent),
+      dayGroups: dayGroups.map((group) => ({...group, athleteIDs: swap(group.athleteIDs || [])})),
+    });
+    writes += 1;
+    if (writes >= 400) await flush();
+  }
+
+  const memberData = member.data();
+  const fields = {rosterID};
+  if (!memberData.eventGroupID && after.eventGroupID) fields.eventGroupID = after.eventGroupID;
+  if (!memberData.genderGroupID && after.genderGroupID) fields.genderGroupID = after.genderGroupID;
+  batch.update(member.ref, fields);
+  batch.delete(event.data.after.ref);
+  writes += 2;
+  await flush();
+  logger.info("Roster name claimed", {teamID, rosterID, uid, times: results.size});
+});
+
 exports.countAthletes = onDocumentWritten("teams/{teamID}/members/{uid}", async (event) => {
   const before = event.data.before.exists ? event.data.before.data() : null;
   const after = event.data.after.exists ? event.data.after.data() : null;
@@ -541,7 +652,7 @@ exports.retainDeletedTeam = onDocumentDeleted("teams/{teamID}", async (event) =>
     headCoachID: (team && (team.headCoachID || team.createdBy)) || "",
     deletedAt: FieldValue.serverTimestamp(),
     retainUntil: Timestamp.fromDate(retainUntil),
-  });
+  }, {merge: true}); // Merge: a legal hold set before the team was deleted stays on.
   logger.info("deleted team's records retained", {teamID: event.params.teamID});
 });
 
@@ -568,4 +679,187 @@ exports.purgeRetainedTeams = onSchedule("every day 03:00", async () => {
     await doc.ref.delete();
     logger.info("retained team purged", {teamID});
   }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Report alerts for TracKing (BurnsDev). See SAFETY_OPERATIONS.md.
+//
+// alertOnTeamReport: a report coaches see (teams/{team}/reports). TracKing gets an email for
+// every one; Minor Safety reports are marked URGENT and also push to the operator's phone.
+// alertOnSafetyReport: a report only TracKing sees (safetyReports): a coach's message, or
+// Profile > Contact TracKing Safety. Always emailed; Minor Safety is urgent as above.
+// Both tell the reporter's parents (a push, without what the report says) when an athlete asks.
+// reportDigest: each morning, one email listing reports still open after 24 hours.
+//
+// Email goes out through Resend (resend.com), from alerts@trackingreps.com, with replies going
+// to OPERATOR_EMAIL. The API key lives in Secret Manager as RESEND_API_KEY
+// (`firebase functions:secrets:set RESEND_API_KEY`), and trackingreps.com must be verified in
+// Resend (its DNS records added at GoDaddy). Every email is also logged in `emailLog` (server
+// only), so there's a record even if sending fails.
+//
+// Who the operator is: config/operator {uid, email} in Firestore, set in the console. `uid` is
+// the account whose phones get urgent pushes; `email` defaults to OPERATOR_EMAIL.
+
+const OPERATOR_EMAIL = "brandonburnsdev@gmail.com";
+const MINOR_SAFETY = "Minor safety";
+const CONSOLE = "https://console.firebase.google.com/project/tracking-1c17a/firestore/data";
+// Who emails come from, and the Resend API key (Secret Manager).
+const SENDER = "TracKing Safety <alerts@trackingreps.com>";
+const RESEND_API_KEY = defineSecret("RESEND_API_KEY");
+
+/** Sends a plain-text email through Resend and logs it in `emailLog`. Never throws: a failed
+ * email is logged, so the push and the rest of the alert still happen. Functions that call it
+ * list RESEND_API_KEY in their `secrets`. `key` (e.g. the event ID) stops a retried function
+ * from sending the same email twice. */
+async function sendEmail({to, subject, text, key}) {
+  const log = {to, subject, text, from: SENDER, createdAt: FieldValue.serverTimestamp()};
+  try {
+    const headers = {"Authorization": `Bearer ${RESEND_API_KEY.value()}`, "Content-Type": "application/json"};
+    if (key) headers["Idempotency-Key"] = String(key).slice(0, 256);
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({from: SENDER, to: [to], reply_to: OPERATOR_EMAIL, subject, text}),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(`Resend ${response.status}: ${body.message || JSON.stringify(body)}`);
+    log.status = "sent";
+    log.resendID = body.id || "";
+  } catch (error) {
+    log.status = "failed";
+    log.error = String((error && error.message) || error).slice(0, 500);
+    logger.error("email failed", {subject, error: log.error});
+  }
+  await getFirestore().collection("emailLog").add(log);
+}
+
+async function operatorConfig() {
+  const doc = await getFirestore().doc("config/operator").get();
+  const data = (doc.exists && doc.data()) || {};
+  return {uid: typeof data.uid === "string" ? data.uid : "", email: data.email || OPERATOR_EMAIL};
+}
+
+/** A console link to a document, from its path. */
+function consoleLink(docPath) {
+  return `${CONSOLE}/~2F${docPath.split("/").map(encodeURIComponent).join("~2F")}`;
+}
+
+async function teamName(teamID) {
+  if (!teamID) return "";
+  const db = getFirestore();
+  const team = await db.doc(`teams/${teamID}`).get();
+  if (team.exists) return team.data().name || "";
+  const retained = await db.doc(`retainedTeams/${teamID}`).get();
+  return retained.exists ? `${retained.data().name || ""} (deleted team)` : "";
+}
+
+/** Emails TracKing about a new report, and pushes the urgent ones. */
+async function alertOperator(report, docPath, teamID, onlyTracKing, eventID) {
+  const urgent = report.reason === MINOR_SAFETY;
+  const operator = await operatorConfig();
+  const name = await teamName(teamID);
+  const what = report.kind === "contact" ? "Safety contact" : "Report";
+  const subject = `${urgent ? "URGENT: " : ""}TracKing ${what.toLowerCase()}: ${report.reason || "no reason"}` +
+    (name ? ` (${name})` : "");
+  const lines = [
+    urgent ? "URGENT: Minor Safety. Handle today. If it's apparent child sexual abuse material, sex trafficking, " +
+      "or enticement of a minor, follow the NCMEC steps in SAFETY_OPERATIONS.md (file a CyberTipline report, " +
+      "preserve, don't tell the account holder). If a child is in immediate danger, call 911." : "",
+    `${what}${onlyTracKing ? " (only TracKing can see this; the team's coaches can't)" : " (the team's chat coaches can see this too)"}`,
+    "",
+    `Reason: ${report.reason || ""}`,
+    `Team: ${name || "(none)"} ${teamID ? `[${teamID}]` : ""}`,
+    `From: ${report.reporterName || "(no name)"} [${report.reporterID || ""}]${report.reporterRole ? `, ${report.reporterRole}` : ""}`,
+  ];
+  if (report.kind !== "contact") {
+    lines.push(
+        `About a message from: ${report.senderName || "(no name)"} [${report.senderID || ""}]`,
+        `Chat: ${report.chatID || ""}  Message: ${report.messageID || ""}`,
+        `Message text: ${report.messageText || "(photo or video, no text)"}`,
+    );
+  }
+  lines.push(
+      `Note: ${report.note || "(none)"}`,
+      `Asked to tell their parent: ${report.notifyParents === true ? "yes" : "no"}`,
+      "",
+      `Open in the Firebase console: ${consoleLink(docPath)}`,
+      "To pull everything for an incident, run tools/incident-export on your Mac (see its README).",
+  );
+  await sendEmail({to: operator.email, subject, text: lines.filter((line, i) => line !== "" || i > 0).join("\n"), key: eventID});
+  if (urgent && operator.uid) {
+    await pushToUser(operator.uid,
+        {title: "URGENT: Minor Safety report", body: `${name || "TracKing"}: check your email now.`},
+        {type: "safety"}, "tracking-safety");
+  }
+}
+
+/** Tells an athlete's parents that they sent a report, without what it says. */
+async function notifyReporterParents(report, teamID) {
+  if (report.notifyParents !== true || !teamID || !report.reporterID) return;
+  const members = getFirestore().collection(`teams/${teamID}/members`);
+  const reporter = await members.doc(report.reporterID).get();
+  if (!reporter.exists || reporter.data().role !== "athlete") return;
+  const [byList, bySingle] = await Promise.all([
+    members.where("athleteIDs", "array-contains", report.reporterID).get(),
+    members.where("athleteID", "==", report.reporterID).get(),
+  ]);
+  const parentIDs = new Set();
+  for (const doc of [...byList.docs, ...bySingle.docs]) {
+    if (doc.data().role === "parent" && doc.data().status !== "removed") parentIDs.add(doc.id);
+  }
+  const athleteName = reporter.data().name || "Your athlete";
+  await Promise.all([...parentIDs].map((uid) => pushToUser(uid,
+      {title: "Safety report sent", body: `${athleteName} sent a safety report to TracKing and asked us to let you know.`},
+      {type: "safety"}, "tracking-safety")));
+}
+
+exports.alertOnTeamReport = onDocumentCreated({document: "teams/{teamID}/reports/{reportID}", secrets: [RESEND_API_KEY]}, async (event) => {
+  const report = event.data && event.data.data();
+  if (!report) return;
+  const {teamID} = event.params;
+  await Promise.all([
+    alertOperator(report, event.data.ref.path, teamID, false, event.id),
+    notifyReporterParents(report, teamID),
+  ]);
+});
+
+exports.alertOnSafetyReport = onDocumentCreated({document: "safetyReports/{reportID}", secrets: [RESEND_API_KEY]}, async (event) => {
+  const report = event.data && event.data.data();
+  if (!report) return;
+  const teamID = typeof report.teamID === "string" ? report.teamID : "";
+  await Promise.all([
+    alertOperator(report, event.data.ref.path, teamID, true, event.id),
+    notifyReporterParents(report, teamID),
+  ]);
+});
+
+// reportDigest: every morning (Pacific), one email listing reports still open after 24 hours:
+// team reports the coaches haven't handled, and safety reports you haven't closed. Close a
+// safety report by setting its status to "resolved" in the console.
+exports.reportDigest = onSchedule({schedule: "every day 08:00", timeZone: "America/Los_Angeles", secrets: [RESEND_API_KEY]}, async () => {
+  const db = getFirestore();
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  const [teamReports, safetyReports] = await Promise.all([
+    db.collectionGroup("reports").where("status", "==", "open").get(),
+    db.collection("safetyReports").where("status", "==", "open").get(),
+  ]);
+  const stale = [...teamReports.docs, ...safetyReports.docs].filter((doc) => {
+    const created = doc.data().createdAt;
+    return created && created.toMillis() < cutoff;
+  });
+  if (stale.length === 0) return;
+  const lines = [`${stale.length} report${stale.length === 1 ? "" : "s"} open for more than 24 hours:`, ""];
+  for (const doc of stale) {
+    const report = doc.data();
+    const days = Math.floor((Date.now() - report.createdAt.toMillis()) / 86400000);
+    lines.push(`- ${report.reason === MINOR_SAFETY ? "URGENT " : ""}${report.reason || "no reason"}, ` +
+      `${days} day${days === 1 ? "" : "s"} old, from ${report.reporterName || "(no name)"}: ${consoleLink(doc.ref.path)}`);
+  }
+  const operator = await operatorConfig();
+  await sendEmail({
+    to: operator.email,
+    subject: `TracKing: ${stale.length} report${stale.length === 1 ? "" : "s"} waiting over 24 hours`,
+    text: lines.join("\n"),
+    key: `digest-${new Date().toISOString().slice(0, 10)}`,
+  });
 });

@@ -431,6 +431,19 @@ final class ChatStore {
         isDemo = true
         isActive = true
 
+        if SampleData.isAppStoreDemo {
+            let demo = AppStoreDemo.chats(coachID: uid)
+            self.members = Dictionary(demo.members.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            demoMessages = [:]
+            chats = demo.chats.map { chat, messages in
+                demoMessages[chat.id] = messages
+                var chat = chat
+                setLastMessage(of: &chat, to: messages.last)
+                return chat
+            }
+            return
+        }
+
         var members = [uid: ChatMember(id: uid, name: "Coach", role: .coach)]
         for athlete in SampleData.roster() {
             let id = "demo.\(athlete.name.lowercased())"
@@ -610,11 +623,15 @@ final class ChatStore {
     /// Opens the chat with someone, starting it if it's new. Returns its chat ID. An athlete
     /// with youth protections gets their coaches chat, never a one-on-one.
     func startDirectMessage(with personID: String, name: String = "") async throws -> String? {
+        // The demo roster isn't on a real team, so add them to the demo chat as they're messaged.
+        if isDemo, members[personID] == nil {
+            members[personID] = ChatMember(id: personID, name: name, role: isCoach ? .athlete : .coach)
+        }
         let athleteID: String? = isCoach ? personID : uid
         if let athleteID, isProtected(athleteID: athleteID) {
             return try await openCoachesChat(for: athleteID)
         }
-        return try await startOneOnOne(with: personID, name: name)
+        return try await startOneOnOne(with: personID)
     }
 
     /// An athlete's own chat with their coaches.
@@ -655,11 +672,7 @@ final class ChatStore {
     }
 
     /// A one-on-one chat between a coach and an adult athlete.
-    private func startOneOnOne(with personID: String, name: String) async throws -> String? {
-        // The demo roster isn't on a real team, so add them to the demo chat as they're messaged.
-        if isDemo, members[personID] == nil {
-            members[personID] = ChatMember(id: personID, name: name, role: isCoach ? .athlete : .coach)
-        }
+    private func startOneOnOne(with personID: String) async throws -> String? {
         guard let uid, let person = members[personID], person.role != role else { return nil }
         let chat = isCoach ? Chat.direct(coach: uid, athlete: personID) : Chat.direct(coach: personID, athlete: uid)
         if chats.contains(where: { $0.id == chat.id }) { return chat.id }

@@ -34,6 +34,8 @@ struct DashboardView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     greeting
 
+                    RosterClaimCard()
+
                     WeekStrip(selectedDate: $selectedDate, workoutDays: workoutDays)
                         .padding(.vertical, 10)
                         .padding(.horizontal, 6)
@@ -74,9 +76,13 @@ struct DashboardView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            if isToday {
+                WeatherChip()
+            }
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
     }
 
     private var firstName: String {

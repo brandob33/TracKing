@@ -221,9 +221,43 @@ service cloud.firestore {
         && request.resource.data.get('genderGroupID', '') == resource.data.get('genderGroupID', '')
         && request.resource.data.get('status', 'active') == resource.data.get('status', 'active')
         && request.resource.data.get('permissions', []) == resource.data.get('permissions', [])
+        && request.resource.data.get('rosterID', '') == resource.data.get('rosterID', '')
         && request.resource.data.get('athleteIDs', []) == resource.data.get('athleteIDs', [])
         && (request.resource.data.get('adultOn', '') == resource.data.get('adultOn', '')
             || request.resource.data.adultOn == adultOnFor(request.auth.uid));
+    }
+
+    // safetyReports/{id}: reports only TracKing (BurnsDev) reads, in the Firebase console.
+    // "message": a report of a coach's message, so coaches never see reports about themselves;
+    // it must name a real message the reporter can see and copy it as it is. "contact": a
+    // concern from Profile > Contact TracKing Safety. Anyone signed in files them as
+    // themselves; no one reads, changes, or deletes them in the app.
+    match /safetyReports/{report} {
+      allow create: if signedIn() && validSafetyReport(request.resource.data);
+      allow read, update, delete: if false;
+    }
+
+    function validSafetyReport(d) {
+      return d.reporterID == request.auth.uid
+        && d.status == 'open'
+        && d.createdAt == request.time
+        && d.reason is string && d.reason.size() <= 100
+        && d.note is string && d.note.size() <= 4000
+        && d.notifyParents is bool
+        && d.reporterName is string && d.reporterName.size() <= 200
+        && ((d.kind == 'contact'
+              && d.keys().hasOnly(['kind', 'reporterID', 'reporterName', 'reporterRole', 'reason', 'note',
+                                   'notifyParents', 'teamID', 'status', 'createdAt'])
+              && d.note.size() > 0
+              && (!('teamID' in d) || (d.teamID is string && isDocID(d.teamID))))
+          || (d.kind == 'message'
+              && d.keys().hasOnly(['kind', 'teamID', 'chatID', 'messageID', 'messageText', 'senderID', 'senderName',
+                                   'reporterID', 'reporterName', 'reason', 'note', 'notifyParents', 'status', 'createdAt'])
+              && d.teamID is string && d.chatID is string && d.messageID is string
+              && isDocID(d.teamID) && isDocID(d.chatID) && isDocID(d.messageID)
+              && canSeeChat(d.teamID, chatData(d.teamID, d.chatID))
+              && reportMatchesMessage(d.teamID, d)
+              && senderIsCoach(d.teamID, d.senderID)));
     }
 
     // users/{uid}: name, account type, team.
@@ -405,6 +439,31 @@ service cloud.firestore {
         allow delete: if isHeadCoach(team);
       }
 
+      // Athletes a coach added by name before they have the app. Coaches time them like anyone
+      // else; their times are filed under the roster ID. When the athlete joins, they claim
+      // their name once, and the claimRosterSpot function moves those times to their account.
+      match /roster/{rosterID} {
+        allow read: if isMember(team);
+        allow create: if can(team, 'roster')
+          && request.resource.data.keys().hasOnly(['name', 'eventGroupID', 'genderGroupID', 'createdBy', 'createdAt', 'claimedBy'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.get('claimedBy', null) == null;
+        // Coaches rename or regroup a name, but never claim it.
+        allow update: if (can(team, 'roster')
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'eventGroupID', 'genderGroupID'])
+              && request.resource.data.name is string
+              && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80)
+          // An athlete on the team claims one unclaimed name, if they haven't claimed one already.
+          || (activeMemberRole(team, request.auth.uid) == 'athlete'
+              && resource.data.get('claimedBy', null) == null
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimedBy', 'claimedAt'])
+              && request.resource.data.claimedBy == request.auth.uid
+              && myMember(team).get('rosterID', '') == '');
+        allow delete: if can(team, 'roster') && resource.data.get('claimedBy', null) == null;
+      }
+
       // Logged times. Each result names the athlete who ran the rep. Parents read their athlete's.
       match /results/{result} {
         allow read: if can(team, 'results') || can(team, 'timing')
@@ -554,7 +613,9 @@ service cloud.firestore {
           && canSeeChat(team, chatData(team, request.resource.data.chatID))
           && reportMatchesMessage(team, request.resource.data)
           && request.resource.data.reporterID == request.auth.uid
-          && request.resource.data.status == 'open';
+          && request.resource.data.status == 'open'
+          // A coach's message is reported to TracKing only (safetyReports), never to coaches.
+          && !senderIsCoach(team, request.resource.data.senderID);
         // Reports are kept on record: dismissed, never deleted, even with the team.
         allow read, update: if can(team, 'chats');
         allow delete: if false;

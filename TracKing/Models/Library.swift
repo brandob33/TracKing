@@ -109,6 +109,29 @@ struct PlannedUnit: Codable, Hashable, Identifiable {
     }
 }
 
+extension PlannedDay {
+    /// A scheduled session as a plan, to copy it to another day. Its logged times, attendance,
+    /// and day groups stay behind.
+    init(copying workout: Workout) {
+        self.init()
+        title = workout.title
+        notes = workout.notes
+        location = workout.location
+        units = workout.orderedUnits.map { unit in
+            PlannedUnit(
+                kind: unit.kind,
+                title: unit.title,
+                details: unit.details,
+                seriesNames: unit.seriesNames,
+                groupNotes: unit.groupNotes,
+                exercises: unit.exercises,
+                sets: unit.orderedSets.map(PlannedSet.init(from:)),
+                startTimes: unit.startTimes.isEmpty ? nil : unit.startTimes
+            )
+        }
+    }
+}
+
 /// One day of a saved plan. In a week plan, a day with nothing in it is a rest day.
 struct PlannedDay: Codable, Hashable {
     var title = ""
@@ -140,6 +163,256 @@ struct PlannedDay: Codable, Hashable {
             return unit.makeUnit(order: index, startTimes: (unit.startTimes ?? []) + general)
         }
         return workout
+    }
+}
+
+// MARK: - The builder's shape
+
+/// The workout builder keeps a day to three parts, in practice order:
+/// - Warm-up: warm-ups picked from the Library (for everyone, or one group), and a note.
+/// - Workout: every timed set, and a note.
+/// - Cool-down: like the warm-up.
+/// Underneath it's still units, so the Track Board and athlete screens show it as before.
+extension PlannedDay {
+    /// One of the day's three parts.
+    enum Part {
+        case warmUp, workout, coolDown
+
+        var kind: UnitKind {
+            switch self {
+            case .warmUp: .warmUp
+            case .workout: .running
+            case .coolDown: .coolDown
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .warmUp: "Warm Up"
+            case .workout: "Workout"
+            case .coolDown: "Cool Down"
+            }
+        }
+
+        /// Which part a unit belongs to.
+        static func of(_ kind: UnitKind) -> Part {
+            switch kind {
+            case .warmUp: .warmUp
+            case .coolDown, .rehab: .coolDown
+            default: .workout
+            }
+        }
+    }
+
+    /// The day in the builder's shape. Warm-up and cool-down routines stay linked to the
+    /// Library. Anything else the old builder allowed is kept so nothing a coach typed is lost:
+    /// routines from extra parts (drills, mobility) join the warm-up if they came before the
+    /// workout or the cool-down if after, and exercises, group notes on the workout, extra
+    /// parts' notes, and the day's general notes go into the workout note.
+    func simplified() -> PlannedDay {
+        var warmUp = PlannedUnit(kind: .warmUp, title: Part.warmUp.title)
+        var workout = PlannedUnit(kind: .running, title: Part.workout.title)
+        var coolDown = PlannedUnit(kind: .coolDown, title: Part.coolDown.title)
+        var warmUpNotes: [String] = []
+        var workoutNotes: [String] = []
+        var coolDownNotes: [String] = []
+        var startTimes: [GroupStartTime] = []
+        var seenWorkout = false
+
+        for unit in units {
+            let part = Part.of(unit.kind)
+            let detail = unit.details.trimmingCharacters(in: .whitespacesAndNewlines)
+            let exercises = unit.exercises.map { exercise in
+                let base = "\(exercise.name) · \(exercise.sets) × \(exercise.reps)"
+                return exercise.notes.isEmpty ? base : "\(base) (\(exercise.notes))"
+            }
+            switch part {
+            case .warmUp:
+                warmUp.seriesNames += unit.seriesNames.filter { !warmUp.seriesNames.contains($0) }
+                warmUp.groupNotes += unit.groupNotes
+                if !detail.isEmpty { warmUpNotes.append(detail) }
+                warmUpNotes += exercises
+            case .coolDown:
+                coolDown.seriesNames += unit.seriesNames.filter { !coolDown.seriesNames.contains($0) }
+                coolDown.groupNotes += unit.groupNotes
+                if !detail.isEmpty { coolDownNotes.append(detail) }
+                coolDownNotes += exercises
+            case .workout:
+                // An extra part, like a lift or mobility, keeps its name as a heading in the note.
+                let isExtraPart = unit.kind != .running
+                if isExtraPart {
+                    // Its routines move to whichever end of practice it sat at.
+                    if seenWorkout {
+                        coolDown.seriesNames += unit.seriesNames.filter { !coolDown.seriesNames.contains($0) }
+                    } else {
+                        warmUp.seriesNames += unit.seriesNames.filter { !warmUp.seriesNames.contains($0) }
+                    }
+                } else {
+                    seenWorkout = true
+                }
+                let groupNotes = unit.groupNotes.map { note in
+                    (note.groupID.map { "\(TrainingGroup.name(for: $0)): " } ?? "") + note.text
+                }
+                let lines = ([detail] + exercises + groupNotes).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                if isExtraPart, !lines.isEmpty {
+                    workoutNotes.append(unit.title.isEmpty ? unit.kind.title : unit.title)
+                }
+                workoutNotes += lines
+                workout.sets += unit.sets
+            }
+            for time in unit.startTimes ?? [] where !startTimes.contains(where: { $0.groupID == time.groupID }) {
+                startTimes.append(time)
+            }
+        }
+        if let general = startTime, !startTimes.contains(where: { $0.groupID == nil }) {
+            startTimes.insert(general, at: 0)
+        }
+        let dayNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !dayNotes.isEmpty { workoutNotes.append(dayNotes) }
+
+        warmUp.details = warmUpNotes.joined(separator: "\n")
+        workout.details = workoutNotes.joined(separator: "\n")
+        workout.startTimes = startTimes.isEmpty ? nil : startTimes
+        coolDown.details = coolDownNotes.joined(separator: "\n")
+
+        var result = PlannedDay()
+        result.title = title
+        result.location = location
+        result.units = [warmUp, workout, coolDown]
+        result.removeEmptyParts()
+        return result
+    }
+
+    // MARK: Reading and writing parts
+
+    /// A part's note.
+    func note(_ part: Part) -> String {
+        unit(part)?.details ?? ""
+    }
+
+    mutating func setNote(_ text: String, for part: Part) {
+        update(part) { $0.details = text }
+    }
+
+    /// Saved routines (by name) for everyone in a warm-up or cool-down.
+    func routines(_ part: Part) -> [String] {
+        unit(part)?.seriesNames ?? []
+    }
+
+    mutating func setRoutines(_ names: [String], for part: Part) {
+        update(part) { $0.seriesNames = names }
+    }
+
+    /// Saved routines for one group only, each a group note holding the routine's name.
+    func groupRoutines(_ part: Part) -> [GroupNote] {
+        unit(part)?.groupNotes ?? []
+    }
+
+    mutating func setGroupRoutines(_ notes: [GroupNote], for part: Part) {
+        update(part) { $0.groupNotes = notes }
+    }
+
+    /// Every timed set, in order. They all live in the Workout part.
+    var timedSets: [PlannedSet] {
+        get { unit(.workout)?.sets ?? [] }
+        set { update(.workout) { $0.sets = newValue } }
+    }
+
+    /// When practice starts: one time for everyone, or one per group.
+    var startTimes: [GroupStartTime] {
+        get { unit(.workout)?.startTimes ?? [] }
+        set { update(.workout) { $0.startTimes = newValue.isEmpty ? nil : newValue } }
+    }
+
+    private func unit(_ part: Part) -> PlannedUnit? {
+        units.first { Part.of($0.kind) == part }
+    }
+
+    /// Changes a part, adding it in practice order if the day doesn't have it yet, and drops
+    /// any part left empty, so an untouched day stays a rest day.
+    private mutating func update(_ part: Part, _ change: (inout PlannedUnit) -> Void) {
+        if let index = units.firstIndex(where: { Part.of($0.kind) == part }) {
+            change(&units[index])
+        } else {
+            var unit = PlannedUnit(kind: part.kind, title: part.title)
+            change(&unit)
+            let rank: (Part) -> Int = { part in
+                switch part {
+                case .warmUp: 0
+                case .workout: 1
+                case .coolDown: 2
+                }
+            }
+            let index = units.firstIndex { rank(Part.of($0.kind)) > rank(part) } ?? units.count
+            units.insert(unit, at: index)
+        }
+        removeEmptyParts()
+    }
+
+    private mutating func removeEmptyParts() {
+        units.removeAll { unit in
+            unit.details.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && unit.sets.isEmpty
+                && (unit.startTimes ?? []).isEmpty
+                && unit.seriesNames.isEmpty
+                && unit.exercises.isEmpty
+                && unit.groupNotes.isEmpty
+        }
+    }
+
+    // MARK: Naming and groups
+
+    /// The whole workout in a few words, e.g. "4 × 200m + 3 × 150m". Days with no timed reps
+    /// say what they have instead.
+    var workoutSummary: String {
+        let sets = timedSets.map { $0.makeWorkoutSet(order: 0).repsAndDistance }
+        if !sets.isEmpty { return sets.joined(separator: " + ") }
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty, trimmed != "Workout" { return trimmed }
+        if !routines(.warmUp).isEmpty || !note(.warmUp).isEmpty { return "Warm-up only" }
+        return "Notes"
+    }
+
+    /// The Library name for this day on a date, e.g. "Tue Nov 26 · 4 × 200m + 3 × 150m".
+    func libraryName(on date: Date) -> String {
+        "\(PlannedDay.datePrefix(for: date)) · \(workoutSummary)"
+    }
+
+    /// e.g. "Tue Nov 26", the start of every dated Library workout's name.
+    static func datePrefix(for date: Date) -> String {
+        date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+    }
+
+    /// The event groups with timed sets or a warm-up or cool-down of their own. Sets for
+    /// everyone don't add a group.
+    var groupIDs: Set<String> {
+        var ids = Set(timedSets.compactMap(\.groupID))
+        for part in [Part.warmUp, .coolDown] {
+            ids.formUnion(groupRoutines(part).compactMap(\.groupID))
+        }
+        return ids
+    }
+
+    /// Whether a group has anything in this day: their own sets, or anything for everyone.
+    func includes(groupID: String) -> Bool {
+        groupIDs.isEmpty || groupIDs.contains(groupID) || timedSets.contains { $0.groupID == nil }
+    }
+
+    /// Just what one group runs: their sets and everyone's, and only their own group warm-ups.
+    func only(groupID: String) -> PlannedDay {
+        var day = self
+        day.timedSets = timedSets.filter { $0.groupID == nil || $0.groupID == groupID }
+        for part in [Part.warmUp, .coolDown] {
+            day.setGroupRoutines(groupRoutines(part).filter { $0.groupID == nil || $0.groupID == groupID }, for: part)
+        }
+        return day
+    }
+
+    /// How many timed sets, e.g. "3 timed sets".
+    var timedSetSummary: String? {
+        let count = timedSets.count
+        guard count > 0 else { return nil }
+        return count == 1 ? "1 timed set" : "\(count) timed sets"
     }
 }
 
@@ -231,6 +504,98 @@ enum PlanScheduler {
         return all.filter { workout in dates.contains { calendar.isDate(workout.date, inSameDayAs: $0) } }
     }
 
+    // MARK: Filing in the Library
+
+    /// Saves a day to the Library as its own workout, named for its date and what it is
+    /// (e.g. "Tue Nov 26 · 4 × 200m"), in that month's folder. Filing the same date again
+    /// updates that date's workout rather than adding a second one, so a workout used again
+    /// on a new date becomes its own copy and the original stays as it was.
+    @MainActor
+    @discardableResult
+    static func fileInLibrary(_ day: PlannedDay, on date: Date, in context: ModelContext, calendar: Calendar = .current) -> WorkoutTemplate {
+        let start = calendar.startOfDay(for: date)
+        let prefix = PlannedDay.datePrefix(for: start)
+        let all = (try? context.fetch(FetchDescriptor<WorkoutTemplate>())) ?? []
+        let template = all.first { template in
+            template.lastScheduled.map { calendar.isDate($0, inSameDayAs: start) } == true && template.name.hasPrefix(prefix)
+        } ?? {
+            let template = WorkoutTemplate(name: "", day: day)
+            context.insert(template)
+            return template
+        }()
+        template.name = day.libraryName(on: start)
+        template.day = day
+        template.folder = monthFolder(for: start, calendar: calendar)
+        template.lastScheduled = start
+        return template
+    }
+
+    /// Puts a day on the calendar and files it in the Library. A day without a title takes
+    /// its workout as the title, e.g. "4 × 200m + 3 × 150m", so that's what shows on Today.
+    @MainActor
+    @discardableResult
+    static func scheduleAndFile(_ day: PlannedDay, on date: Date, in context: ModelContext, calendar: Calendar = .current) -> WorkoutTemplate {
+        var day = day
+        if day.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            day.title = day.workoutSummary
+        }
+        let template = fileInLibrary(day, on: date, in: context, calendar: calendar)
+        schedule(day, on: date, from: template.syncID, in: context, calendar: calendar)
+        return template
+    }
+
+    /// Puts a week on the calendar and files it in the Library twice over: each planned day as
+    /// its own workout in its month folder, and the whole week as a week plan in the folder of
+    /// the month its Monday falls in. `template` is the week plan being edited, if it's for
+    /// this same week; otherwise a new one is saved, so the original stays as it was.
+    @MainActor
+    @discardableResult
+    static func scheduleAndFileWeek(
+        days: [PlannedDay],
+        name: String,
+        phase: String,
+        focus: String,
+        notes: String,
+        weekOf monday: Date,
+        updating template: WeekTemplate? = nil,
+        in context: ModelContext,
+        calendar: Calendar = .current
+    ) -> WeekTemplate {
+        let monday = calendar.monday(onOrBefore: monday)
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let weekName = trimmed.isEmpty
+            ? "Week of \(monday.formatted(.dateTime.month(.abbreviated).day()))" + (phase.isEmpty ? "" : " · \(phase)")
+            : trimmed
+        let week = template ?? {
+            let week = WeekTemplate(name: weekName)
+            context.insert(week)
+            return week
+        }()
+        week.name = weekName
+        week.phase = phase
+        week.focus = focus
+        week.notes = notes
+        week.folder = monthFolder(for: monday, calendar: calendar)
+        week.lastScheduled = monday
+
+        // The week's phase, focus, and notes go on the calendar's week first.
+        let calendarWeek = trainingWeek(startingOn: monday, in: context)
+        if !phase.isEmpty { calendarWeek.phase = phase }
+        calendarWeek.focus = focus
+        if !notes.isEmpty { calendarWeek.notes = notes }
+
+        var titled = days
+        for (offset, day) in days.enumerated() where !day.isEmpty {
+            guard let date = calendar.date(byAdding: .day, value: offset, to: monday) else { continue }
+            scheduleAndFile(day, on: date, in: context, calendar: calendar)
+            if day.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                titled[offset].title = day.workoutSummary
+            }
+        }
+        week.days = titled
+        return week
+    }
+
     /// Puts one day's plan on the calendar, replacing anything already on that date.
     @MainActor
     static func schedule(_ day: PlannedDay, on date: Date, from templateID: String? = nil, in context: ModelContext, calendar: Calendar = .current) {
@@ -311,14 +676,24 @@ enum PlanScheduler {
     @discardableResult
     static func repeatLater(weeks plans: [WeekTemplate], workouts: [WorkoutTemplate], byWeeks weeks: Int = 52, in context: ModelContext, calendar: Calendar = .current) -> Int {
         var count = 0
+        // Each repeat is its own copy in its new month's folder; the originals stay as they were.
         for week in plans {
             guard let last = week.lastScheduled, let monday = calendar.date(byAdding: .weekOfYear, value: weeks, to: last) else { continue }
-            schedule(days: week.days, phase: week.phase, focus: week.focus, notes: week.notes, weekOf: calendar.monday(onOrBefore: monday), from: week.syncID, in: context, calendar: calendar)
+            scheduleAndFileWeek(
+                days: week.days.map { $0.simplified() },
+                name: "",
+                phase: week.phase,
+                focus: week.focus,
+                notes: week.notes,
+                weekOf: monday,
+                in: context,
+                calendar: calendar
+            )
             count += 1
         }
         for workout in workouts {
             guard let last = workout.lastScheduled, let date = calendar.date(byAdding: .weekOfYear, value: weeks, to: last) else { continue }
-            schedule(workout.day, on: date, from: workout.syncID, in: context, calendar: calendar)
+            scheduleAndFile(workout.day.simplified(), on: date, in: context, calendar: calendar)
             count += 1
         }
         return count
@@ -365,6 +740,47 @@ enum PlanScheduler {
         days.enumerated().compactMap { offset, day in
             day.isEmpty ? nil : calendar.date(byAdding: .day, value: offset, to: monday)
         }
+    }
+
+    /// Copies the sessions from the week holding `source` onto the same weekdays of the week
+    /// holding `target`. Days in the target week that already have a session are left alone,
+    /// and no logged times, attendance, or day groups come along. Returns how many were copied.
+    @MainActor
+    @discardableResult
+    static func copyWeek(from source: Date, to target: Date, in context: ModelContext, calendar: Calendar = .current) -> Int {
+        let sourceMonday = calendar.monday(onOrBefore: source)
+        let targetMonday = calendar.monday(onOrBefore: target)
+        guard sourceMonday != targetMonday else { return 0 }
+        let all = (try? context.fetch(FetchDescriptor<Workout>())) ?? []
+        var copied = 0
+        var targetWeek: TrainingWeek?
+        for offset in 0..<7 {
+            guard let fromDay = calendar.date(byAdding: .day, value: offset, to: sourceMonday),
+                  let toDay = calendar.date(byAdding: .day, value: offset, to: targetMonday) else { continue }
+            let sources = all.filter { calendar.isDate($0.date, inSameDayAs: fromDay) }.sorted { $0.date < $1.date }
+            guard !sources.isEmpty, !all.contains(where: { calendar.isDate($0.date, inSameDayAs: toDay) }) else { continue }
+            let week = targetWeek ?? trainingWeek(startingOn: targetMonday, in: context)
+            if targetWeek == nil, let sourceWeek = sources.first?.week {
+                // A new week picks up the copied week's phase and cycle info.
+                if week.phase.isEmpty { week.phase = sourceWeek.phase }
+                if week.season.isEmpty { week.season = sourceWeek.season }
+                if week.location.isEmpty { week.location = sourceWeek.location }
+                if week.mesocycle == 0 { week.mesocycle = sourceWeek.mesocycle }
+                if week.microcycle == 0, sourceWeek.microcycle > 0 { week.microcycle = sourceWeek.microcycle + 1 }
+            }
+            targetWeek = week
+            for original in sources {
+                let day = PlannedDay(copying: original)
+                let workout = day.makeWorkout(on: toDay, sessionNumber: original.sessionNumber, calendar: calendar)
+                workout.groupCombinations = original.groupCombinations
+                // The copy is filed in the Library as its own workout for its new date.
+                workout.sourceTemplateID = fileInLibrary(day.simplified(), on: toDay, in: context, calendar: calendar).syncID
+                workout.week = week
+                context.insert(workout)
+                copied += 1
+            }
+        }
+        return copied
     }
 
     /// The training week starting that Monday, made if there isn't one.

@@ -96,6 +96,53 @@ extension Array where Element == WorkoutTemplate {
     func inFolder(_ name: String) -> [WorkoutTemplate] { filter { $0.folder == name } }
 }
 
+// MARK: - Event group filter
+
+/// The Library's event-group filter, shared by the Library and its folders. Empty shows all.
+let libraryGroupFilterKey = "library.groupFilter"
+
+extension WorkoutTemplate {
+    /// Whether this workout has anything for a group. An empty filter matches everything.
+    func matches(groupFilter: String) -> Bool {
+        groupFilter.isEmpty || day.simplified().includes(groupID: groupFilter)
+    }
+
+    /// e.g. "3 timed sets · Short Sprints, Long Sprints"
+    func libraryDetail(groupNames: [String: String]) -> String {
+        let simple = day.simplified()
+        var parts = [simple.timedSetSummary ?? "No timed reps"]
+        let names = simple.groupIDs.map { TrainingGroup.name(for: $0, eventGroupNames: groupNames) }.sorted()
+        if !names.isEmpty { parts.append(names.joined(separator: ", ")) }
+        return parts.joined(separator: " · ")
+    }
+}
+
+extension WeekTemplate {
+    /// Whether any day has something for a group. An empty filter matches everything.
+    func matches(groupFilter: String) -> Bool {
+        groupFilter.isEmpty || days.contains { !$0.isEmpty && $0.simplified().includes(groupID: groupFilter) }
+    }
+}
+
+/// The toolbar menu that narrows the Library to one event group.
+struct LibraryGroupFilterMenu: View {
+    @AppStorage(libraryGroupFilterKey) private var groupFilter = ""
+    @Query(sort: \EventGroup.order) private var groups: [EventGroup]
+
+    var body: some View {
+        Menu {
+            Picker("Event Group", selection: $groupFilter) {
+                Text("All Groups").tag("")
+                ForEach(groups) { group in
+                    Text(group.name).tag(group.groupID)
+                }
+            }
+        } label: {
+            Label("Filter", systemImage: groupFilter.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+        }
+    }
+}
+
 /// The Library's folder names, most recently used first.
 func libraryFolders(weeks: [WeekTemplate], workouts: [WorkoutTemplate]) -> [String] {
     var latest: [String: Date] = [:]
@@ -177,6 +224,8 @@ struct LibraryFolderView: View {
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \WeekTemplate.createdAt, order: .reverse) private var allWeeks: [WeekTemplate]
     @Query(sort: \WorkoutTemplate.createdAt, order: .reverse) private var allWorkouts: [WorkoutTemplate]
+    @Query(sort: \EventGroup.order) private var groups: [EventGroup]
+    @AppStorage(libraryGroupFilterKey) private var groupFilter = ""
 
     @State private var sheet: LibrarySheet?
     @State private var pendingDelete: LibraryDeletion?
@@ -186,8 +235,16 @@ struct LibraryFolderView: View {
     @State private var newName = ""
     @State private var repeatedCount: Int?
 
-    private var weeks: [WeekTemplate] { allWeeks.inFolder(folder.name) }
-    private var workouts: [WorkoutTemplate] { allWorkouts.inFolder(folder.name) }
+    private var weeks: [WeekTemplate] { allWeeks.inFolder(folder.name).filter { $0.matches(groupFilter: groupFilter) } }
+    /// Dated workouts in date order, so a month folder reads like a calendar.
+    private var workouts: [WorkoutTemplate] {
+        allWorkouts.inFolder(folder.name)
+            .filter { $0.matches(groupFilter: groupFilter) }
+            .sorted { ($0.lastScheduled ?? $0.createdAt) < ($1.lastScheduled ?? $1.createdAt) }
+    }
+    private var groupNames: [String: String] {
+        Dictionary(groups.map { ($0.groupID, $0.name) }, uniquingKeysWith: { first, _ in first })
+    }
     private var folders: [String] { libraryFolders(weeks: allWeeks, workouts: allWorkouts) }
 
     /// Plans that have been on the calendar, so they can be repeated.
@@ -196,7 +253,7 @@ struct LibraryFolderView: View {
     }
 
     var body: some View {
-        List {
+        List { Group {
             if let repeatedCount {
                 Section {
                     Label(repeatedCount == 1 ? "1 plan is on the calendar again." : "\(repeatedCount) plans are on the calendar again.", systemImage: "checkmark.circle.fill")
@@ -210,7 +267,7 @@ struct LibraryFolderView: View {
                             sheet = .week(week)
                         }
                         .contextMenu {
-                            Button(week.lastScheduled == nil ? "Schedule…" : "Schedule Again…", systemImage: "calendar.badge.plus") {
+                            Button("Use for Another Week…", systemImage: "calendar.badge.plus") {
                                 sheet = .scheduleWeek(week)
                             }
                             MoveToFolderMenu(currentFolder: week.folder, folders: folders, onMove: { week.folder = $0 }) {
@@ -226,11 +283,11 @@ struct LibraryFolderView: View {
             if !workouts.isEmpty {
                 Section("Workouts") {
                     ForEach(workouts) { workout in
-                        planRow(title: workout.name, detail: detail(workout.day.units.count == 1 ? "1 unit" : "\(workout.day.units.count) units", workout.lastScheduled), systemImage: "figure.run") {
+                        planRow(title: workout.name, detail: workout.libraryDetail(groupNames: groupNames), systemImage: "figure.run") {
                             sheet = .workout(workout)
                         }
                         .contextMenu {
-                            Button(workout.lastScheduled == nil ? "Schedule…" : "Schedule Again…", systemImage: "calendar.badge.plus") {
+                            Button("Use on Another Day…", systemImage: "calendar.badge.plus") {
                                 sheet = .scheduleWorkout(workout)
                             }
                             MoveToFolderMenu(currentFolder: workout.folder, folders: folders, onMove: { workout.folder = $0 }) {
@@ -244,14 +301,24 @@ struct LibraryFolderView: View {
                 }
             }
         }
+        .listRowBackground(Theme.card)
+        }
+        .themedList()
         .overlay {
             if weeks.isEmpty && workouts.isEmpty {
-                ContentUnavailableView("Empty Folder", systemImage: "folder", description: Text("Long-press a plan in the Library to move it here."))
+                if groupFilter.isEmpty {
+                    ContentUnavailableView("Empty Folder", systemImage: "folder", description: Text("Long-press a plan in the Library to move it here."))
+                } else {
+                    ContentUnavailableView("Nothing for This Group", systemImage: "line.3.horizontal.decrease.circle", description: Text("Change the filter to see every group's plans."))
+                }
             }
         }
         .navigationTitle(folder.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                LibraryGroupFilterMenu()
+            }
             ToolbarItem(placement: .primaryAction) {
                 Menu("Folder", systemImage: "ellipsis.circle") {
                     Button("Schedule Folder…", systemImage: "calendar.badge.plus") { isConfirmingRepeat = true }
@@ -312,7 +379,7 @@ struct LibraryFolderView: View {
 
 /// Puts a whole folder back on the calendar starting the week the coach picks (52 weeks after it
 /// was first used, by default). Every plan keeps its place relative to the first, on the same
-/// weekdays. To change a plan first, use Schedule Again on it instead.
+/// weekdays. To change a plan first, use "Use on Another Day" on it instead.
 private struct FolderScheduleSheet: View {
     let weeks: [WeekTemplate]
     let workouts: [WorkoutTemplate]
@@ -349,7 +416,7 @@ private struct FolderScheduleSheet: View {
         let count = weeks.count + workouts.count
 
         NavigationStack {
-            Form {
+            Form { Group {
                 Section {
                     DatePicker("First week", selection: $start, displayedComponents: .date)
                         .datePickerStyle(.graphical)
@@ -367,11 +434,14 @@ private struct FolderScheduleSheet: View {
                     }
                 }
                 Section {
-                    Text("To change a workout or move a day first, close this and long-press the plan, then choose Schedule Again.")
+                    Text("To change a workout or move a day first, close this and long-press the plan, then choose “Use on Another Day” or “Use for Another Week”.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
             }
+            .listRowBackground(Theme.card)
+            }
+            .themedList()
             .navigationTitle("Schedule Folder")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -11,7 +11,18 @@ enum SampleData {
     /// reaches a real team.
     static var isDemo: Bool {
         #if DEBUG
-        UserDefaults.standard.bool(forKey: "DemoData")
+        UserDefaults.standard.bool(forKey: "DemoData") || isAppStoreDemo
+        #else
+        false
+        #endif
+    }
+
+    /// App Store demo: demo mode with a made-up team for App Store screenshots and the preview
+    /// video. Debug builds run with `-AppStoreDemo YES` (the "TracKing App Store Demo" scheme).
+    /// It seeds only into an empty install, so delete the app (or erase the simulator) first.
+    static var isAppStoreDemo: Bool {
+        #if DEBUG
+        UserDefaults.standard.bool(forKey: "AppStoreDemo")
         #else
         false
         #endif
@@ -28,6 +39,10 @@ enum SampleData {
         }
 
         guard isDemo else { return }
+        if isAppStoreDemo {
+            AppStoreDemo.seedIfNeeded(context)
+            return
+        }
         let rosterCount = (try? context.fetchCount(FetchDescriptor<Athlete>(predicate: #Predicate { !$0.isDeviceUser }))) ?? 0
         if rosterCount == 0 {
             roster().forEach { context.insert($0) }
@@ -68,7 +83,9 @@ enum SampleData {
     }
 
     /// The roster athlete the athlete view shows in demo mode.
-    static let demoAthleteName = "Brandon"
+    static var demoAthleteName: String {
+        isAppStoreDemo ? AppStoreDemo.athleteName : "Brandon"
+    }
 
     /// Teammates for the coach to time, until athletes sign in with their own accounts.
     static func roster() -> [Athlete] {
@@ -119,10 +136,10 @@ enum SampleData {
     /// Results have something to show. Athletes get a little faster each week and a little
     /// slower each rep, with some day-to-day noise. Seeded, so previews look the same each run.
     @MainActor
-    static func logPracticeHistory(in context: ModelContext, now: Date = .now) {
+    static func logPracticeHistory(in context: ModelContext, now: Date = .now, before cutoff: Date? = nil) {
         let athletes = ((try? context.fetch(FetchDescriptor<Athlete>())) ?? []).filter { !$0.isDeviceUser }
         let workouts = ((try? context.fetch(FetchDescriptor<Workout>(sortBy: [SortDescriptor(\.date)]))) ?? [])
-            .filter { $0.date < now }
+            .filter { $0.date < (cutoff ?? now) }
         guard let firstDay = workouts.first?.date else { return }
         var random = SeededRandom(seed: 26)
         let methods: [TimingMethod] = [.coachStopwatch, .coachStopwatch, .coachStopwatch, .typed, .selfTimed]
@@ -184,7 +201,7 @@ enum SampleData {
             case "Marcus":
                 checkIn.soreness = 8
                 checkIn.note = "Left calf is really tight."
-            case "Ava":
+            case "Ava", "Chloe":
                 checkIn.feel = 3
                 checkIn.note = "Didn't sleep much, exams this week."
             default:
@@ -195,7 +212,7 @@ enum SampleData {
 
     /// The time a rep is aimed at: the middle of the coach's goal, or a typical time for the
     /// distance when there's no goal.
-    private static func baseSeconds(for workoutSet: WorkoutSet, meters: Int, profile: AthleteProfile) -> Double {
+    fileprivate static func baseSeconds(for workoutSet: WorkoutSet, meters: Int, profile: AthleteProfile) -> Double {
         if let goal = workoutSet.goal(for: profile) {
             return (goal.low + goal.high) / 2
         }
@@ -205,7 +222,7 @@ enum SampleData {
     }
 
     /// A small seeded random generator (SplitMix64).
-    private struct SeededRandom {
+    fileprivate struct SeededRandom {
         var state: UInt64
         init(seed: UInt64) { state = seed }
 
@@ -260,7 +277,7 @@ enum SampleData {
 
     // MARK: - Sessions
 
-    private static func monday1(_ date: Date) -> Workout {
+    fileprivate static func monday1(_ date: Date) -> Workout {
         Workout(date: date, sessionNumber: 1, title: "Acceleration Development", units: [
             WorkoutUnit(
                 order: 0, kind: .warmUp, title: "Warm Up",
@@ -294,7 +311,7 @@ enum SampleData {
         ])
     }
 
-    private static func tuesday2(_ date: Date) -> Workout {
+    fileprivate static func tuesday2(_ date: Date) -> Workout {
         Workout(date: date, sessionNumber: 2, title: "Speed Endurance", units: [
             WorkoutUnit(
                 order: 0, kind: .warmUp, title: "Warm Up",
@@ -355,7 +372,7 @@ enum SampleData {
         ])
     }
 
-    private static func wednesday3(_ date: Date) -> Workout {
+    fileprivate static func wednesday3(_ date: Date) -> Workout {
         Workout(date: date, sessionNumber: 3, title: "Mobility & Muscle Activation", units: [
             WorkoutUnit(
                 order: 0, kind: .warmUp, title: "Warm Up",
@@ -375,7 +392,7 @@ enum SampleData {
         ])
     }
 
-    private static func thursday4(_ date: Date) -> Workout {
+    fileprivate static func thursday4(_ date: Date) -> Workout {
         let workout = Workout(date: date, sessionNumber: 4, title: "Technical Running + Plyos", units: [
             WorkoutUnit(
                 order: 0, kind: .warmUp, title: "Warm Up",
@@ -418,7 +435,7 @@ enum SampleData {
         ])
     }
 
-    private static func saturday6(_ date: Date) -> Workout {
+    fileprivate static func saturday6(_ date: Date) -> Workout {
         Workout(date: date, sessionNumber: 6, title: "Active Rest", units: [
             WorkoutUnit(
                 order: 0, kind: .activeRest, title: "Full or Optional Active Rest",
@@ -465,5 +482,315 @@ enum SampleData {
                 "Toe raises, 2 × 20", "Heel walks, 2 × 20m", "Ankle alphabet, each foot", "Banded dorsiflexion, 2 × 15",
             ]),
         ]
+    }
+}
+
+// MARK: - App Store demo
+
+/// A made-up team for App Store screenshots and the preview video: four event groups with four
+/// athletes each, a track workout every week on today's weekday (so Analytics can compare the
+/// same reps week to week), and today's workout already underway. Debug builds only, through
+/// `SampleData.isAppStoreDemo`. Nothing here reaches Firestore: team sync and chat sync are
+/// paused in demo mode.
+enum AppStoreDemo {
+    static let teamName = "Westview Track & Field"
+    /// The athlete the athlete screens show.
+    static let athleteName = "Maya"
+    static let coachName = "Coach Reed"
+    static let assistantName = "Coach Alvarez"
+    static let assistantID = "demo.coach.alvarez"
+    /// A distance group, added next to the default sprint and hurdle groups.
+    static let distanceID = "distance"
+
+    private static let men = TrainingGroup.men.id
+    private static let women = TrainingGroup.women.id
+    private static let shortSprint = TrainingGroup.shortSprint.id
+    private static let longSprint = TrainingGroup.longSprint.id
+    private static let hurdles = TrainingGroup.shortHurdles.id
+
+    /// Fills an empty install. An install that already has a roster is left alone, so delete
+    /// the app (or erase the simulator) before turning this on.
+    @MainActor
+    static func seedIfNeeded(_ context: ModelContext) {
+        let rosterCount = (try? context.fetchCount(FetchDescriptor<Athlete>(predicate: #Predicate { !$0.isDeviceUser }))) ?? 0
+        guard rosterCount == 0 else { return }
+
+        setUpEventGroups(in: context)
+        roster().forEach { context.insert($0) }
+        let routineCount = (try? context.fetchCount(FetchDescriptor<RoutineSeries>())) ?? 0
+        if routineCount == 0 {
+            SampleData.seriesLibrary().forEach { context.insert($0) }
+        }
+        let workoutCount = (try? context.fetchCount(FetchDescriptor<Workout>())) ?? 0
+        if workoutCount == 0 {
+            makeWeeks().forEach { context.insert($0) }
+            // Past days get full results; today is left for the coach to time on camera.
+            SampleData.logPracticeHistory(in: context, before: Calendar.current.startOfDay(for: .now))
+            startToday(in: context)
+        }
+    }
+
+    /// Short Sprints, Long Sprints, Hurdles, and Distance. The defaults are renamed in place
+    /// rather than replaced, since group IDs are unique.
+    @MainActor
+    private static func setUpEventGroups(in context: ModelContext) {
+        let existing = (try? context.fetch(FetchDescriptor<EventGroup>())) ?? []
+        for group in existing {
+            switch group.groupID {
+            case shortSprint: group.name = "Short Sprints"; group.order = 0
+            case longSprint: group.name = "Long Sprints"; group.order = 1
+            case hurdles: group.name = "Hurdles"; group.order = 2
+            default: context.delete(group)
+            }
+        }
+        let have = Set(existing.map(\.groupID))
+        let wanted: [(String, String, Int)] = [
+            (shortSprint, "Short Sprints", 0), (longSprint, "Long Sprints", 1), (hurdles, "Hurdles", 2),
+        ]
+        for (id, name, order) in wanted where !have.contains(id) {
+            context.insert(EventGroup(groupID: id, name: name, order: order))
+        }
+        context.insert(EventGroup(groupID: distanceID, name: "Distance", order: 3))
+    }
+
+    static func roster() -> [Athlete] {
+        let athletes = [
+            Athlete(name: "Maya", genderGroupID: women, eventGroupID: shortSprint),
+            Athlete(name: "Jaylen", genderGroupID: men, eventGroupID: shortSprint),
+            Athlete(name: "Sofia", genderGroupID: women, eventGroupID: shortSprint),
+            Athlete(name: "Marcus", genderGroupID: men, eventGroupID: shortSprint),
+            Athlete(name: "Aaliyah", genderGroupID: women, eventGroupID: longSprint),
+            Athlete(name: "Ethan", genderGroupID: men, eventGroupID: longSprint),
+            Athlete(name: "Destiny", genderGroupID: women, eventGroupID: longSprint),
+            Athlete(name: "Caleb", genderGroupID: men, eventGroupID: longSprint),
+            Athlete(name: "Nia", genderGroupID: women, eventGroupID: hurdles),
+            Athlete(name: "Isaiah", genderGroupID: men, eventGroupID: hurdles),
+            Athlete(name: "Chloe", genderGroupID: women, eventGroupID: hurdles),
+            Athlete(name: "Andre", genderGroupID: men, eventGroupID: hurdles),
+            Athlete(name: "Emma", genderGroupID: women, eventGroupID: distanceID),
+            Athlete(name: "Diego", genderGroupID: men, eventGroupID: distanceID),
+            Athlete(name: "Grace", genderGroupID: women, eventGroupID: distanceID),
+            Athlete(name: "Owen", genderGroupID: men, eventGroupID: distanceID),
+        ]
+        // The chats use the same IDs, so messaging someone from the roster finds them there.
+        athletes.forEach { $0.athleteID = memberID($0.name) }
+        return athletes
+    }
+
+    // MARK: Weeks
+
+    /// Four weeks back through next week. Today's weekday is the track day every week.
+    static func makeWeeks(around referenceDate: Date = .now, calendar: Calendar = .current) -> [TrainingWeek] {
+        let today = calendar.startOfDay(for: referenceDate)
+        let daysSinceMonday = (calendar.component(.weekday, from: today) - 2 + 7) % 7
+        guard let thisMonday = calendar.date(byAdding: .day, value: -daysSinceMonday, to: today) else { return [] }
+
+        return (-4...1).compactMap { weekOffset in
+            guard let monday = calendar.date(byAdding: .weekOfYear, value: weekOffset, to: thisMonday) else { return nil }
+            let week = TrainingWeek(
+                startDate: monday,
+                teamName: teamName,
+                season: "26-27",
+                phase: "Pre-Season",
+                mesocycle: 2,
+                microcycle: 5 + weekOffset,
+                focus: weekOffset == 0 ? "Speed Endurance" : "",
+                notes: "Sundays: Rest"
+            )
+            week.workouts = sessions(startingOn: monday, trackDayOffset: daysSinceMonday, calendar: calendar)
+            return week
+        }
+    }
+
+    private static func sessions(startingOn monday: Date, trackDayOffset: Int, calendar: Calendar) -> [Workout] {
+        let builders: [(Date) -> Workout] = [
+            SampleData.monday1, SampleData.tuesday2, SampleData.wednesday3,
+            SampleData.thursday4, startsAndFlys, SampleData.saturday6,
+        ]
+        return (0..<7).compactMap { offset in
+            guard let day = calendar.date(byAdding: .day, value: offset, to: monday),
+                  let noon = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: day) else { return nil }
+            if offset == trackDayOffset {
+                return trackDay(noon, sessionNumber: offset + 1)
+            }
+            return offset < builders.count ? builders[offset](noon) : nil
+        }
+    }
+
+    /// The workout the screenshots and video show: every group on the track at once.
+    private static func trackDay(_ date: Date, sessionNumber: Int) -> Workout {
+        Workout(date: date, sessionNumber: sessionNumber, title: "Track Day", location: "Track", units: [
+            WorkoutUnit(
+                order: 0, kind: .warmUp, title: "Warm Up",
+                details: "Meet at the far turn. Spikes for sprinters and hurdlers.",
+                seriesNames: ["Warm Up Series A", "Sprint Drills A"],
+                startTimes: [GroupStartTime(hour: 15, minute: 0)]
+            ),
+            WorkoutUnit(
+                order: 1, kind: .running, title: "Workout",
+                sets: [
+                    WorkoutSet(
+                        order: 0, label: "SS", reps: 4, distanceMeters: 150, intensityPercent: 90, restSeconds: 300,
+                        groupID: shortSprint,
+                        targets: [
+                            GroupTarget(groupID: men, goalSeconds: 17, goalMaxSeconds: 18),
+                            GroupTarget(groupID: women, goalSeconds: 19, goalMaxSeconds: 20),
+                        ]
+                    ),
+                    WorkoutSet(
+                        order: 1, label: "LS", reps: 3, distanceMeters: 300, intensityPercent: 85, restSeconds: 480,
+                        groupID: longSprint,
+                        targets: [
+                            GroupTarget(groupID: men, goalSeconds: 39, goalMaxSeconds: 41),
+                            GroupTarget(groupID: women, goalSeconds: 45, goalMaxSeconds: 47),
+                        ]
+                    ),
+                    WorkoutSet(
+                        order: 2, label: "Hurdles", reps: 5, distanceMeters: 60, restSeconds: 240,
+                        groupID: hurdles,
+                        targets: [
+                            GroupTarget(groupID: men, goalSeconds: 8.6, goalMaxSeconds: 9),
+                            GroupTarget(groupID: women, goalSeconds: 9.2, goalMaxSeconds: 9.6),
+                        ]
+                    ),
+                    WorkoutSet(
+                        order: 3, label: "Distance", reps: 6, distanceMeters: 400, restSeconds: 90,
+                        groupID: distanceID,
+                        targets: [
+                            GroupTarget(groupID: men, goalSeconds: 66, goalMaxSeconds: 68),
+                            GroupTarget(groupID: women, goalSeconds: 76, goalMaxSeconds: 78),
+                        ]
+                    ),
+                ]
+            ),
+            WorkoutUnit(order: 2, kind: .coolDown, title: "Cool Down", seriesNames: ["Cool Down Series A"]),
+            WorkoutUnit(order: 3, kind: .recovery, title: "Stretch + Foam Roll", details: "15 minutes."),
+        ])
+    }
+
+    /// Replaces the sample plan's "TBD" Friday, so the week view looks finished.
+    private static func startsAndFlys(_ date: Date) -> Workout {
+        Workout(date: date, sessionNumber: 5, title: "Starts + Flys", location: "Track", units: [
+            WorkoutUnit(
+                order: 0, kind: .warmUp, title: "Warm Up",
+                seriesNames: ["Warm Up Series B", "Accel Sprint Drills A"],
+                startTimes: [GroupStartTime(hour: 15, minute: 0)]
+            ),
+            WorkoutUnit(
+                order: 1, kind: .running, title: "Flys",
+                details: "20m build, 30m fly.",
+                sets: [
+                    WorkoutSet(
+                        order: 0, label: "Fly", reps: 5, distanceMeters: 30, restSeconds: 180,
+                        targets: [
+                            GroupTarget(groupID: men, goalSeconds: 3.0, goalMaxSeconds: 3.2),
+                            GroupTarget(groupID: women, goalSeconds: 3.4, goalMaxSeconds: 3.6),
+                        ]
+                    ),
+                ]
+            ),
+            WorkoutUnit(order: 2, kind: .coolDown, title: "Cool Down", seriesNames: ["Cool Down Series B"]),
+            WorkoutUnit(order: 3, kind: .strength, title: "Lift Weights"),
+        ])
+    }
+
+    /// Today's workout, already underway: short sprints have run their first 150, distance has
+    /// two 400s done, and one distance runner is marked absent. Long sprints and hurdles are
+    /// still to start.
+    @MainActor
+    private static func startToday(in context: ModelContext) {
+        let calendar = Calendar.current
+        let workouts = (try? context.fetch(FetchDescriptor<Workout>())) ?? []
+        guard let today = workouts.first(where: { calendar.isDateInToday($0.date) }) else { return }
+        let athletes = ((try? context.fetch(FetchDescriptor<Athlete>())) ?? []).filter { !$0.isDeviceUser }
+        var random = SampleData.SeededRandom(seed: 7)
+        let start = Date.now.addingTimeInterval(-25 * 60)
+
+        func log(groupID: String, reps: Int) {
+            guard let workoutSet = today.units.flatMap(\.sets).first(where: { $0.groupID == groupID }),
+                  let meters = workoutSet.distanceMeters else { return }
+            let runners = athletes.filter { $0.eventGroupID == groupID && !today.absentAthleteIDs.contains($0.athleteID) }
+            for rep in 1...reps {
+                for (index, athlete) in runners.enumerated() {
+                    let base = SampleData.baseSeconds(for: workoutSet, meters: meters, profile: athlete.profile)
+                    let ability = 1 + Double(index % 3 - 1) * 0.01
+                    let seconds = base * ability * (1 + random.next(in: -0.01...0.01))
+                    workoutSet.results.append(RepResult(
+                        repNumber: rep,
+                        seconds: (seconds * 100).rounded() / 100,
+                        athleteID: athlete.athleteID,
+                        loggedByCoach: true,
+                        timingMethod: .coachStopwatch,
+                        loggedAt: start.addingTimeInterval(Double(rep) * 6 * 60)
+                    ))
+                }
+            }
+        }
+
+        if let owen = athletes.first(where: { $0.name == "Owen" }) {
+            today.absentAthleteIDs = [owen.athleteID]
+        }
+        log(groupID: shortSprint, reps: 1)
+        log(groupID: distanceID, reps: 2)
+    }
+
+    // MARK: Chat
+
+    /// The demo chats: announcements, the whole team, and two event groups, with a second
+    /// coach so nothing shows the "needs a second coach" notes.
+    static func chats(coachID: String, now: Date = .now) -> (members: [ChatMember], chats: [(Chat, [ChatMessage])]) {
+        var members = [
+            ChatMember(id: coachID, name: coachName, role: .coach),
+            ChatMember(id: assistantID, name: assistantName, role: .coach),
+        ]
+        for athlete in roster() {
+            members.append(ChatMember(
+                id: memberID(athlete.name), name: athlete.name, role: .athlete,
+                eventGroupID: athlete.eventGroupID, genderGroupID: athlete.genderGroupID
+            ))
+        }
+
+        func message(_ id: String, _ text: String, from name: String, minutesAgo: Double) -> ChatMessage {
+            let sender: String
+            switch name {
+            case coachName: sender = coachID
+            case assistantName: sender = assistantID
+            default: sender = memberID(name)
+            }
+            return ChatMessage(id: id, text: text, senderID: sender, senderName: name, sentAt: now.addingTimeInterval(-minutesAgo * 60))
+        }
+
+        let announcements = Chat(id: "demo.announcements", name: "Announcements", isAnnouncement: true)
+        let team = Chat(id: "demo.team", name: "Team")
+        let sprints = Chat(id: "demo.shortSprint", name: "Short Sprints", isWholeTeam: false, groupIDs: [shortSprint])
+        let distance = Chat(id: "demo.distance", name: "Distance", isWholeTeam: false, groupIDs: [distanceID])
+
+        return (members, [
+            (announcements, [
+                message("a1", "Meet bus leaves at 7:15 AM Saturday. Uniform, spikes, and a water bottle.", from: coachName, minutesAgo: 26 * 60),
+                message("a2", "Track day today. Warm-up starts at 3:00 at the far turn.", from: coachName, minutesAgo: 6 * 60),
+            ]),
+            (team, [
+                message("t1", "Great week, everyone. Your times from Tuesday are in the app.", from: coachName, minutesAgo: 5 * 60),
+                message("t2", "Can we do relay handoffs Friday?", from: "Jaylen", minutesAgo: 4 * 60 + 40),
+                message("t3", "Yes. 4x100 groups after the flys.", from: assistantName, minutesAgo: 4 * 60 + 30),
+                message("t4", "Is weights still at 5?", from: "Sofia", minutesAgo: 3 * 60),
+                message("t5", "5:15 today, right after cool-down.", from: coachName, minutesAgo: 2 * 60 + 50),
+                message("t6", "🔥🔥", from: "Maya", minutesAgo: 2 * 60 + 45),
+            ]),
+            (sprints, [
+                message("s1", "4 × 150 today. Guys 17-18, girls 19-20. Run them even.", from: coachName, minutesAgo: 90),
+                message("s2", "Got it, coach", from: "Marcus", minutesAgo: 80),
+            ]),
+            (distance, [
+                message("d1", "6 × 400 with 90 seconds rest. Guys 66-68, girls 76-78.", from: assistantName, minutesAgo: 70),
+                message("d2", "Should the last one be faster?", from: "Grace", minutesAgo: 60),
+                message("d3", "Same pace as the first. Even splits are the goal today.", from: assistantName, minutesAgo: 55),
+            ]),
+        ])
+    }
+
+    private static func memberID(_ name: String) -> String {
+        "demo.\(name.lowercased())"
     }
 }

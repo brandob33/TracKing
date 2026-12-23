@@ -28,8 +28,10 @@ struct ChatReport: Identifiable, Equatable {
     }
 }
 
-/// Why someone reports a message.
+/// Why someone reports a message. Minor Safety reports also go straight to TracKing as urgent
+/// (the `alertOnReport` functions), whoever sent the message.
 enum ReportReason: String, CaseIterable, Identifiable {
+    case minorSafety = "Minor safety"
     case harassment = "Harassment or bullying"
     case inappropriate = "Inappropriate or sexual content"
     case hate = "Hate or threats"
@@ -37,14 +39,61 @@ enum ReportReason: String, CaseIterable, Identifiable {
     case other = "Something else"
 
     var id: Self { self }
+
+    /// A line under the reason, for the ones that need explaining.
+    var detail: String? {
+        switch self {
+        case .minorSafety: "Sexual content involving someone under 18, grooming, or someone in danger. Goes straight to TracKing."
+        default: nil
+        }
+    }
+}
+
+/// Reports that only TracKing (BurnsDev) reads, through the Firebase console: messages a coach
+/// sent, so the coach never sees a report about themselves, and "Contact TracKing Safety" from
+/// Profile. Top-level `safetyReports`, which no one can read in the app.
+enum SafetyReports {
+    static var collection: CollectionReference {
+        Firestore.firestore().collection("safetyReports")
+    }
+
+    /// Sends a safety concern that isn't about one message, from Profile.
+    static func contact(uid: String, name: String, role: AppRole, teamID: String?, reason: ReportReason,
+                        note: String, notifyParents: Bool) async throws {
+        var data: [String: Any] = [
+            "kind": "contact",
+            "reporterID": uid,
+            "reporterName": name,
+            "reporterRole": role.rawValue,
+            "reason": reason.rawValue,
+            "note": note.trimmingCharacters(in: .whitespacesAndNewlines),
+            "notifyParents": notifyParents && role == .athlete,
+            "status": "open",
+            "createdAt": FieldValue.serverTimestamp(),
+        ]
+        if let teamID { data["teamID"] = teamID }
+        try await collection.addDocument(data: data)
+    }
 }
 
 extension ChatStore {
-    /// Files a report about a message for the team's chat coaches to review.
-    func report(_ message: ChatMessage, in chatID: String, reason: ReportReason, note: String) async throws {
+    /// Files a report about a message. A message from a coach goes only to TracKing, so the
+    /// coach never sees it; anything else goes to the team's chat coaches (and Minor Safety
+    /// reports reach TracKing too). Athletes can ask for their parents to be told.
+    func report(_ message: ChatMessage, in chatID: String, reason: ReportReason, note: String,
+                notifyParents: Bool = false) async throws {
+        // Demo chats aren't on a real team, so a report has nowhere to go. Say so instead of
+        // looking like it was sent.
+        if isDemo {
+            throw NSError(domain: "TracKing", code: 0, userInfo: [NSLocalizedDescriptionKey:
+                "Reports aren't sent in demo mode. Turn off demo mode (or use Profile > Contact TracKing Safety) to test report emails."])
+        }
         guard let uid, let teamID else { return }
-        let reports = Firestore.firestore().collection("teams").document(teamID).collection("reports")
-        try await reports.addDocument(data: [
+        let aboutCoach = members[message.senderID]?.role == .coach
+        let reports = aboutCoach
+            ? SafetyReports.collection
+            : Firestore.firestore().collection("teams").document(teamID).collection("reports")
+        var data: [String: Any] = [
             "chatID": chatID,
             "messageID": message.id,
             "messageText": message.text,
@@ -56,7 +105,13 @@ extension ChatStore {
             "note": note.trimmingCharacters(in: .whitespacesAndNewlines),
             "status": "open",
             "createdAt": FieldValue.serverTimestamp(),
-        ])
+            "notifyParents": notifyParents && me?.role == .athlete,
+        ]
+        if aboutCoach {
+            data["kind"] = "message"
+            data["teamID"] = teamID
+        }
+        try await reports.addDocument(data: data)
     }
 }
 
