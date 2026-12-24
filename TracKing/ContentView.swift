@@ -178,6 +178,7 @@ struct ContentView: View {
         .onChange(of: syncKey, initial: true) { selectedTab = firstTab }
         .onChange(of: isPreviewingAsAthlete) { selectedTab = firstTab }
         .onChange(of: TeamIdentity(state: auth.state, uid: auth.uid, teamID: auth.account?.teamID)) { clearOldTeamIfNeeded() }
+        .onChange(of: auth.deletedAccountCount) { clearLocalData(forgetDeviceAthlete: true) }
         .onChange(of: NotificationRouter.shared.pendingChatID) { _, chatID in
             if chatID != nil { selectedTab = .chat }
         }
@@ -263,7 +264,13 @@ struct ContentView: View {
         case .signedOut, .needsAccount, .ready: break
         }
         guard owner.teamID != auth.account?.teamID else { return }
+        clearLocalData(forgetDeviceAthlete: owner.uid != auth.uid)
+    }
 
+    /// Takes the tabs down, erases this phone's copy of the team's data, then starts syncing
+    /// again if there's still a team to sync with.
+    private func clearLocalData(forgetDeviceAthlete: Bool) {
+        guard !isClearingOldTeam else { return }
         TeamSync.shared.stop()
         chats.stop()
         board.clearAll()
@@ -271,8 +278,8 @@ struct ContentView: View {
         Task {
             // The old tabs, and any sheet over them, fade out before their data goes.
             try? await Task.sleep(for: .seconds(0.7))
-            chats.forgetReadState()
-            LocalTeamData.erase(in: modelContext, forgetDeviceAthlete: owner.uid != auth.uid)
+            if forgetDeviceAthlete || auth.account?.teamID == nil { chats.forgetReadState() }
+            LocalTeamData.erase(in: modelContext, forgetDeviceAthlete: forgetDeviceAthlete)
             LocalTeamData.owner = nil
             isClearingOldTeam = false
             linkDeviceAthlete()
@@ -343,11 +350,9 @@ struct ContentView: View {
             }
             if let previous = syncedParentAthleteID, previous != athleteID {
                 // Switched to a sibling: clear the other athlete's plan and times first.
-                TeamSync.shared.stop()
-                chats.stop()
-                board.clearAll()
-                LocalTeamData.erase(in: modelContext, forgetDeviceAthlete: false)
-                linkDeviceAthlete()
+                syncedParentAthleteID = athleteID
+                clearLocalData(forgetDeviceAthlete: false)
+                return
             }
             syncedParentAthleteID = athleteID
             TeamSync.shared.start(teamID: teamID, uid: athleteID, access: .parent, context: modelContext)

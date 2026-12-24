@@ -352,6 +352,8 @@ final class AuthModel {
     var suggestedName = ""
 
     private(set) var email: String?
+    /// Goes up when an account is deleted, so the app clears this phone's copy of its data.
+    private(set) var deletedAccountCount = 0
 
     @ObservationIgnored private var listener: AuthStateDidChangeListenerHandle?
     /// Keep the team and this person's member document current, so a promotion, approval, or
@@ -910,6 +912,7 @@ final class AuthModel {
         }
         try await user.delete()
         GIDSignIn.sharedInstance.signOut()
+        deletedAccountCount += 1
     }
 
     /// Deletes a team and everything under it. Only its creator can, per the security rules.
