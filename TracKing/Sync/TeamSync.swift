@@ -810,27 +810,27 @@ final class TeamSync {
 
         var workoutsToSend: [String: Workout] = [:]
         for id in changed {
-            if let result: RepResult = context.registeredModel(for: id) {
+            if let result = model(RepResult.self, for: id, in: context) {
                 push(result)
-            } else if let checkIn: WorkoutCheckIn = context.registeredModel(for: id) {
+            } else if let checkIn = model(WorkoutCheckIn.self, for: id, in: context) {
                 push(checkIn)
-            } else if let workoutSet: WorkoutSet = context.registeredModel(for: id) {
+            } else if let workoutSet = model(WorkoutSet.self, for: id, in: context) {
                 if let workout = workoutSet.unit?.workout { workoutsToSend[workout.syncID] = workout }
-            } else if let unit: WorkoutUnit = context.registeredModel(for: id) {
+            } else if let unit = model(WorkoutUnit.self, for: id, in: context) {
                 if let workout = unit.workout { workoutsToSend[workout.syncID] = workout }
-            } else if let workout: Workout = context.registeredModel(for: id) {
+            } else if let workout = model(Workout.self, for: id, in: context) {
                 workoutsToSend[workout.syncID] = workout
-            } else if let week: TrainingWeek = context.registeredModel(for: id) {
+            } else if let week = model(TrainingWeek.self, for: id, in: context) {
                 push(week)
-            } else if let group: EventGroup = context.registeredModel(for: id) {
+            } else if let group = model(EventGroup.self, for: id, in: context) {
                 push(group)
-            } else if let series: RoutineSeries = context.registeredModel(for: id) {
+            } else if let series = model(RoutineSeries.self, for: id, in: context) {
                 push(series)
-            } else if let template: WorkoutTemplate = context.registeredModel(for: id) {
+            } else if let template = model(WorkoutTemplate.self, for: id, in: context) {
                 push(template)
-            } else if let template: WeekTemplate = context.registeredModel(for: id) {
+            } else if let template = model(WeekTemplate.self, for: id, in: context) {
                 push(template)
-            } else if let athlete: Athlete = context.registeredModel(for: id) {
+            } else if let athlete = model(Athlete.self, for: id, in: context) {
                 pushAssignment(athlete)
             }
         }
@@ -848,6 +848,13 @@ final class TeamSync {
             push(workout)
         }
         indexLocalObjects()
+    }
+
+    /// The object with this ID, if it's a `type`. The kind is checked first because asking
+    /// SwiftData for the wrong one crashes on iOS 27.2 instead of returning `nil`.
+    private func model<T: PersistentModel>(_ type: T.Type, for id: PersistentIdentifier, in context: ModelContext) -> T? {
+        guard id.entityName == Schema.entityName(for: type) else { return nil }
+        return context.registeredModel(for: id)
     }
 
     private func push(_ workout: Workout) {

@@ -9,6 +9,24 @@ import SwiftData
 /// sends up plan data only it has, so leftovers from an old team could otherwise reach a new one.
 @MainActor
 enum LocalTeamData {
+    /// The team whose data is on this phone, and the account that synced it.
+    struct Owner: Codable, Equatable {
+        let teamID: String
+        let uid: String
+    }
+
+    private static let ownerKey = "LocalTeamDataOwner"
+
+    /// Saved, so a clear that was cut short (e.g. the app was closed) is finished next time.
+    static var owner: Owner? {
+        get {
+            UserDefaults.standard.data(forKey: ownerKey).flatMap { try? JSONDecoder().decode(Owner.self, from: $0) }
+        }
+        set {
+            UserDefaults.standard.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: ownerKey)
+        }
+    }
+
     /// - Parameter forgetDeviceAthlete: Also clear who's using the phone (name, ID, and personal
     ///   records), for signing out or deleting the account. Leaving a team keeps them.
     static func erase(in context: ModelContext, forgetDeviceAthlete: Bool) {
@@ -29,8 +47,8 @@ enum LocalTeamData {
         deleteAll(EventGroup.self)
         for athlete in (try? context.fetch(FetchDescriptor<Athlete>())) ?? [] {
             if athlete.isDeviceUser {
-                // The new team will assign groups; start from the defaults.
-                athlete.eventGroupID = TrainingGroup.shortSprint.id
+                // Not in an event group until the new team's coach assigns one.
+                athlete.eventGroupID = ""
                 athlete.genderGroupID = TrainingGroup.men.id
                 if forgetDeviceAthlete {
                     athlete.name = ""

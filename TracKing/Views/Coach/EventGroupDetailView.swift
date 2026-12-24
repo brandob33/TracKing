@@ -8,8 +8,9 @@ struct EventGroupDetailView: View {
     @Query(sort: \TrainingWeek.startDate) private var weeks: [TrainingWeek]
     @Query(sort: \Athlete.name) private var athletes: [Athlete]
 
+    /// The group's athletes, not counting the coach using this phone.
     private var groupAthletes: [Athlete] {
-        athletes.filter { $0.eventGroupID == group.groupID }
+        athletes.filter { !$0.isDeviceUser && $0.eventGroupID == group.groupID }
     }
 
     var body: some View {

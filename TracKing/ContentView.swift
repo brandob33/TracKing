@@ -54,6 +54,9 @@ struct ContentView: View {
     @State private var isShowingPaywall = false
     /// For a parent following siblings: whose data this phone holds now.
     @State private var syncedParentAthleteID: String?
+    /// The old team's data is being cleared. The tabs come down first, since a screen that reads
+    /// a deleted workout crashes the app.
+    @State private var isClearingOldTeam = false
     @AppStorage(AthletePreview.key) private var isPreviewingAsAthlete = false
     /// The open tab, so a tapped chat notification can switch to Chat.
     @State private var selectedTab: AppTab = .workout
@@ -98,12 +101,23 @@ struct ContentView: View {
 
     /// Athlete screens show and log only this athlete's own sets and times.
     private var athleteProfile: AthleteProfile {
-        shownAthlete?.profile ?? .sample
+        guard let shownAthlete else { return .sample }
+        // A coach trying the athlete view isn't in a group, so show them a sprinter's plan.
+        if showsAthletePreview, auth.account?.role == .coach, shownAthlete.isDeviceUser, shownAthlete.eventGroupID.isEmpty {
+            var profile = shownAthlete.profile
+            profile.groupIDs = AthleteProfile.sample.groupIDs
+            return profile
+        }
+        return shownAthlete.profile
     }
 
     var body: some View {
         Group {
             switch auth.state {
+            case _ where isClearingOldTeam:
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.screenBackground)
             case .loading:
                 Color.screenBackground.ignoresSafeArea()
             case .signedOut:
@@ -163,9 +177,7 @@ struct ContentView: View {
         .onChange(of: auth.linkedAthleteName) { linkDeviceAthlete() }
         .onChange(of: syncKey, initial: true) { selectedTab = firstTab }
         .onChange(of: isPreviewingAsAthlete) { selectedTab = firstTab }
-        .onChange(of: TeamIdentity(uid: auth.uid, teamID: auth.account?.teamID)) { old, new in
-            clearOldTeam(from: old, to: new)
-        }
+        .onChange(of: TeamIdentity(state: auth.state, uid: auth.uid, teamID: auth.account?.teamID)) { clearOldTeamIfNeeded() }
         .onChange(of: NotificationRouter.shared.pendingChatID) { _, chatID in
             if chatID != nil { selectedTab = .chat }
         }
@@ -216,7 +228,8 @@ struct ContentView: View {
             auth.start()
             SampleData.seedIfNeeded(modelContext)
             if deviceAthlete == nil {
-                modelContext.insert(Athlete(isDeviceUser: true))
+                // Not in an event group until a coach assigns one.
+                modelContext.insert(Athlete(eventGroupID: "", isDeviceUser: true))
             }
             // Bring back any clocks, rests, and un-named times from before the app was closed.
             let sets = (try? modelContext.fetch(FetchDescriptor<WorkoutSet>())) ?? []
@@ -234,19 +247,37 @@ struct ContentView: View {
 
     /// Who's signed in and their team, to notice leaving one.
     private struct TeamIdentity: Equatable {
+        let state: AuthModel.State
         let uid: String?
         let teamID: String?
     }
 
     /// Clears the old team's data from this phone when someone leaves or is removed from it, or
     /// signs out of a team account. Sync stops first, so none of these deletions reach the team.
-    private func clearOldTeam(from old: TeamIdentity, to new: TeamIdentity) {
-        guard let oldTeam = old.teamID, oldTeam != new.teamID else { return }
+    /// If the app closes partway, the owner is still saved, so the next launch finishes the job.
+    private func clearOldTeamIfNeeded() {
+        guard !isClearingOldTeam, let owner = LocalTeamData.owner else { return }
+        switch auth.state {
+        // Still finding out who's signed in.
+        case .loading, .failed: return
+        case .signedOut, .needsAccount, .ready: break
+        }
+        guard owner.teamID != auth.account?.teamID else { return }
+
         TeamSync.shared.stop()
         chats.stop()
-        chats.forgetReadState()
         board.clearAll()
-        LocalTeamData.erase(in: modelContext, forgetDeviceAthlete: old.uid != new.uid)
+        isClearingOldTeam = true
+        Task {
+            // The old tabs, and any sheet over them, fade out before their data goes.
+            try? await Task.sleep(for: .seconds(0.7))
+            chats.forgetReadState()
+            LocalTeamData.erase(in: modelContext, forgetDeviceAthlete: owner.uid != auth.uid)
+            LocalTeamData.owner = nil
+            isClearingOldTeam = false
+            linkDeviceAthlete()
+            startOrStopSync()
+        }
     }
 
     /// Ties this phone's athlete to the signed-in account, so times they log are saved under
@@ -297,6 +328,10 @@ struct ContentView: View {
             chats.stop()
             return
         }
+        // Another team's data has to go before this one's arrives. This runs again once it has.
+        clearOldTeamIfNeeded()
+        guard !isClearingOldTeam else { return }
+        LocalTeamData.owner = LocalTeamData.Owner(teamID: teamID, uid: uid)
         linkDeviceAthlete()
         let level = auth.team?.teamLevel ?? .highSchool
         if account.role == .parent {
