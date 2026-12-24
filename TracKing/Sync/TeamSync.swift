@@ -851,7 +851,7 @@ final class TeamSync {
     }
 
     /// The object with this ID, if it's a `type`. The kind is checked first because asking
-    /// SwiftData for the wrong one crashes on iOS 27.2 instead of returning `nil`.
+    /// SwiftData for the wrong one crashes on iOS 27 instead of returning `nil`.
     private func model<T: PersistentModel>(_ type: T.Type, for id: PersistentIdentifier, in context: ModelContext) -> T? {
         guard id.entityName == Schema.entityName(for: type) else { return nil }
         return context.registeredModel(for: id)
