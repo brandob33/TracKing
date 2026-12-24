@@ -216,24 +216,23 @@ private struct EmailSignInView: View {
                             .font(.subheadline.weight(.semibold))
                             .disabled(!email.contains("@") || isWorking)
                     }
+
+                    // Scrolls with the form, so it never covers Create Account while the keyboard is up.
+                    Button {
+                        withAnimation(.snappy) { isCreating.toggle() }
+                        message = nil
+                    } label: {
+                        Text(isCreating ? "Already have an account? **Sign in**" : "New to TracKing? **Create an account**")
+                            .font(.subheadline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                    }
+                    .tint(.primary)
                 }
                 .padding(24)
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Color.screenBackground)
-            .safeAreaInset(edge: .bottom) {
-                Button {
-                    withAnimation(.snappy) { isCreating.toggle() }
-                    message = nil
-                } label: {
-                    Text(isCreating ? "Already have an account? **Sign in**" : "New to TracKing? **Create an account**")
-                        .font(.subheadline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                }
-                .tint(.primary)
-                .background(Color.screenBackground)
-            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
