@@ -11,6 +11,7 @@ struct SignInView: View {
     @State private var isWorking = false
     @State private var message: String?
     @State private var isShowingEmail = false
+    @State private var isShowingPhone = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -64,6 +65,16 @@ struct SignInView: View {
                 }
                 .buttonStyle(SignInButtonStyle(kind: .filled))
 
+                Button {
+                    isShowingPhone = true
+                } label: {
+                    SignInButtonLabel(title: "Continue with Phone") {
+                        Image(systemName: "phone.fill")
+                            .font(.system(size: 18, weight: .semibold))
+                    }
+                }
+                .buttonStyle(SignInButtonStyle(kind: .outlined))
+
                 Group {
                     if isWorking {
                         ProgressView()
@@ -85,6 +96,9 @@ struct SignInView: View {
         .background(Color.screenBackground)
         .sheet(isPresented: $isShowingEmail) {
             EmailSignInView()
+        }
+        .sheet(isPresented: $isShowingPhone) {
+            PhoneSignInView()
         }
     }
 
@@ -139,7 +153,8 @@ private struct EmailSignInView: View {
     }
 
     private var canSubmit: Bool {
-        email.contains("@") && password.count >= 6 && !isWorking
+        // Only new passwords have to meet the rules; older accounts can have shorter ones.
+        email.contains("@") && !isWorking && (isCreating ? PasswordRule.allMet(by: password) : !password.isEmpty)
     }
 
     var body: some View {
@@ -164,14 +179,16 @@ private struct EmailSignInView: View {
                             .onSubmit { focusedField = .password }
                             .padding(16)
                         Divider().padding(.leading, 16)
-                        SecureField(isCreating ? "Password (6+ characters)" : "Password", text: $password)
-                            .textContentType(isCreating ? .newPassword : .password)
-                            .focused($focusedField, equals: .password)
+                        PasswordField(title: "Password", text: $password, contentType: isCreating ? .newPassword : .password, focus: $focusedField, field: .password)
                             .submitLabel(.go)
                             .onSubmit { if canSubmit { submit() } }
                             .padding(16)
                     }
                     .background(.background, in: .rect(cornerRadius: 14))
+
+                    if isCreating {
+                        PasswordRequirementsView(password: password)
+                    }
 
                     Button {
                         submit()
@@ -280,9 +297,9 @@ private struct SignInButtonLabel<Icon: View>: View {
 
 /// Full-width buttons the same height and shape as Sign in with Apple, so every option
 /// carries equal weight.
-private struct SignInButtonStyle: ButtonStyle {
+struct SignInButtonStyle: ButtonStyle {
     enum Kind {
-        /// White with a hairline border, for Google.
+        /// White with a hairline border, for Google and phone.
         case outlined
         /// The app's blue, for email.
         case filled

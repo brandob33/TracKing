@@ -50,9 +50,7 @@ struct CoachProfileView: View {
                     TextField("Name", text: $name)
                         .textContentType(.name)
                         .onSubmit(saveName)
-                    if let email = auth.email {
-                        LabeledContent("Email", value: email)
-                    }
+                    SignInDetailsRows()
                 } header: {
                     Text("Account")
                 } footer: {

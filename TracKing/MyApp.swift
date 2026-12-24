@@ -2,6 +2,7 @@ import SwiftUI
 import SwiftData
 import FirebaseCore
 import FirebaseAppCheck
+import FirebaseAuth
 import GoogleSignIn
 
 @main struct MyApp: App {
@@ -28,11 +29,11 @@ import GoogleSignIn
         WindowGroup {
             ContentView()
                 // Invite links (trackingreps.com/join) wait until the join screen can use them.
-                // Google's sign-in sheet hands its result back through the app's URL scheme.
+                // Firebase's phone check and Google's sign-in sheet hand their results back through the app's URL scheme.
                 .onOpenURL { url in
                     if let invite = InviteLink.parse(url) {
                         InviteLink.savePending(invite)
-                    } else {
+                    } else if !Auth.auth().canHandle(url) {
                         GIDSignIn.sharedInstance.handle(url)
                     }
                 }
