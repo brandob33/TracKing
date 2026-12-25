@@ -10,6 +10,11 @@ struct BoardTopBar: View {
     let onSummary: () -> Void
 
     var body: some View {
+        if !(workout.isGone || athletes.hasGone) { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         let roster = athletes.filter { !$0.isDeviceUser }
         let absent = roster.filter { workout.absentAthleteIDs.contains($0.athleteID) }.count
 
@@ -78,6 +83,15 @@ struct AttendanceSheet: View {
     }
 
     var body: some View {
+        if workout.isGone {
+            RemovedView()
+        } else {
+            liveBody
+        }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         let absent = Set(workout.absentAthleteIDs)
 
         NavigationStack {

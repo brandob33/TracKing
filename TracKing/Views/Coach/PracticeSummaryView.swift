@@ -164,6 +164,15 @@ struct PracticeSummaryView: View {
     }
 
     var body: some View {
+        if workout.isGone {
+            RemovedView()
+        } else {
+            liveBody
+        }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {

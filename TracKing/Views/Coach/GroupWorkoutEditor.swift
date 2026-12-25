@@ -13,6 +13,9 @@ struct GroupWorkoutEditor: View {
         group.sets(in: workout)
     }
 
+    /// Either was deleted while this was open. The fields below can still ask for their values once more.
+    private var isGone: Bool { workout.isGone || group.isGone }
+
     /// Sets with no group, which every athlete sees.
     private var sharedSets: [WorkoutSet] {
         workout.orderedUnits.flatMap { unit in
@@ -21,6 +24,15 @@ struct GroupWorkoutEditor: View {
     }
 
     var body: some View {
+        if isGone {
+            RemovedView()
+        } else {
+            liveBody
+        }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         Form { Group {
             Section {
                 VStack(alignment: .leading, spacing: 4) {
@@ -104,8 +116,9 @@ struct GroupWorkoutEditor: View {
 
     private var hasOwnStartTime: Binding<Bool> {
         Binding {
-            workout.startTime(forGroup: group.groupID) != nil
+            !isGone && workout.startTime(forGroup: group.groupID) != nil
         } set: { isOn in
+            guard !isGone else { return }
             // Start from the session's general time so the picker opens somewhere sensible.
             let general = workout.orderedUnits.lazy.compactMap { $0.startTimes.first { $0.groupID == nil } }.first
             let time = GroupStartTime(groupID: group.groupID, hour: general?.hour ?? 15, minute: general?.minute ?? 0)
@@ -115,8 +128,9 @@ struct GroupWorkoutEditor: View {
 
     private var startTime: Binding<Date> {
         Binding {
-            workout.startTime(forGroup: group.groupID)?.date(on: workout.date) ?? workout.date
+            isGone ? .now : workout.startTime(forGroup: group.groupID)?.date(on: workout.date) ?? workout.date
         } set: { date in
+            guard !isGone else { return }
             let components = Calendar.current.dateComponents([.hour, .minute], from: date)
             workout.setStartTime(
                 GroupStartTime(groupID: group.groupID, hour: components.hour ?? 0, minute: components.minute ?? 0),
@@ -127,8 +141,9 @@ struct GroupWorkoutEditor: View {
 
     private var note: Binding<String> {
         Binding {
-            workout.note(forGroup: group.groupID)
+            isGone ? "" : workout.note(forGroup: group.groupID)
         } set: { text in
+            guard !isGone else { return }
             workout.setNote(text, forGroup: group.groupID)
         }
     }
@@ -160,6 +175,11 @@ private struct CoachSetRow: View {
     }
 
     var body: some View {
+        if !workoutSet.isGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(workoutSet.summary)
                 .fontWeight(.medium)

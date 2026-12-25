@@ -14,6 +14,15 @@ struct EventGroupDetailView: View {
     }
 
     var body: some View {
+        if group.isGone {
+            RemovedView()
+        } else {
+            liveBody
+        }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         List { Group {
             Section("Name") {
                 TextField("Group Name", text: $group.name)
@@ -69,6 +78,11 @@ private struct GroupWorkoutRow: View {
     }
 
     var body: some View {
+        if !(group.isGone || workout.isGone) { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(workout.date, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())

@@ -9,6 +9,9 @@ import ActivityKit
 /// Dynamic Island.
 final class RestAlerts {
     private var hasAskedPermission = false
+    /// Cancelling waits for the system's notification service, and iOS closes an app that keeps the
+    /// main thread waiting at launch. One queue in order, so a cancel can't remove a newer alert.
+    private let queue = DispatchQueue(label: "RestAlerts", qos: .userInitiated)
     #if canImport(ActivityKit)
     private var activity: Activity<TrackBoardActivityAttributes>?
     #endif
@@ -22,24 +25,29 @@ final class RestAlerts {
     }
 
     func scheduleRestEnd(id: String, title: String, at date: Date) {
-        let interval = date.timeIntervalSinceNow
-        guard interval > 1 else { return }
-        let content = UNMutableNotificationContent()
-        content.title = "\(title): on the line"
-        content.body = "Rest is over."
-        content.sound = .default
-        let request = UNNotificationRequest(
-            identifier: notificationID(id),
-            content: content,
-            trigger: UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
-        )
-        Task {
-            try? await UNUserNotificationCenter.current().add(request)
+        guard date.timeIntervalSinceNow > 1 else { return }
+        let requestID = notificationID(id)
+        queue.async {
+            let content = UNMutableNotificationContent()
+            content.title = "\(title): on the line"
+            content.body = "Rest is over."
+            content.sound = .default
+            // Measured here, since the queue may have been waiting.
+            let remaining = date.timeIntervalSinceNow
+            guard remaining > 0 else { return }
+            UNUserNotificationCenter.current().add(UNNotificationRequest(
+                identifier: requestID,
+                content: content,
+                trigger: UNTimeIntervalNotificationTrigger(timeInterval: remaining, repeats: false)
+            ))
         }
     }
 
     func cancelRestEnd(id: String) {
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [notificationID(id)])
+        let requestID = notificationID(id)
+        queue.async {
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [requestID])
+        }
     }
 
     private func notificationID(_ id: String) -> String {

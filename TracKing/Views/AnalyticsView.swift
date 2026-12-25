@@ -142,6 +142,11 @@ private struct CheckInsLinkLabel: View {
     @AppStorage(CheckInRange.highSorenessKey) private var highSoreness = CheckInRange.standard.highSoreness
 
     var body: some View {
+        if !(athletes.hasGone || checkIns.hasGone) { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         let range = CheckInRange(lowFeel: lowFeel, highSoreness: highSoreness)
         let latest = CheckInRange.latest(checkIns)
         let flagged = athletes.filter { latest[$0.athleteID].map(range.isFlagged) ?? false }.count
@@ -506,6 +511,11 @@ private struct CheckInChart: View {
     let checkIns: [WorkoutCheckIn]
 
     var body: some View {
+        if !checkIns.hasGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         let feel = Double(checkIns.reduce(0) { $0 + $1.feel }) / Double(max(checkIns.count, 1))
         let soreness = Double(checkIns.reduce(0) { $0 + $1.soreness }) / Double(max(checkIns.count, 1))
 

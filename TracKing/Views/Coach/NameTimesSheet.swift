@@ -19,7 +19,7 @@ struct NameTimesSheet: View {
     }
 
     private var unplaced: [Athlete] {
-        captured.athletes.filter { !placements.contains($0.athleteID) }
+        captured.runners.filter { !placements.contains($0.athleteID) }
     }
 
     private var nextOpenSlot: Int? {
@@ -28,11 +28,20 @@ struct NameTimesSheet: View {
 
     /// The last named rep's order, limited to who ran this one.
     private var lastOrder: [String] {
-        let runners = Set(captured.athletes.map(\.athleteID))
+        let runners = Set(captured.runners.map(\.athleteID))
         return board.lane(sessionID).lastOrder.filter { runners.contains($0) }
     }
 
     var body: some View {
+        if captured.rep.set.isGone {
+            RemovedView()
+        } else {
+            liveBody
+        }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 10) {
@@ -55,7 +64,7 @@ struct NameTimesSheet: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
 
                     ForEach(captured.splits.indices, id: \.self) { index in
-                        let athlete = placements[index].flatMap { id in captured.athletes.first { $0.athleteID == id } }
+                        let athlete = placements[index].flatMap { id in captured.runners.first { $0.athleteID == id } }
                         NamedTimeRow(
                             place: index + 1,
                             seconds: captured.splits[index],
@@ -163,6 +172,11 @@ private struct NamedTimeRow: View {
     let onUnplace: () -> Void
 
     var body: some View {
+        if !(athlete?.isGone == true) { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         HStack(spacing: 12) {
             Text("\(place)")
                 .font(.cardTitle)

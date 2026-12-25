@@ -8,20 +8,21 @@ struct DashboardView: View {
     @Query(sort: \Workout.date) private var workouts: [Workout]
     @Query(sort: \TrainingWeek.startDate) private var weeks: [TrainingWeek]
     @Environment(\.athleteProfile) private var profile
+    @Environment(\.isViewOnly) private var isViewOnly
     @State private var selectedDate: Date = Calendar.current.startOfDay(for: .now)
 
     private let calendar = Calendar.current
 
     private var workoutDays: Set<Date> {
-        Set(workouts.map { calendar.startOfDay(for: $0.date) })
+        Set(workouts.withoutGone.map { calendar.startOfDay(for: $0.date) })
     }
 
     private var selectedDayWorkouts: [Workout] {
-        workouts.filter { calendar.isDate($0.date, inSameDayAs: selectedDate) }
+        workouts.filter { !$0.isGone && calendar.isDate($0.date, inSameDayAs: selectedDate) }
     }
 
     private var selectedWeek: TrainingWeek? {
-        weeks.first { $0.contains(selectedDate) }
+        weeks.first { !$0.isGone && $0.contains(selectedDate) }
     }
 
     private var isToday: Bool {
@@ -70,7 +71,7 @@ struct DashboardView: View {
         HStack(spacing: 12) {
             LogoMark(size: 40)
             VStack(alignment: .leading, spacing: 1) {
-                Text(firstName.isEmpty ? "Your Training" : "Hi, \(firstName)")
+                Text(greetingText)
                     .font(.screenTitle)
                 Text(selectedDate, format: .dateTime.weekday(.wide).month(.wide).day())
                     .font(.subheadline)
@@ -83,6 +84,12 @@ struct DashboardView: View {
                 WeatherChip()
             }
         }
+    }
+
+    /// Parents see whose training it is, since it isn't their own.
+    private var greetingText: String {
+        if firstName.isEmpty { return isViewOnly ? "Training" : "Your Training" }
+        return isViewOnly ? "\(firstName)'s Training" : "Hi, \(firstName)"
     }
 
     private var firstName: String {
@@ -117,12 +124,18 @@ struct WorkoutCard: View {
     let workout: Workout
 
     @Environment(\.athleteProfile) private var profile
+    @Environment(\.isViewOnly) private var isViewOnly
 
     var body: some View {
+        if !workout.isGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         let totalReps = workout.visibleSets(for: profile).reduce(0) { $0 + $1.totalReps }
         let loggedReps = workout.loggedRepCount(for: profile)
         let isDone = totalReps > 0 && loggedReps >= totalReps
-        let action = totalReps == 0 ? "Open" : isDone ? "Review" : loggedReps == 0 ? "Start" : "Continue"
+        let action = isViewOnly ? "View" : totalReps == 0 ? "Open" : isDone ? "Review" : loggedReps == 0 ? "Start" : "Continue"
 
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -179,12 +192,12 @@ struct WorkoutCard: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Label(action, systemImage: isDone ? "checkmark" : "play.fill")
+                Label(action, systemImage: isDone ? "checkmark" : isViewOnly ? "eye.fill" : "play.fill")
                 .font(.cardTitle)
                 .foregroundStyle(.white)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 10)
-                .background(isDone ? Theme.finishFill : Theme.goFill, in: .capsule)
+                .background(isDone || isViewOnly ? Theme.finishFill : Theme.goFill, in: .capsule)
             }
         }
         .padding()
@@ -198,17 +211,25 @@ struct WeekCard: View {
     let week: TrainingWeek
 
     var body: some View {
+        if !week.isGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(week.teamName)
+                // Weeks made by adding a session have no team name or cycle.
+                Text(week.teamName.isEmpty ? "Training Week" : week.teamName)
                     .font(.cardTitle)
                 Spacer()
                 if !week.focus.isEmpty {
                     FocusBadge(text: week.focus)
                 }
             }
-            Text(week.cycleSummary)
-                .font(.subheadline)
+            if !week.cycleSummary.isEmpty {
+                Text(week.cycleSummary)
+                    .font(.subheadline)
+            }
             Text("Week of \(week.startDate.formatted(.dateTime.month(.abbreviated).day()))")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)

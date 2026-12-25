@@ -50,6 +50,8 @@ struct WeekPlanEditor: View {
 
     /// - Parameter schedulesOnSave: Opened to use again: Save puts a copy on the calendar.
     init(template: WeekTemplate?, imported: WeekImport? = nil, schedulesOnSave: Bool = false) {
+        // Deleted by another coach while it was open: what's typed is kept as a new one.
+        let template = template?.isGone == true ? nil : template
         self.template = template
         self.mode = template == nil ? .new : (schedulesOnSave ? .reuse : .edit)
         self.suggestedMonday = imported?.startDate ?? PlanScheduler.suggestedDate(after: template?.lastScheduled)
@@ -161,7 +163,7 @@ struct WeekPlanEditor: View {
     }
 
     private func saveTemplate() {
-        guard let template else { return }
+        guard let template, !template.isGone else { return }
         template.name = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? template.name : name
         template.phase = phase
         template.focus = focus
@@ -204,6 +206,8 @@ struct WorkoutPlanEditor: View {
 
     /// - Parameter schedulesOnSave: Opened to use again: Save puts a copy on the calendar.
     init(template: WorkoutTemplate?, imported: PlannedDay? = nil, schedulesOnSave: Bool = false) {
+        // Deleted by another coach while it was open: what's typed is kept as a new one.
+        let template = template?.isGone == true ? nil : template
         self.template = template
         self.mode = template == nil ? .new : (schedulesOnSave ? .reuse : .edit)
         self.suggestedDate = PlanScheduler.suggestedDate(after: template?.lastScheduled)
@@ -270,7 +274,7 @@ struct WorkoutPlanEditor: View {
 
     /// Keeps the Library name in step with the workout, e.g. "Tue Nov 26 · 4 × 200m".
     private func saveTemplate() {
-        guard let template else { return }
+        guard let template, !template.isGone else { return }
         template.day = day
         if let date = template.lastScheduled, template.name.hasPrefix(PlannedDay.datePrefix(for: date)) {
             template.name = day.libraryName(on: date)
@@ -754,6 +758,8 @@ struct RoutineEditor: View {
     @State private var notes: String
 
     init(routine: RoutineSeries?, kind: UnitKind = .warmUp, imported: (name: String, drills: [String])? = nil, onSaved: ((String) -> Void)? = nil) {
+        // Deleted by another coach while it was open: what's typed is kept as a new one.
+        let routine = routine?.isGone == true ? nil : routine
         self.routine = routine
         self.onSaved = onSaved
         _name = State(initialValue: imported?.name ?? routine?.name ?? "")
@@ -831,7 +837,7 @@ struct RoutineEditor: View {
         let cleanDrills = drills
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
-        if let routine {
+        if let routine, !routine.isGone {
             routine.rename(to: trimmedName, in: modelContext)
             routine.kind = kind
             routine.drills = cleanDrills
