@@ -335,6 +335,14 @@ struct ContentView: View {
             chats.stop()
             return
         }
+        // Until the team loads, a head coach looks like an assistant, and an assistant's phone drops
+        // plans the team doesn't have. Wait, or sessions saved only on this phone would be lost.
+        // The sync key changes once it loads, which runs this again.
+        if account.role == .coach, auth.team == nil {
+            TeamSync.shared.stop()
+            chats.stop()
+            return
+        }
         // Another team's data has to go before this one's arrives. This runs again once it has.
         clearOldTeamIfNeeded()
         guard !isClearingOldTeam else { return }
