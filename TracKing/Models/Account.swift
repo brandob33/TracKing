@@ -352,8 +352,18 @@ final class AuthModel {
     var suggestedName = ""
 
     private(set) var email: String?
+    /// Goes up when an account is deleted, so the app clears this phone's copy of its data.
+    private(set) var deletedAccountCount = 0
 
     @ObservationIgnored private var listener: AuthStateDidChangeListenerHandle?
+    /// True until the first answer at launch about who was already signed in.
+    @ObservationIgnored private var isRestoringSignIn = true
+    /// Who was signed in when the app was last open: empty after signing out, `nil` if it was
+    /// never saved. A saved sign-in that doesn't match isn't used, so signing out always sticks.
+    private var lastSignedInUID: String? {
+        get { UserDefaults.standard.string(forKey: "LastSignedInUID") }
+        set { UserDefaults.standard.set(newValue, forKey: "LastSignedInUID") }
+    }
     /// Keep the team and this person's member document current, so a promotion, approval, or
     /// removal shows up without reopening the app.
     @ObservationIgnored private var teamListeners: [any ListenerRegistration] = []
@@ -378,6 +388,16 @@ final class AuthModel {
     }
 
     private func userChanged(_ uid: String?) async {
+        if isRestoringSignIn {
+            isRestoringSignIn = false
+            // The app was signed out of this account, but the phone still had it saved.
+            if let uid, let last = lastSignedInUID, last != uid {
+                try? Auth.auth().signOut()
+                await userChanged(nil)
+                return
+            }
+        }
+        lastSignedInUID = uid ?? ""
         guard let uid else {
             self.uid = nil
             account = nil
@@ -613,7 +633,14 @@ final class AuthModel {
     func signOut() {
         // Stop this phone getting the account's chat notifications.
         if let uid { PushTokenStore.shared.removeToken(for: uid) }
-        try? Auth.auth().signOut()
+        lastSignedInUID = ""
+        do {
+            try Auth.auth().signOut()
+        } catch {
+            // The phone couldn't remove the saved sign-in. Leave the account anyway;
+            // `lastSignedInUID` keeps it from coming back at the next launch.
+            Task { await userChanged(nil) }
+        }
         GIDSignIn.sharedInstance.signOut()
     }
 
@@ -910,6 +937,7 @@ final class AuthModel {
         }
         try await user.delete()
         GIDSignIn.sharedInstance.signOut()
+        deletedAccountCount += 1
     }
 
     /// Deletes a team and everything under it. Only its creator can, per the security rules.

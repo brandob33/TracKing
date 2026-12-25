@@ -1,12 +1,10 @@
 import SwiftUI
-import SwiftData
 import AuthenticationServices
 
-/// Deletes the signed-in account after a clear warning and a fresh sign-in, then clears this
-/// phone's copy of the team's data.
+/// Deletes the signed-in account after a clear warning and a fresh sign-in. `ContentView` then
+/// clears this phone's copy of the team's data.
 struct DeleteAccountButton: View {
     @Environment(AuthModel.self) private var auth
-    @Environment(\.modelContext) private var modelContext
 
     @State private var isConfirming = false
     @State private var isAskingPassword = false
@@ -71,17 +69,11 @@ struct DeleteAccountButton: View {
             defer { isDeleting = false }
             do {
                 try await auth.deleteAccount(password: password)
-                eraseLocalData()
             } catch let error as ASAuthorizationError where error.code == .canceled {
                 // Closing the Apple sheet just cancels; nothing was deleted.
             } catch {
                 errorMessage = AuthModel.message(for: error, method: auth.signInMethod)
             }
         }
-    }
-
-    /// Clears the team's plan, Library, roster, and times from this phone, leaving it like a new install.
-    private func eraseLocalData() {
-        LocalTeamData.erase(in: modelContext, forgetDeviceAthlete: true)
     }
 }

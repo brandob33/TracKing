@@ -279,7 +279,7 @@ struct CoachView: View {
     }
 
     private func athleteCount(in group: EventGroup) -> Int {
-        athletes.count { $0.eventGroupID == group.groupID }
+        roster.count { $0.eventGroupID == group.groupID }
     }
 
     private func addGroup() {
