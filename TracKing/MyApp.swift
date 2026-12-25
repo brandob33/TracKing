@@ -26,7 +26,7 @@ import GoogleSignIn
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            RootView()
                 // Invite links (trackingreps.com/join) wait until the join screen can use them.
                 // Google's sign-in sheet hands its result back through the app's URL scheme.
                 .onOpenURL { url in
@@ -42,6 +42,13 @@ import GoogleSignIn
                     }
                 }
         }
-        .modelContainer(for: SampleData.modelTypes)
+    }
+}
+
+/// The app on whichever database is in use, so every screen follows when it switches.
+private struct RootView: View {
+    var body: some View {
+        ContentView()
+            .modelContainer(LocalStore.shared.container)
     }
 }
