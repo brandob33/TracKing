@@ -185,6 +185,8 @@ final class TeamSync {
 
     /// Collections that have had their first answer from the server since `start`.
     private var reconciled: Set<String> = []
+    /// Collections the server has answered for at all since `start`.
+    private var answered: Set<String> = []
     /// Sessions whose week hadn't arrived yet when they did.
     private var pendingWeekLinks: [String: String] = [:]
     /// Times whose set hadn't arrived yet when they did.
@@ -247,6 +249,7 @@ final class TeamSync {
         parentWorkout = [:]
         lastKnown = [:]
         reconciled = []
+        answered = []
         pendingWeekLinks = [:]
         pendingResults = [:]
         rosterIDs = []
@@ -295,8 +298,10 @@ final class TeamSync {
     }
 
     private func listen(to query: Query, as collection: String, apply: @escaping (TeamSync, QuerySnapshot) -> Void) {
-        // Firestore calls listeners on the main queue.
-        let registration = query.addSnapshotListener { [weak self] snapshot, error in
+        // Firestore calls listeners on the main queue. Without metadata changes it stays quiet when
+        // the server agrees with the offline copy, and then `isFirstServerAnswer` never comes, so
+        // something saved only on this phone would never be sent.
+        let registration = query.addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
             MainActor.assumeIsolated {
                 self?.handle(snapshot, error, collection: collection, apply: apply)
             }
@@ -310,6 +315,11 @@ final class TeamSync {
             return
         }
         guard let snapshot, let context else { return }
+        // Only the metadata changed (e.g. a write reached the server) and it isn't the server's
+        // first answer: nothing to do.
+        let isFirstAnswer = !snapshot.metadata.isFromCache && !answered.contains(collection)
+        guard isFirstAnswer || !snapshot.documentChanges.isEmpty else { return }
+        if isFirstAnswer { answered.insert(collection) }
         // Save local edits first, so they're sent up and not mistaken for remote ones.
         try? context.save()
         isApplyingRemote = true
@@ -810,27 +820,27 @@ final class TeamSync {
 
         var workoutsToSend: [String: Workout] = [:]
         for id in changed {
-            if let result: RepResult = context.registeredModel(for: id) {
+            if let result = model(RepResult.self, for: id, in: context) {
                 push(result)
-            } else if let checkIn: WorkoutCheckIn = context.registeredModel(for: id) {
+            } else if let checkIn = model(WorkoutCheckIn.self, for: id, in: context) {
                 push(checkIn)
-            } else if let workoutSet: WorkoutSet = context.registeredModel(for: id) {
+            } else if let workoutSet = model(WorkoutSet.self, for: id, in: context) {
                 if let workout = workoutSet.unit?.workout { workoutsToSend[workout.syncID] = workout }
-            } else if let unit: WorkoutUnit = context.registeredModel(for: id) {
+            } else if let unit = model(WorkoutUnit.self, for: id, in: context) {
                 if let workout = unit.workout { workoutsToSend[workout.syncID] = workout }
-            } else if let workout: Workout = context.registeredModel(for: id) {
+            } else if let workout = model(Workout.self, for: id, in: context) {
                 workoutsToSend[workout.syncID] = workout
-            } else if let week: TrainingWeek = context.registeredModel(for: id) {
+            } else if let week = model(TrainingWeek.self, for: id, in: context) {
                 push(week)
-            } else if let group: EventGroup = context.registeredModel(for: id) {
+            } else if let group = model(EventGroup.self, for: id, in: context) {
                 push(group)
-            } else if let series: RoutineSeries = context.registeredModel(for: id) {
+            } else if let series = model(RoutineSeries.self, for: id, in: context) {
                 push(series)
-            } else if let template: WorkoutTemplate = context.registeredModel(for: id) {
+            } else if let template = model(WorkoutTemplate.self, for: id, in: context) {
                 push(template)
-            } else if let template: WeekTemplate = context.registeredModel(for: id) {
+            } else if let template = model(WeekTemplate.self, for: id, in: context) {
                 push(template)
-            } else if let athlete: Athlete = context.registeredModel(for: id) {
+            } else if let athlete = model(Athlete.self, for: id, in: context) {
                 pushAssignment(athlete)
             }
         }
@@ -848,6 +858,14 @@ final class TeamSync {
             push(workout)
         }
         indexLocalObjects()
+    }
+
+    /// The object with this ID, if it's a `type`. The kind is checked first because asking
+    /// SwiftData for the wrong one crashes on iOS 27 instead of returning `nil`.
+    private func model<T: PersistentModel>(_ type: T.Type, for id: PersistentIdentifier, in context: ModelContext) -> T? {
+        guard id.entityName == Schema.entityName(for: type) else { return nil }
+        // Something saved from a screen that's since closed may no longer be in memory.
+        return context.registeredModel(for: id) ?? fetchOne(#Predicate<T> { $0.persistentModelID == id })
     }
 
     private func push(_ workout: Workout) {

@@ -98,7 +98,14 @@ struct ContentView: View {
 
     /// Athlete screens show and log only this athlete's own sets and times.
     private var athleteProfile: AthleteProfile {
-        shownAthlete?.profile ?? .sample
+        guard let shownAthlete else { return .sample }
+        // A coach trying the athlete view isn't in a group, so show them a sprinter's plan.
+        if showsAthletePreview, auth.account?.role == .coach, shownAthlete.isDeviceUser, shownAthlete.eventGroupID.isEmpty {
+            var profile = shownAthlete.profile
+            profile.groupIDs = AthleteProfile.sample.groupIDs
+            return profile
+        }
+        return shownAthlete.profile
     }
 
     var body: some View {
@@ -163,9 +170,8 @@ struct ContentView: View {
         .onChange(of: auth.linkedAthleteName) { linkDeviceAthlete() }
         .onChange(of: syncKey, initial: true) { selectedTab = firstTab }
         .onChange(of: isPreviewingAsAthlete) { selectedTab = firstTab }
-        .onChange(of: TeamIdentity(uid: auth.uid, teamID: auth.account?.teamID)) { old, new in
-            clearOldTeam(from: old, to: new)
-        }
+        .onChange(of: TeamIdentity(state: auth.state, uid: auth.uid, teamID: auth.account?.teamID)) { clearOldTeamIfNeeded() }
+        .onChange(of: auth.deletedAccountCount) { clearLocalData(forgetDeviceAthlete: true) }
         .onChange(of: NotificationRouter.shared.pendingChatID) { _, chatID in
             if chatID != nil { selectedTab = .chat }
         }
@@ -216,7 +222,8 @@ struct ContentView: View {
             auth.start()
             SampleData.seedIfNeeded(modelContext)
             if deviceAthlete == nil {
-                modelContext.insert(Athlete(isDeviceUser: true))
+                // Not in an event group until a coach assigns one.
+                modelContext.insert(Athlete(eventGroupID: "", isDeviceUser: true))
             }
             // Bring back any clocks, rests, and un-named times from before the app was closed.
             let sets = (try? modelContext.fetch(FetchDescriptor<WorkoutSet>())) ?? []
@@ -234,30 +241,53 @@ struct ContentView: View {
 
     /// Who's signed in and their team, to notice leaving one.
     private struct TeamIdentity: Equatable {
+        let state: AuthModel.State
         let uid: String?
         let teamID: String?
     }
 
     /// Clears the old team's data from this phone when someone leaves or is removed from it, or
     /// signs out of a team account. Sync stops first, so none of these deletions reach the team.
-    private func clearOldTeam(from old: TeamIdentity, to new: TeamIdentity) {
-        guard let oldTeam = old.teamID, oldTeam != new.teamID else { return }
+    /// The owner is saved, so if the app closes first, the next launch does it.
+    private func clearOldTeamIfNeeded() {
+        guard let owner = LocalTeamData.owner else { return }
+        switch auth.state {
+        // Still finding out who's signed in.
+        case .loading, .failed: return
+        case .signedOut, .needsAccount, .ready: break
+        }
+        guard owner.teamID != auth.account?.teamID else { return }
+        clearLocalData(forgetDeviceAthlete: owner.uid != auth.uid)
+    }
+
+    /// Switches this phone to an empty database, so none of the team's data is left in use.
+    /// Nothing is deleted while a screen could still be showing it; see `LocalStore`.
+    private func clearLocalData(forgetDeviceAthlete: Bool) {
         TeamSync.shared.stop()
         chats.stop()
-        chats.forgetReadState()
+        if forgetDeviceAthlete || auth.account?.teamID == nil { chats.forgetReadState() }
         board.clearAll()
-        LocalTeamData.erase(in: modelContext, forgetDeviceAthlete: old.uid != new.uid)
+        LocalStore.shared.startOver(forgetDeviceAthlete: forgetDeviceAthlete)
+        LocalTeamData.owner = nil
+        linkDeviceAthlete()
     }
 
     /// Ties this phone's athlete to the signed-in account, so times they log are saved under
     /// their account ID, ready to sync to Firestore.
     /// A parent's phone stands in for their athlete instead, read-only.
     private func linkDeviceAthlete() {
-        guard let uid = auth.uid, let account = auth.account, let deviceAthlete else { return }
+        guard let uid = auth.uid, let account = auth.account else { return }
+        // Read from the database in use, since `athletes` can be a moment behind a switch.
+        let everyone = (try? LocalStore.shared.context.fetch(FetchDescriptor<Athlete>())) ?? []
+        guard let deviceAthlete = everyone.first(where: \.isDeviceUser) else { return }
         let athleteID = account.role == .parent ? (auth.linkedAthleteID ?? "") : uid
         let name = account.role == .parent ? (auth.linkedAthleteName ?? "") : account.name
         if deviceAthlete.athleteID != athleteID {
             deviceAthlete.athleteID = athleteID
+        }
+        // Coaches used to be put in Short Sprints when the app was installed.
+        if account.role == .coach, !SampleData.isDemo, !deviceAthlete.eventGroupID.isEmpty {
+            deviceAthlete.eventGroupID = ""
         }
         if !name.isEmpty, deviceAthlete.name != name {
             deviceAthlete.name = name
@@ -297,6 +327,17 @@ struct ContentView: View {
             chats.stop()
             return
         }
+        // Until the team loads, a head coach looks like an assistant, and an assistant's phone drops
+        // plans the team doesn't have. Wait, or sessions saved only on this phone would be lost.
+        // The sync key changes once it loads, which runs this again.
+        if account.role == .coach, auth.team == nil {
+            TeamSync.shared.stop()
+            chats.stop()
+            return
+        }
+        // Another team's data has to go before this one's arrives.
+        clearOldTeamIfNeeded()
+        LocalTeamData.owner = LocalTeamData.Owner(teamID: teamID, uid: uid)
         linkDeviceAthlete()
         let level = auth.team?.teamLevel ?? .highSchool
         if account.role == .parent {
@@ -308,18 +349,15 @@ struct ContentView: View {
             }
             if let previous = syncedParentAthleteID, previous != athleteID {
                 // Switched to a sibling: clear the other athlete's plan and times first.
-                TeamSync.shared.stop()
-                chats.stop()
-                board.clearAll()
-                LocalTeamData.erase(in: modelContext, forgetDeviceAthlete: false)
-                linkDeviceAthlete()
+                clearLocalData(forgetDeviceAthlete: false)
+                LocalTeamData.owner = LocalTeamData.Owner(teamID: teamID, uid: uid)
             }
             syncedParentAthleteID = athleteID
-            TeamSync.shared.start(teamID: teamID, uid: athleteID, access: .parent, context: modelContext)
+            TeamSync.shared.start(teamID: teamID, uid: athleteID, access: .parent, context: LocalStore.shared.context)
             chats.start(teamID: teamID, uid: uid, access: .parent, level: level, linkedAthleteID: athleteID)
             return
         }
-        TeamSync.shared.start(teamID: teamID, uid: uid, access: auth.access, context: modelContext)
+        TeamSync.shared.start(teamID: teamID, uid: uid, access: auth.access, context: LocalStore.shared.context)
         chats.start(teamID: teamID, uid: uid, access: auth.access, level: level)
     }
 
