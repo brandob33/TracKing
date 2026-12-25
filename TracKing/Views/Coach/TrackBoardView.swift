@@ -244,7 +244,7 @@ struct LaneCard: View {
             LaneHeader(session: session, colorIndex: colorIndex, rep: rep, lane: lane, onFocus: onFocus, onSplitOff: onSplitOff)
 
             if board.isRunningRemovedRep(session) {
-                RemovedRepBody(lane: lane) { board.cancelRep(session) }
+                RemovedRepBody(session: session, lane: lane) { board.cancelRep(session) }
             } else if let rep {
                 if lane.isRunning {
                     runningBody(lane: lane, rep: rep)
@@ -346,15 +346,26 @@ struct LaneCard: View {
 /// Takes the place of the Finish button when the rep being run is taken out of the plan. The
 /// times so far stay on screen until the coach stops the clock, so they can be written down.
 struct RemovedRepBody: View {
+    let session: GroupSession
     let lane: LaneState
     var large = false
     let onStop: () -> Void
+
+    private var message: String {
+        if session.isPersonal {
+            "This rep isn't in your plan anymore, so its times can't be saved."
+        } else if session.athletes.isEmpty {
+            "Nobody is left in this group. Mark someone here in Attendance to save these times."
+        } else {
+            "This rep isn't in this group's plan anymore, so its times can't be saved."
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             RunningClock(startDate: lane.startDate ?? .now, size: large ? 84 : 48)
             if !lane.splits.isEmpty { SplitList(splits: lane.splits) }
-            Label("This rep isn't in this group's plan anymore, so its times can't be saved.", systemImage: "exclamationmark.triangle.fill")
+            Label(message, systemImage: "exclamationmark.triangle.fill")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.goldText)
                 .fixedSize(horizontal: false, vertical: true)

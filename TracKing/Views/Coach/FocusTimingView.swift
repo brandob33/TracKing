@@ -33,7 +33,7 @@ struct FocusTimingView: View {
 
     @ViewBuilder
     private var liveBody: some View {
-        let sessions = GroupSession.all(in: workout, groups: groups, athletes: athletes)
+        let sessions = GroupSession.all(in: workout, groups: groups, athletes: athletes, isInUse: board.isInUse)
         let index = sessions.firstIndex { $0.id == selectedID } ?? 0
 
         NavigationStack {
@@ -179,7 +179,7 @@ private struct FocusLane: View {
             }
 
             if board.isRunningRemovedRep(session) {
-                RemovedRepBody(lane: lane, large: true) { board.cancelRep(session) }
+                RemovedRepBody(session: session, lane: lane, large: true) { board.cancelRep(session) }
                 Spacer()
             } else if rep == nil {
                 Spacer()

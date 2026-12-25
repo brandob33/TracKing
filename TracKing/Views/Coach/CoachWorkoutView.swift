@@ -75,7 +75,7 @@ struct CoachWorkoutView: View {
     }
 
     var body: some View {
-        let sessions = workout.map { GroupSession.all(in: $0, groups: groups.withoutGone, athletes: athletes.withoutGone) } ?? []
+        let sessions = workout.map { GroupSession.all(in: $0, groups: groups.withoutGone, athletes: athletes.withoutGone, isInUse: board.isInUse) } ?? []
 
         NavigationStack {
             VStack(spacing: 0) {

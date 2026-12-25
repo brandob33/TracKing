@@ -14,6 +14,7 @@ final class RestAlerts {
     private let queue = DispatchQueue(label: "RestAlerts", qos: .userInitiated)
     #if canImport(ActivityKit)
     private var activity: Activity<TrackBoardActivityAttributes>?
+    private var hasCheckedForEarlierActivity = false
     #endif
 
     func requestPermissionIfNeeded() {
@@ -54,9 +55,26 @@ final class RestAlerts {
         "rest.\(id)"
     }
 
+    #if canImport(ActivityKit)
+    /// Picks up the Live Activity from before the app was closed, which would otherwise stay on
+    /// the lock screen with nothing updating it. Any others are ended.
+    private func reuseEarlierActivity(workoutTitle: String) {
+        guard !hasCheckedForEarlierActivity else { return }
+        hasCheckedForEarlierActivity = true
+        for earlier in Activity<TrackBoardActivityAttributes>.activities {
+            if activity == nil, earlier.activityState == .active, earlier.attributes.workoutTitle == workoutTitle {
+                activity = earlier
+            } else {
+                Task { await earlier.end(nil, dismissalPolicy: .immediate) }
+            }
+        }
+    }
+    #endif
+
     /// Starts, updates, or (when nothing is running or resting) ends the Live Activity.
     func updateLiveActivity(_ lanes: [TrackBoardActivityAttributes.LaneStatus], workoutTitle: String) {
         #if canImport(ActivityKit)
+        reuseEarlierActivity(workoutTitle: workoutTitle)
         let state = TrackBoardActivityAttributes.ContentState(lanes: lanes)
         if lanes.isEmpty {
             if let activity {
