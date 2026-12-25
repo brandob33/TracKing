@@ -418,8 +418,8 @@ final class AuthModel {
         do {
             let snapshot = try await db.collection("users").document(uid).getDocument()
             if snapshot.exists {
-                account = try snapshot.data(as: UserAccount.self)
-                await loadTeam()
+                let account = try snapshot.data(as: UserAccount.self)
+                guard await loadTeam(for: account, uid: uid) else { return }
                 state = .ready
             } else {
                 state = .needsAccount
@@ -473,18 +473,28 @@ final class AuthModel {
         account != nil && account?.birthDate == nil
     }
 
-    /// Loads the team and this person's member document, then keeps them current.
-    private func loadTeam() async {
+    /// Loads the team and this person's member document, then keeps them current. The account,
+    /// team, and member are set together, so nothing sees an account without its team.
+    /// - Returns: False if someone else signed in, or they signed out, while it loaded.
+    private func loadTeam(for account: UserAccount, uid: String) async -> Bool {
         stopListeningToTeam()
-        guard let teamID = account?.teamID, let uid else {
+        guard let teamID = account.teamID else {
+            guard self.uid == uid else { return false }
+            self.account = account
             team = nil
             member = nil
-            return
+            return true
         }
         let teamRef = db.collection("teams").document(teamID)
         let memberRef = teamRef.collection("members").document(uid)
-        team = try? await teamRef.getDocument().data(as: Team.self)
-        member = try? await memberRef.getDocument().data(as: TeamMember.self)
+        let team = try? await teamRef.getDocument().data(as: Team.self)
+        let member = try? await memberRef.getDocument().data(as: TeamMember.self)
+        guard self.uid == uid else { return false }
+        self.account = account
+        self.team = team
+        self.member = member
+        // Another load may have finished while this one waited.
+        stopListeningToTeam()
 
         teamListeners.append(teamRef.addSnapshotListener { [weak self] snapshot, _ in
             guard let snapshot else { return }
@@ -508,6 +518,14 @@ final class AuthModel {
                 }
             }
         })
+        return true
+    }
+
+    /// Moves to a team this person just made or joined.
+    private func joined(_ teamID: String) async {
+        guard let uid, var account else { return }
+        account.teamID = teamID
+        _ = await loadTeam(for: account, uid: uid)
     }
 
     /// A parent's screens are titled with their athlete's name.
@@ -710,8 +728,7 @@ final class AuthModel {
         batch.setData(["teamID": teamRef.documentID], forDocument: db.collection("users").document(uid), merge: true)
         try await batch.commit()
 
-        self.account?.teamID = teamRef.documentID
-        await loadTeam()
+        await joined(teamRef.documentID)
     }
 
     /// Joins the team that uses this code, as an athlete.
@@ -741,8 +758,7 @@ final class AuthModel {
             throw AccountError.teamFull
         }
 
-        self.account?.teamID = teamID
-        await loadTeam()
+        await joined(teamID)
     }
 
     /// Joins a team as an assistant coach with an invite from its head coach. The invite is
@@ -766,8 +782,7 @@ final class AuthModel {
         batch.setData(["teamID": teamID], forDocument: db.collection("users").document(uid), merge: true)
         try await batch.commit()
 
-        self.account?.teamID = teamID
-        await loadTeam()
+        await joined(teamID)
     }
 
     /// Joins a team as a parent with an invite from an athlete or a coach. The invite names the
@@ -810,8 +825,7 @@ final class AuthModel {
         batch.setData(["teamID": teamID], forDocument: db.collection("users").document(uid), merge: true)
         try await batch.commit()
 
-        self.account?.teamID = teamID
-        await loadTeam()
+        await joined(teamID)
     }
 
     /// Makes a single-use parent invite for an athlete, good for 7 days. Athletes make their

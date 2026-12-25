@@ -168,9 +168,7 @@ struct ContentView: View {
         .environment(\.eventGroupNames, Dictionary(eventGroups.map { ($0.groupID, $0.name) }, uniquingKeysWith: { first, _ in first }))
         .onChange(of: auth.account) { linkDeviceAthlete() }
         .onChange(of: auth.linkedAthleteName) { linkDeviceAthlete() }
-        .onChange(of: syncKey, initial: true) { selectedTab = firstTab }
         .onChange(of: isPreviewingAsAthlete) { selectedTab = firstTab }
-        .onChange(of: TeamIdentity(state: auth.state, uid: auth.uid, teamID: auth.account?.teamID)) { clearOldTeamIfNeeded() }
         .onChange(of: auth.deletedAccountCount) { clearLocalData(forgetDeviceAthlete: true) }
         .onChange(of: NotificationRouter.shared.pendingChatID) { _, chatID in
             if chatID != nil { selectedTab = .chat }
@@ -180,7 +178,7 @@ struct ContentView: View {
             if showsAthleteTabs { selectedTab = .today }
             NotificationRouter.shared.opensToday = false
         }
-        .onChange(of: syncKey, initial: true) { startOrStopSync() }
+        .task { await followAccount() }
         // An invite link opens the join screen with its code filled in, once the person is
         // signed in and set up. Someone already on a team is told instead.
         .onChange(of: invitePrompt, initial: true) { _, prompt in
@@ -244,6 +242,25 @@ struct ContentView: View {
         let state: AuthModel.State
         let uid: String?
         let teamID: String?
+    }
+
+    /// Keeps this phone's data, sync, and tabs in step with who's signed in.
+    /// Not `onChange`: when signing in changes several things in one frame, SwiftUI can skip the
+    /// last change, which left sync off and the screens empty. This always gets the latest.
+    private func followAccount() async {
+        var last: (identity: TeamIdentity, key: String)?
+        let changes = Observations {
+            (identity: TeamIdentity(state: auth.state, uid: auth.uid, teamID: auth.account?.teamID), key: syncKey)
+        }
+        for await next in changes {
+            let isNewKey = last?.key != next.key
+            guard isNewKey || last?.identity != next.identity else { continue }
+            last = next
+            clearOldTeamIfNeeded()
+            guard isNewKey else { continue }
+            selectedTab = firstTab
+            startOrStopSync()
+        }
     }
 
     /// Clears the old team's data from this phone when someone leaves or is removed from it, or
