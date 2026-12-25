@@ -180,6 +180,13 @@ final class TrackBoardModel {
         return session.repSequence.first { !session.isTimed($0) && !pending.contains($0) }
     }
 
+    /// Whether a group has a clock running or times waiting for names, so its card has to stay on
+    /// the board even with nobody left in it.
+    func isInUse(_ id: String) -> Bool {
+        let lane = self.lane(id)
+        return lane.isRunning || !lane.pending.isEmpty
+    }
+
     /// Whether the group is running a rep that was just taken out of the plan, e.g. by another
     /// coach, so its times have nowhere to go.
     func isRunningRemovedRep(_ session: GroupSession) -> Bool {
@@ -676,7 +683,11 @@ final class TrackBoardModel {
             let data = UserDefaults.standard.data(forKey: Self.snapshotKey),
             let snapshot = try? JSONDecoder().decode(BoardSnapshot.self, from: data),
             Date.now.timeIntervalSince(snapshot.savedAt) < 24 * 60 * 60
-        else { return }
+        else {
+            // Takes down a lock screen timer left from before the app was closed.
+            refreshLiveActivity()
+            return
+        }
 
         // Compare IDs one by one: a saved ID equals the live one but can hash differently, so
         // looking it up in a dictionary misses it at random.

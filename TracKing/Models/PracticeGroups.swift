@@ -150,14 +150,15 @@ struct GroupSession: Identifiable {
 
     /// Every group (or combination) practicing in a session, earliest start first, then any
     /// day groups. Groups that start at the same time keep the coach's order. A group whose
-    /// athletes have all been split off into day groups or marked absent is left out.
-    static func all(in workout: Workout, groups: [EventGroup], athletes: [Athlete]) -> [GroupSession] {
+    /// athletes have all been split off into day groups or marked absent is left out, unless
+    /// `isInUse` says its lane still has a clock running or times waiting for names.
+    static func all(in workout: Workout, groups: [EventGroup], athletes: [Athlete], isInUse: (String) -> Bool = { _ in false }) -> [GroupSession] {
         let splitOff = Set(workout.dayGroups.flatMap(\.athleteIDs)).union(workout.absentAthleteIDs)
         let regular = workout.practiceGroups(from: groups)
             .map { GroupSession(workout: workout, groupIDs: $0, allAthletes: athletes) }
             .filter { session in
                 let everyone = athletes.filter { !$0.isDeviceUser && session.groupIDs.contains($0.eventGroupID) }
-                return !(session.athletes.isEmpty && everyone.contains { splitOff.contains($0.athleteID) })
+                return !(session.athletes.isEmpty && everyone.contains { splitOff.contains($0.athleteID) }) || isInUse(session.id)
             }
             .enumerated()
             .sorted { lhs, rhs in
@@ -180,7 +181,7 @@ struct GroupSession: Identifiable {
             session.colorIndex = groups.count + index
             return session
         }
-        return regular + day.filter { !$0.athletes.isEmpty }
+        return regular + day.filter { !$0.athletes.isEmpty || isInUse($0.id) }
     }
 
     /// What the coach sees: the groups' own plans, plus notes and sets aimed at men, women, or one of the athletes.
