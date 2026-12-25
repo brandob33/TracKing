@@ -218,15 +218,18 @@ struct WeekCard: View {
     private var liveBody: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(week.teamName)
+                // Weeks made by adding a session have no team name or cycle.
+                Text(week.teamName.isEmpty ? "Training Week" : week.teamName)
                     .font(.cardTitle)
                 Spacer()
                 if !week.focus.isEmpty {
                     FocusBadge(text: week.focus)
                 }
             }
-            Text(week.cycleSummary)
-                .font(.subheadline)
+            if !week.cycleSummary.isEmpty {
+                Text(week.cycleSummary)
+                    .font(.subheadline)
+            }
             Text("Week of \(week.startDate.formatted(.dateTime.month(.abbreviated).day()))")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
