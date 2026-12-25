@@ -285,6 +285,10 @@ struct ContentView: View {
         if deviceAthlete.athleteID != athleteID {
             deviceAthlete.athleteID = athleteID
         }
+        // Coaches used to be put in Short Sprints when the app was installed.
+        if account.role == .coach, !SampleData.isDemo, !deviceAthlete.eventGroupID.isEmpty {
+            deviceAthlete.eventGroupID = ""
+        }
         if !name.isEmpty, deviceAthlete.name != name {
             deviceAthlete.name = name
         }

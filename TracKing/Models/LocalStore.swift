@@ -83,7 +83,7 @@ final class LocalStore {
     /// Deletes databases that were switched away from, with SQLite's files beside each one.
     private static func deleteFiles(except current: String) {
         let folder = URL.applicationSupportDirectory
-        for file in (try? FileManager.default.contentsOfDirectory(atPath: folder.path())) ?? [] {
+        for file in (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? [] {
             // e.g. "default.store", "default.store-wal", ".default_SUPPORT"
             let isOurs = file.hasPrefix(prefix) || file.hasPrefix("." + prefix)
                 || file.hasPrefix(defaultName) || file == ".default_SUPPORT"

@@ -864,7 +864,8 @@ final class TeamSync {
     /// SwiftData for the wrong one crashes on iOS 27 instead of returning `nil`.
     private func model<T: PersistentModel>(_ type: T.Type, for id: PersistentIdentifier, in context: ModelContext) -> T? {
         guard id.entityName == Schema.entityName(for: type) else { return nil }
-        return context.registeredModel(for: id)
+        // Something saved from a screen that's since closed may no longer be in memory.
+        return context.registeredModel(for: id) ?? fetchOne(#Predicate<T> { $0.persistentModelID == id })
     }
 
     private func push(_ workout: Workout) {
