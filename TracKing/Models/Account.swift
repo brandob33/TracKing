@@ -905,7 +905,7 @@ final class AuthModel {
     ///
     /// Signing in again comes first (Firebase only deletes a recently signed-in user), so if
     /// that's cancelled nothing has been deleted yet. Then:
-    /// - The head coach deletes the whole team: plan, Library, times, chats, members, and codes.
+    /// - The head coach deletes the whole team: plan, Library, times, chats, members, names added to the roster, and codes.
     /// - An assistant coach removes only their place on the team.
     /// - An athlete deletes their own logged times and their place on the team. Times their
     ///   coach logged stay with the team, without a name.
@@ -960,7 +960,7 @@ final class AuthModel {
         // Members last, since the rules check the coach's member document for every other delete.
         // Reports and chats kept on record stay: the server keeps them for a set time after the
         // team is gone, in case of an incident, and no one on the team can see them anymore.
-        for collection in ["results", "checkIns", "workouts", "weeks", "eventGroups", "series", "templates", "importGuide", "notices", "contactPrefs"] {
+        for collection in ["results", "checkIns", "workouts", "weeks", "eventGroups", "series", "templates", "importGuide", "notices", "contactPrefs", "roster"] {
             try await deleteAll(try await teamRef.collection(collection).getDocuments().documents.map(\.reference))
         }
         let level = team?.teamLevel ?? .highSchool
@@ -970,15 +970,15 @@ final class AuthModel {
             try? await ChatStore.deleteChat(chat.reference)
         }
         for invite in try await teamRef.collection("coachInvites").getDocuments().documents {
-            try await db.collection("coachInviteCodes").document(invite.documentID).delete()
+            try await deleteIfPresent(db.collection("coachInviteCodes").document(invite.documentID))
             try await invite.reference.delete()
         }
         for invite in try await teamRef.collection("parentInvites").getDocuments().documents {
-            try await db.collection("parentInviteCodes").document(invite.documentID).delete()
+            try await deleteIfPresent(db.collection("parentInviteCodes").document(invite.documentID))
             try await invite.reference.delete()
         }
         if let code = team?.joinCode {
-            try await db.collection("joinCodes").document(code).delete()
+            try await deleteIfPresent(db.collection("joinCodes").document(code))
         }
         let members = try await teamRef.collection("members").getDocuments().documents.map(\.reference)
         try await deleteAll(members.filter { $0.documentID != uid })
@@ -991,6 +991,14 @@ final class AuthModel {
     /// Removes an athlete's own times, check-ins, and their place on the team.
     private func leaveTeam(_ teamID: String, uid: String) async throws {
         let teamRef = db.collection("teams").document(teamID)
+        let member = try await teamRef.collection("members").document(uid).getDocument()
+        // Already removed from the team: there's nothing left there they're allowed to delete.
+        guard member.exists else { return }
+        // Waiting for approval: they couldn't log anything, and the rules won't let them search.
+        if member.get("status") as? String == "pending" {
+            try await member.reference.delete()
+            return
+        }
         let ownTimes = try await teamRef.collection("results")
             .whereField("athleteID", isEqualTo: uid)
             .whereField("loggedByCoach", isEqualTo: false)
@@ -1001,6 +1009,14 @@ final class AuthModel {
             .getDocuments()
         try await deleteAll(ownCheckIns.documents.map(\.reference))
         try await teamRef.collection("members").document(uid).delete()
+    }
+
+    /// Deletes a code lookup if it's still there. The rules check the lookup's team, so deleting
+    /// one that's already gone is refused.
+    private func deleteIfPresent(_ reference: DocumentReference) async throws {
+        if try await reference.getDocument().exists {
+            try await reference.delete()
+        }
     }
 
     /// Deletes documents in batches, within Firestore's 500-writes-per-batch limit.
