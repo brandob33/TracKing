@@ -204,7 +204,6 @@ final class TrackBoardModel {
             lane.isCalled = false
         }
         Haptics.go()
-        alerts.requestPermissionIfNeeded()
         PracticeWeather.shared.refreshIfNeeded()
         refreshLiveActivity()
     }
@@ -531,6 +530,10 @@ final class TrackBoardModel {
             self?.volumeButtonPressed(at: date)
         }
         volumeButtons.start()
+        // Ask about rest alerts before anyone runs, so the prompt never covers a running clock.
+        if sessions.contains(where: { !$0.repSequence.isEmpty }) {
+            alerts.requestPermissionIfNeeded()
+        }
     }
 
     /// Stops listening, so the volume buttons change the volume again.

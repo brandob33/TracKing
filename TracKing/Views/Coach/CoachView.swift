@@ -575,8 +575,21 @@ private struct AddAthletesSheet: View {
         NavigationStack {
             Form { Group {
                 Section {
-                    TextField("One name per line", text: $text, axis: .vertical)
-                        .lineLimit(6...14)
+                    // Not a TextField: there, Return closes the keyboard instead of starting a new line.
+                    TextEditor(text: $text)
+                        .frame(minHeight: 150)
+                        .scrollContentBackground(.hidden)
+                        .overlay(alignment: .topLeading) {
+                            if text.isEmpty {
+                                Text("One name per line")
+                                    .foregroundStyle(.tertiary)
+                                    .padding(.top, 8)
+                                    .padding(.leading, 5)
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .accessibilityLabel("Names, one per line")
                         .textInputAutocapitalization(.words)
                         .autocorrectionDisabled()
                         .focused($isTyping)

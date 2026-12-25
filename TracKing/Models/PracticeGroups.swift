@@ -98,6 +98,12 @@ struct GroupSession: Identifiable {
         return "\(workout.syncID)/\(lane)"
     }
 
+    /// Why there's nothing to time, or `nil` when there is.
+    var nothingToTime: String? {
+        guard repSequence.isEmpty else { return nil }
+        return athletes.isEmpty ? "No athletes in this group" : "No timed reps"
+    }
+
     /// Whether this is one athlete timing themselves, rather than a coach timing a group.
     var isPersonal: Bool { personalAthlete != nil }
     /// Athletes in these groups, excluding this device's own profile and anyone timed in a day group.

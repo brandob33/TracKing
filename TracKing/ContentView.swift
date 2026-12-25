@@ -315,7 +315,7 @@ struct ContentView: View {
         return [
             auth.uid, auth.account?.teamID, auth.account?.role.rawValue,
             access.isHeadCoach ? "head" : "", access.permissions.map(\.rawValue).sorted().joined(separator: ","),
-            auth.isPendingApproval ? "pending" : "",
+            auth.isPendingApproval ? "pending" : "", auth.member == nil ? "loading" : "",
             auth.linkedAthleteID, auth.team?.teamLevel.rawValue,
         ].map { $0 ?? "" }.joined(separator: "|")
     }
@@ -330,7 +330,9 @@ struct ContentView: View {
         // Until the team loads, a head coach looks like an assistant, and an assistant's phone drops
         // plans the team doesn't have. Wait, or sessions saved only on this phone would be lost.
         // The sync key changes once it loads, which runs this again.
-        if account.role == .coach, auth.team == nil {
+        // An athlete waiting for approval isn't known to be waiting until their member document
+        // loads, and must not get the team's plan from the phone's offline copy.
+        if auth.member == nil || (account.role == .coach && auth.team == nil) {
             TeamSync.shared.stop()
             chats.stop()
             return

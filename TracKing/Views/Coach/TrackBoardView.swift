@@ -11,6 +11,7 @@ struct TrackBoardView: View {
     @Environment(TrackBoardModel.self) private var board
     @Environment(\.eventGroupNames) private var eventGroupNames
     @Query(sort: \Athlete.name) private var athletes: [Athlete]
+    @Query(sort: \EventGroup.order) private var groups: [EventGroup]
     @State private var focusedID: FocusTarget?
     @State private var naming: NamingTarget?
     @State private var splittingSession: GroupSession?
@@ -26,6 +27,14 @@ struct TrackBoardView: View {
                 let lane = board.lane(session.id)
                 return board.currentRep(for: session) == nil && lane.pending.isEmpty && !lane.isRunning
             }
+    }
+
+    /// Athletes here today who aren't on any card because nobody has put them in a group, e.g.
+    /// right after they join.
+    private var ungrouped: [Athlete] {
+        let known = Set(groups.map(\.groupID))
+        let placed = Set(workout.dayGroups.flatMap(\.athleteIDs)).union(workout.absentAthleteIDs)
+        return athletes.filter { !$0.isDeviceUser && !known.contains($0.eventGroupID) && !placed.contains($0.athleteID) }
     }
 
     private var hasTimes: Bool {
@@ -46,6 +55,10 @@ struct TrackBoardView: View {
                     onAttendance: { showsAttendance = true },
                     onSummary: showSummary
                 )
+
+                if !ungrouped.isEmpty {
+                    UngroupedCard(athletes: ungrouped, groups: groups)
+                }
 
                 if isPracticeDone {
                     PracticeDoneBanner(onSummary: showSummary)
@@ -105,6 +118,41 @@ struct TrackBoardView: View {
         .sheet(item: $summary) { summary in
             PracticeSummaryView(summary: summary, workout: workout)
         }
+    }
+}
+
+/// Lists athletes who can't be timed until they're in a group, with a menu to pick one.
+private struct UngroupedCard: View {
+    let athletes: [Athlete]
+    let groups: [EventGroup]
+
+    @Environment(\.teamAccess) private var access
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(athletes.count == 1 ? "1 athlete isn't in a group" : "\(athletes.count) athletes aren't in a group", systemImage: "person.crop.circle.badge.questionmark")
+                .font(.cardTitle)
+            ForEach(athletes) { athlete in
+                HStack {
+                    Text(athlete.name.isEmpty ? "Unnamed Athlete" : athlete.name)
+                    Spacer()
+                    if access.can(.roster) {
+                        Menu("Choose Group") {
+                            ForEach(groups) { group in
+                                Button(group.name) { athlete.eventGroupID = group.groupID }
+                            }
+                        }
+                        .font(.subheadline.weight(.semibold))
+                    }
+                }
+            }
+            Text(access.can(.roster) ? "Pick a group to time them today." : "A coach who manages the roster can put them in one.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardSurface()
     }
 }
 
@@ -188,6 +236,10 @@ struct LaneCard: View {
                 } else {
                     readyBody(lane: lane, rep: rep)
                 }
+            } else if let nothingToTime = session.nothingToTime {
+                Label(nothingToTime, systemImage: "minus.circle")
+                    .font(.cardTitle)
+                    .foregroundStyle(.secondary)
             } else {
                 Label("All reps timed", systemImage: "checkmark.circle.fill")
                     .font(.cardTitle)
@@ -325,7 +377,7 @@ private struct LaneHeader: View {
             // other groups to focus between.
             .allowsHitTesting(!session.isPersonal)
             .accessibilityHint(session.isPersonal ? "" : "Opens this group full screen")
-            StatusPill(lane: lane, isDone: rep == nil)
+            StatusPill(lane: lane, isDone: rep == nil, isEmpty: session.nothingToTime != nil)
             menu
         }
     }
@@ -420,11 +472,16 @@ struct LaneBadge: View {
 private struct StatusPill: View {
     let lane: LaneState
     let isDone: Bool
+    /// The group has nothing to time, which isn't the same as finishing.
+    let isEmpty: Bool
 
     var body: some View {
         let text: String
         let color: Color
-        if isDone {
+        if isEmpty {
+            text = "Empty"
+            color = Color.secondary
+        } else if isDone {
             text = "Done"
             color = Color.secondary
         } else if lane.isRunning {

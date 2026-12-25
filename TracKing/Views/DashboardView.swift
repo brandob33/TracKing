@@ -8,6 +8,7 @@ struct DashboardView: View {
     @Query(sort: \Workout.date) private var workouts: [Workout]
     @Query(sort: \TrainingWeek.startDate) private var weeks: [TrainingWeek]
     @Environment(\.athleteProfile) private var profile
+    @Environment(\.isViewOnly) private var isViewOnly
     @State private var selectedDate: Date = Calendar.current.startOfDay(for: .now)
 
     private let calendar = Calendar.current
@@ -70,7 +71,7 @@ struct DashboardView: View {
         HStack(spacing: 12) {
             LogoMark(size: 40)
             VStack(alignment: .leading, spacing: 1) {
-                Text(firstName.isEmpty ? "Your Training" : "Hi, \(firstName)")
+                Text(greetingText)
                     .font(.screenTitle)
                 Text(selectedDate, format: .dateTime.weekday(.wide).month(.wide).day())
                     .font(.subheadline)
@@ -83,6 +84,12 @@ struct DashboardView: View {
                 WeatherChip()
             }
         }
+    }
+
+    /// Parents see whose training it is, since it isn't their own.
+    private var greetingText: String {
+        if firstName.isEmpty { return isViewOnly ? "Training" : "Your Training" }
+        return isViewOnly ? "\(firstName)'s Training" : "Hi, \(firstName)"
     }
 
     private var firstName: String {
@@ -117,12 +124,13 @@ struct WorkoutCard: View {
     let workout: Workout
 
     @Environment(\.athleteProfile) private var profile
+    @Environment(\.isViewOnly) private var isViewOnly
 
     var body: some View {
         let totalReps = workout.visibleSets(for: profile).reduce(0) { $0 + $1.totalReps }
         let loggedReps = workout.loggedRepCount(for: profile)
         let isDone = totalReps > 0 && loggedReps >= totalReps
-        let action = totalReps == 0 ? "Open" : isDone ? "Review" : loggedReps == 0 ? "Start" : "Continue"
+        let action = isViewOnly ? "View" : totalReps == 0 ? "Open" : isDone ? "Review" : loggedReps == 0 ? "Start" : "Continue"
 
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -179,12 +187,12 @@ struct WorkoutCard: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Label(action, systemImage: isDone ? "checkmark" : "play.fill")
+                Label(action, systemImage: isDone ? "checkmark" : isViewOnly ? "eye.fill" : "play.fill")
                 .font(.cardTitle)
                 .foregroundStyle(.white)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 10)
-                .background(isDone ? Theme.finishFill : Theme.goFill, in: .capsule)
+                .background(isDone || isViewOnly ? Theme.finishFill : Theme.goFill, in: .capsule)
             }
         }
         .padding()

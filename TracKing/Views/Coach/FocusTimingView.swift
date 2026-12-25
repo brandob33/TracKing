@@ -166,9 +166,9 @@ private struct FocusLane: View {
 
             if rep == nil {
                 Spacer()
-                Label("All reps timed", systemImage: "checkmark.circle.fill")
+                Label(session.nothingToTime ?? "All reps timed", systemImage: session.nothingToTime == nil ? "checkmark.circle.fill" : "minus.circle")
                     .font(.screenTitle)
-                    .foregroundStyle(Theme.go)
+                    .foregroundStyle(session.nothingToTime == nil ? AnyShapeStyle(Theme.go) : AnyShapeStyle(.secondary))
                     .frame(maxWidth: .infinity)
                 Spacer()
             } else if lane.isRunning {
@@ -241,7 +241,7 @@ private struct FocusLane: View {
     private static let goLockSeconds: TimeInterval = 3
 
     private func repTitle(_ rep: RepRef?) -> String {
-        guard let rep, let index = session.repSequence.firstIndex(of: rep) else { return "Done" }
+        guard let rep, let index = session.repSequence.firstIndex(of: rep) else { return session.nothingToTime == nil ? "Done" : "Nothing to time" }
         return "Rep \(index + 1) of \(session.repSequence.count) · \(rep.set.repName)"
     }
 }
@@ -272,9 +272,9 @@ private struct MiniLane: View {
 
             Group {
                 if rep == nil {
-                    Label("Done", systemImage: "checkmark")
+                    Label(session.nothingToTime == nil ? "Done" : "Empty", systemImage: session.nothingToTime == nil ? "checkmark" : "minus")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.go)
+                        .foregroundStyle(session.nothingToTime == nil ? AnyShapeStyle(Theme.go) : AnyShapeStyle(.secondary))
                 } else if let start = lane.startDate {
                     RunningClock(startDate: start, size: 22)
                 } else if let rest = lane.rest {
