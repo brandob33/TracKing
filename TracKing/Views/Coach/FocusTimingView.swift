@@ -24,6 +24,15 @@ struct FocusTimingView: View {
     }
 
     var body: some View {
+        if workout.isGone {
+            RemovedView()
+        } else {
+            liveBody
+        }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         let sessions = GroupSession.all(in: workout, groups: groups, athletes: athletes)
         let index = sessions.firstIndex { $0.id == selectedID } ?? 0
 
@@ -143,6 +152,11 @@ private struct FocusLane: View {
     @State private var goLockedUntil: Date?
 
     var body: some View {
+        if !session.isGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         let lane = board.lane(session.id)
         let rep = board.currentRep(for: session)
         let label = session.label(colorIndex: colorIndex, eventGroupNames: eventGroupNames)
@@ -164,11 +178,14 @@ private struct FocusLane: View {
                     .font(.title3.weight(.semibold))
             }
 
-            if rep == nil {
+            if board.isRunningRemovedRep(session) {
+                RemovedRepBody(lane: lane, large: true) { board.cancelRep(session) }
                 Spacer()
-                Label("All reps timed", systemImage: "checkmark.circle.fill")
+            } else if rep == nil {
+                Spacer()
+                Label(session.nothingToTime ?? "All reps timed", systemImage: session.nothingToTime == nil ? "checkmark.circle.fill" : "minus.circle")
                     .font(.screenTitle)
-                    .foregroundStyle(Theme.go)
+                    .foregroundStyle(session.nothingToTime == nil ? AnyShapeStyle(Theme.go) : AnyShapeStyle(.secondary))
                     .frame(maxWidth: .infinity)
                 Spacer()
             } else if lane.isRunning {
@@ -241,7 +258,8 @@ private struct FocusLane: View {
     private static let goLockSeconds: TimeInterval = 3
 
     private func repTitle(_ rep: RepRef?) -> String {
-        guard let rep, let index = session.repSequence.firstIndex(of: rep) else { return "Done" }
+        if board.isRunningRemovedRep(session) { return "Rep removed" }
+        guard let rep, let index = session.repSequence.firstIndex(of: rep) else { return session.nothingToTime == nil ? "Done" : "Nothing to time" }
         return "Rep \(index + 1) of \(session.repSequence.count) · \(rep.set.repName)"
     }
 }
@@ -256,6 +274,11 @@ private struct MiniLane: View {
     @Environment(\.eventGroupNames) private var eventGroupNames
 
     var body: some View {
+        if !session.isGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         let lane = board.lane(session.id)
         let rep = board.currentRep(for: session)
 
@@ -271,10 +294,10 @@ private struct MiniLane: View {
             .buttonStyle(.plain)
 
             Group {
-                if rep == nil {
-                    Label("Done", systemImage: "checkmark")
+                if rep == nil && !lane.isRunning {
+                    Label(session.nothingToTime == nil ? "Done" : "Empty", systemImage: session.nothingToTime == nil ? "checkmark" : "minus")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.go)
+                        .foregroundStyle(session.nothingToTime == nil ? AnyShapeStyle(Theme.go) : AnyShapeStyle(.secondary))
                 } else if let start = lane.startDate {
                     RunningClock(startDate: start, size: 22)
                 } else if let rest = lane.rest {

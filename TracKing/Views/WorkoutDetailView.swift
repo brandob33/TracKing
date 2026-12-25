@@ -11,6 +11,15 @@ struct WorkoutDetailView: View {
     @State private var restTimer: RestTimer?
 
     var body: some View {
+        if workout.isGone {
+            RemovedView()
+        } else {
+            liveBody
+        }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         List { Group {
             Section {
                 WorkoutHeader(workout: workout, startTime: workout.startTime(for: profile))
@@ -133,6 +142,11 @@ private struct WorkoutHeader: View {
     let startTime: Date?
 
     var body: some View {
+        if !workout.isGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(workout.date, format: .dateTime.weekday(.wide).month(.wide).day())
                 .font(.subheadline.weight(.semibold))
@@ -200,6 +214,11 @@ private struct UnitSections: View {
     }
 
     var body: some View {
+        if !unit.isGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         UnitInfoSection(unit: unit, number: number, day: day)
 
         ForEach(visibleSets) { workoutSet in
@@ -244,6 +263,11 @@ struct UnitInfoSection: View {
     }
 
     var body: some View {
+        if !unit.isGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         Section {
             HStack(alignment: .firstTextBaseline) {
                 Label {
@@ -355,6 +379,11 @@ private struct RepTimeRow: View {
     }
 
     var body: some View {
+        if !workoutSet.isGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(workoutSet.repName)

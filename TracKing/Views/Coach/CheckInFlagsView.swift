@@ -15,6 +15,11 @@ struct CheckInFlagsView: View {
     private var range: CheckInRange { CheckInRange(lowFeel: lowFeel, highSoreness: highSoreness) }
 
     var body: some View {
+        if !(athletes.hasGone || checkIns.hasGone) { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         let latest = CheckInRange.latest(checkIns)
         let checkedIn = athletes.compactMap { athlete in latest[athlete.athleteID].map { (athlete, $0) } }
         // Worst first: the lowest feel, then the highest soreness.
@@ -79,6 +84,11 @@ private struct CheckInFlagRow: View {
     let range: CheckInRange
 
     var body: some View {
+        if !(athlete.isGone || checkIn.isGone) { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         HStack(alignment: .top, spacing: 12) {
             NavigationLink(value: athlete) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -165,6 +175,11 @@ struct MessageAthleteButton: View {
     @State private var isStarting = false
 
     var body: some View {
+        if !athlete.isGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         Button {
             isStarting = true
             Task {

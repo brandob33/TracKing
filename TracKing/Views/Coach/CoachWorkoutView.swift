@@ -47,7 +47,7 @@ struct CoachWorkoutView: View {
     }
 
     private var workout: Workout? {
-        workouts.first { calendar.isDate($0.date, inSameDayAs: date) }
+        workouts.first { !$0.isGone && calendar.isDate($0.date, inSameDayAs: date) }
     }
 
     /// An empty session on the selected day, opened in Plan to fill in.
@@ -58,7 +58,7 @@ struct CoachWorkoutView: View {
     }
 
     private var workoutDays: Set<Date> {
-        Set(workouts.map { calendar.startOfDay(for: $0.date) })
+        Set(workouts.withoutGone.map { calendar.startOfDay(for: $0.date) })
     }
 
     /// Copies the week before the one showing onto this week, filling only empty days.
@@ -75,7 +75,7 @@ struct CoachWorkoutView: View {
     }
 
     var body: some View {
-        let sessions = workout.map { GroupSession.all(in: $0, groups: groups, athletes: athletes) } ?? []
+        let sessions = workout.map { GroupSession.all(in: $0, groups: groups.withoutGone, athletes: athletes.withoutGone) } ?? []
 
         NavigationStack {
             VStack(spacing: 0) {
@@ -183,9 +183,10 @@ struct CoachWorkoutView: View {
         let index = sessions.firstIndex { $0.id == planSessionID } ?? 0
         if sessions.indices.contains(index) {
             let session = sessions[index]
+            let sessionID = session.id
             VStack(spacing: 0) {
                 HStack {
-                    Picker("Group", selection: Binding(get: { session.id }, set: { planSessionID = $0 })) {
+                    Picker("Group", selection: Binding(get: { sessionID }, set: { planSessionID = $0 })) {
                         ForEach(sessions) { Text($0.title(eventGroupNames: eventGroupNames)).tag($0.id) }
                     }
                     .pickerStyle(.menu)
@@ -294,6 +295,15 @@ private struct CombineGroupsSheet: View {
     @State private var selection: Set<String> = []
 
     var body: some View {
+        if workout.isGone {
+            RemovedView()
+        } else {
+            liveBody
+        }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         NavigationStack {
             List(groups, selection: $selection) { group in Group {
                 VStack(alignment: .leading, spacing: 2) {
@@ -358,6 +368,11 @@ struct CoachGroupSessionView: View {
     private var workout: Workout { session.workout }
 
     var body: some View {
+        if !session.isGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         List { Group {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
@@ -422,6 +437,15 @@ struct RepTimesSheet: View {
     @FocusState private var focusedField: AthleteRepKey?
 
     var body: some View {
+        if workoutSet.isGone {
+            RemovedView()
+        } else {
+            liveBody
+        }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         NavigationStack {
             List { Group {
                 Section {
@@ -498,6 +522,11 @@ private struct CoachSetSection: View {
     let onTime: (Int) -> Void
 
     var body: some View {
+        if !(workoutSet.isGone || athletes.hasGone) { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         Section {
             ForEach(1...workoutSet.totalReps, id: \.self) { repNumber in
                 CoachRepRow(
@@ -535,6 +564,11 @@ private struct CoachRepRow: View {
     }
 
     var body: some View {
+        if !(workoutSet.isGone || athletes.hasGone) { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         let timed = timedCount
         let isDone = !athletes.isEmpty && timed == athletes.count
 
@@ -599,6 +633,11 @@ struct CoachTimeRow: View {
     }
 
     var body: some View {
+        if !(workoutSet.isGone || athlete.isGone) { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(athlete.name.isEmpty ? "Unnamed Athlete" : athlete.name)

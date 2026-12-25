@@ -34,6 +34,15 @@ struct AthleteWorkoutView: View {
     }
 
     var body: some View {
+        if workout.isGone {
+            RemovedView()
+        } else {
+            liveBody
+        }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         VStack(spacing: 0) {
             // A parent sees the plan and times, but doesn't time or log anything.
             if !isViewOnly {
@@ -128,6 +137,11 @@ private struct SelfTimingView: View {
     @Environment(TrackBoardModel.self) private var board
 
     var body: some View {
+        if !session.isGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         ScrollView {
             VStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -139,7 +153,7 @@ private struct SelfTimingView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                if session.repSequence.isEmpty {
+                if session.repSequence.isEmpty && !board.isRunningRemovedRep(session) {
                     ContentUnavailableView(
                         "No Timed Reps",
                         systemImage: "stopwatch",
@@ -179,6 +193,11 @@ private struct YourReps: View {
     @Environment(TrackBoardModel.self) private var board
 
     var body: some View {
+        if !session.isGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         let athleteID = session.personalAthlete?.athleteID ?? ""
         let history = AthleteHistory(results: allResults, athleteID: athleteID)
         let current = board.currentRep(for: session)
