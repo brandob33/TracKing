@@ -185,6 +185,8 @@ final class TeamSync {
 
     /// Collections that have had their first answer from the server since `start`.
     private var reconciled: Set<String> = []
+    /// Collections the server has answered for at all since `start`.
+    private var answered: Set<String> = []
     /// Sessions whose week hadn't arrived yet when they did.
     private var pendingWeekLinks: [String: String] = [:]
     /// Times whose set hadn't arrived yet when they did.
@@ -247,6 +249,7 @@ final class TeamSync {
         parentWorkout = [:]
         lastKnown = [:]
         reconciled = []
+        answered = []
         pendingWeekLinks = [:]
         pendingResults = [:]
         rosterIDs = []
@@ -295,8 +298,10 @@ final class TeamSync {
     }
 
     private func listen(to query: Query, as collection: String, apply: @escaping (TeamSync, QuerySnapshot) -> Void) {
-        // Firestore calls listeners on the main queue.
-        let registration = query.addSnapshotListener { [weak self] snapshot, error in
+        // Firestore calls listeners on the main queue. Without metadata changes it stays quiet when
+        // the server agrees with the offline copy, and then `isFirstServerAnswer` never comes, so
+        // something saved only on this phone would never be sent.
+        let registration = query.addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
             MainActor.assumeIsolated {
                 self?.handle(snapshot, error, collection: collection, apply: apply)
             }
@@ -310,6 +315,11 @@ final class TeamSync {
             return
         }
         guard let snapshot, let context else { return }
+        // Only the metadata changed (e.g. a write reached the server) and it isn't the server's
+        // first answer: nothing to do.
+        let isFirstAnswer = !snapshot.metadata.isFromCache && !answered.contains(collection)
+        guard isFirstAnswer || !snapshot.documentChanges.isEmpty else { return }
+        if isFirstAnswer { answered.insert(collection) }
         // Save local edits first, so they're sent up and not mistaken for remote ones.
         try? context.save()
         isApplyingRemote = true

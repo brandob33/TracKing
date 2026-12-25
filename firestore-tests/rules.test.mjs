@@ -893,3 +893,16 @@ describe('roster names', () => {
     await assertSucceeds(setDoc(doc(as('coach'), `teams/${TEAM}/results/w1_s1_1_r1`), { athleteID: 'r1', loggedByCoach: true, seconds: 12.0 }));
   });
 });
+
+describe("the server's notices", () => {
+  test('only the head coach lists and deletes them, and no one writes them', async () => {
+    const path = `teams/${TEAM}/notices/week-1`;
+    await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), path), { sentAt: serverTimestamp() }));
+    await assertFails(getDocs(collection(as('athlete'), `teams/${TEAM}/notices`)));
+    await assertFails(getDocs(collection(as('otherCoach'), `teams/${TEAM}/notices`)));
+    await assertFails(setDoc(doc(as('coach'), path), { sentAt: serverTimestamp() }));
+    // Deleting a team lists each collection, then deletes what's in it.
+    await assertSucceeds(getDocs(collection(as('coach'), `teams/${TEAM}/notices`)));
+    await assertSucceeds(deleteDoc(doc(as('coach'), path)));
+  });
+});
