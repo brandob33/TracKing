@@ -354,7 +354,7 @@ struct RemovedRepBody: View {
         VStack(alignment: .leading, spacing: 10) {
             RunningClock(startDate: lane.startDate ?? .now, size: large ? 84 : 48)
             if !lane.splits.isEmpty { SplitList(splits: lane.splits) }
-            Label("This rep was taken out of the plan, so its times can't be saved.", systemImage: "exclamationmark.triangle.fill")
+            Label("This rep isn't in this group's plan anymore, so its times can't be saved.", systemImage: "exclamationmark.triangle.fill")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.goldText)
                 .fixedSize(horizontal: false, vertical: true)
