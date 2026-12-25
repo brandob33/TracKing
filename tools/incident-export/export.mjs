@@ -113,6 +113,7 @@ async function main() {
         uid: record.uid,
         email: record.email || null,
         emailVerified: record.emailVerified,
+        phone: record.phoneNumber || null,
         phoneNumber: record.phoneNumber || null,
         displayName: record.displayName || null,
         disabled: record.disabled,
