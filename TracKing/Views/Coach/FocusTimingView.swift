@@ -178,7 +178,10 @@ private struct FocusLane: View {
                     .font(.title3.weight(.semibold))
             }
 
-            if rep == nil {
+            if board.isRunningRemovedRep(session) {
+                RemovedRepBody(lane: lane, large: true) { board.cancelRep(session) }
+                Spacer()
+            } else if rep == nil {
                 Spacer()
                 Label(session.nothingToTime ?? "All reps timed", systemImage: session.nothingToTime == nil ? "checkmark.circle.fill" : "minus.circle")
                     .font(.screenTitle)
@@ -255,6 +258,7 @@ private struct FocusLane: View {
     private static let goLockSeconds: TimeInterval = 3
 
     private func repTitle(_ rep: RepRef?) -> String {
+        if board.isRunningRemovedRep(session) { return "Rep removed" }
         guard let rep, let index = session.repSequence.firstIndex(of: rep) else { return session.nothingToTime == nil ? "Done" : "Nothing to time" }
         return "Rep \(index + 1) of \(session.repSequence.count) · \(rep.set.repName)"
     }
@@ -290,7 +294,7 @@ private struct MiniLane: View {
             .buttonStyle(.plain)
 
             Group {
-                if rep == nil {
+                if rep == nil && !lane.isRunning {
                     Label(session.nothingToTime == nil ? "Done" : "Empty", systemImage: session.nothingToTime == nil ? "checkmark" : "minus")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(session.nothingToTime == nil ? AnyShapeStyle(Theme.go) : AnyShapeStyle(.secondary))

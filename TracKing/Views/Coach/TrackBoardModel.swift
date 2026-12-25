@@ -167,14 +167,23 @@ final class TrackBoardModel {
 
     // MARK: Reps
 
-    /// The rep this group runs next, or `nil` when every rep is timed (or waiting on names).
+    /// The rep this group is running or runs next, or `nil` when every rep is timed (or waiting
+    /// on names), or the rep they're running was taken out of the plan.
     func currentRep(for session: GroupSession) -> RepRef? {
         let lane = self.lane(session.id)
-        if case .rep(let rep) = lane.position, session.repSequence.contains(rep) {
-            return rep
+        if case .rep(let rep) = lane.position {
+            if session.repSequence.contains(rep) { return rep }
+            // Never move a running clock to another rep: its times would be saved there.
+            if lane.isRunning { return nil }
         }
         let pending = Set(lane.pending.map(\.rep))
         return session.repSequence.first { !session.isTimed($0) && !pending.contains($0) }
+    }
+
+    /// Whether the group is running a rep that was just taken out of the plan, e.g. by another
+    /// coach, so its times have nowhere to go.
+    func isRunningRemovedRep(_ session: GroupSession) -> Bool {
+        lane(session.id).isRunning && currentRep(for: session) == nil
     }
 
     /// Moves the group to another rep, e.g. to retime one or skip ahead.
@@ -203,6 +212,8 @@ final class TrackBoardModel {
         clearUndo(session.id)
         cancelRest(session.id)
         update(session.id) { lane in
+            // Keeps the clock on this rep, whatever happens to the plan while it runs.
+            lane.position = .rep(rep)
             lane.startDate = .now
             lane.splits = []
             lane.rest = nil
@@ -216,7 +227,7 @@ final class TrackBoardModel {
 
     /// Records one athlete crossing the line. The rep ends by itself once everyone is in.
     func split(_ session: GroupSession, at date: Date = .now) {
-        guard let start = lane(session.id).startDate else { return }
+        guard let start = lane(session.id).startDate, currentRep(for: session) != nil else { return }
         update(session.id) { $0.splits.append(max(0, date.timeIntervalSince(start))) }
         splitCount += 1
         Haptics.finish()
@@ -225,7 +236,7 @@ final class TrackBoardModel {
 
     /// Another athlete finished at the same moment as the last one.
     func tie(_ session: GroupSession) {
-        guard let last = lane(session.id).splits.last else { return }
+        guard let last = lane(session.id).splits.last, currentRep(for: session) != nil else { return }
         update(session.id) { $0.splits.append(last) }
         splitCount += 1
         Haptics.tie()
@@ -331,9 +342,11 @@ final class TrackBoardModel {
     /// Stops the clock without keeping any times.
     func cancelRep(_ session: GroupSession) {
         clearUndo(session.id)
+        let wasRemoved = isRunningRemovedRep(session)
         update(session.id) { lane in
             lane.startDate = nil
             lane.splits = []
+            if wasRemoved { lane.position = .auto }
         }
         refreshLiveActivity()
     }
@@ -679,8 +692,11 @@ final class TrackBoardModel {
             if let position = repRef(saved.position) {
                 lane.position = .rep(position)
             }
-            lane.startDate = saved.startDate
-            lane.splits = saved.splits
+            // A clock whose set is gone has nowhere to save its times.
+            if saved.position == nil || repRef(saved.position) != nil {
+                lane.startDate = saved.startDate
+                lane.splits = saved.splits
+            }
             lane.isCalled = saved.isCalled
             lane.lastOrder = saved.lastOrder
             lane.pending = saved.pending.compactMap { captured in

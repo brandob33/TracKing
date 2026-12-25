@@ -153,7 +153,7 @@ private struct SelfTimingView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                if session.repSequence.isEmpty {
+                if session.repSequence.isEmpty && !board.isRunningRemovedRep(session) {
                     ContentUnavailableView(
                         "No Timed Reps",
                         systemImage: "stopwatch",

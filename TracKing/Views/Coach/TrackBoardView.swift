@@ -243,7 +243,9 @@ struct LaneCard: View {
         VStack(alignment: .leading, spacing: 12) {
             LaneHeader(session: session, colorIndex: colorIndex, rep: rep, lane: lane, onFocus: onFocus, onSplitOff: onSplitOff)
 
-            if let rep {
+            if board.isRunningRemovedRep(session) {
+                RemovedRepBody(lane: lane) { board.cancelRep(session) }
+            } else if let rep {
                 if lane.isRunning {
                     runningBody(lane: lane, rep: rep)
                 } else if let rest = lane.rest {
@@ -341,6 +343,29 @@ struct LaneCard: View {
     }
 }
 
+/// Takes the place of the Finish button when the rep being run is taken out of the plan. The
+/// times so far stay on screen until the coach stops the clock, so they can be written down.
+struct RemovedRepBody: View {
+    let lane: LaneState
+    var large = false
+    let onStop: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            RunningClock(startDate: lane.startDate ?? .now, size: large ? 84 : 48)
+            if !lane.splits.isEmpty { SplitList(splits: lane.splits) }
+            Label("This rep was taken out of the plan, so its times can't be saved.", systemImage: "exclamationmark.triangle.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.goldText)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Stop Clock", systemImage: "stop.fill", action: onStop)
+                .buttonStyle(QuietButtonStyle())
+                .accessibilityHint("Discards this rep's times")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 /// Lane number, group name, the rep up next, status, and the card's menu.
 private struct LaneHeader: View {
     let session: GroupSession
@@ -397,7 +422,7 @@ private struct LaneHeader: View {
             // other groups to focus between.
             .allowsHitTesting(!session.isPersonal)
             .accessibilityHint(session.isPersonal ? "" : "Opens this group full screen")
-            StatusPill(lane: lane, isDone: rep == nil, isEmpty: session.nothingToTime != nil)
+            StatusPill(lane: lane, isDone: rep == nil && !lane.isRunning, isEmpty: session.nothingToTime != nil && !lane.isRunning)
             menu
         }
     }
@@ -405,6 +430,7 @@ private struct LaneHeader: View {
     private var subtitle: String {
         let sequence = session.repSequence
         guard let rep, let index = sequence.firstIndex(of: rep) else {
+            if lane.isRunning { return "Rep removed" }
             return sequence.isEmpty ? "No timed reps" : "\(sequence.count) reps"
         }
         var parts = ["Rep \(index + 1) of \(sequence.count)", rep.set.repName]
