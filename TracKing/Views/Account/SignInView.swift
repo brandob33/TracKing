@@ -238,7 +238,6 @@ private struct EmailSignInView: View {
                     Button("Cancel") { dismiss() }
                 }
             }
-            .onAppear { focusedField = .email }
         }
     }
 
