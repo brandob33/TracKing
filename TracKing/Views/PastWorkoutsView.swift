@@ -97,6 +97,11 @@ private struct PastWorkoutRow: View {
     @Environment(\.athleteProfile) private var profile
 
     var body: some View {
+        if !workout.isGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         let sets = workout.visibleSets(for: profile)
         let totalReps = sets.reduce(0) { $0 + $1.totalReps }
         let loggedReps = workout.loggedRepCount(for: profile)
@@ -145,6 +150,15 @@ struct PastWorkoutDetailView: View {
     @Environment(\.isViewOnly) private var isViewOnly
 
     var body: some View {
+        if workout.isGone {
+            RemovedView()
+        } else {
+            liveBody
+        }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         let sets = workout.visibleSets(for: profile)
         let checkIn = checkIns.first { $0.workoutID == workout.syncID && $0.athleteID == profile.athleteID }
         let history = AthleteHistory(results: allResults, athleteID: profile.athleteID)
@@ -215,6 +229,11 @@ private struct SummaryStats: View {
     let profile: AthleteProfile
 
     var body: some View {
+        if !sets.hasGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         let totalReps = sets.reduce(0) { $0 + $1.totalReps }
         let comparisons = sets.flatMap { workoutSet in
             let goal = workoutSet.goal(for: profile)
@@ -262,6 +281,11 @@ private struct RepResultRow: View {
     @Environment(\.athleteProfile) private var profile
 
     var body: some View {
+        if !workoutSet.isGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         let target = workoutSet.goal(for: profile)
         let result = workoutSet.result(forRep: repNumber, athleteID: profile.athleteID)
 

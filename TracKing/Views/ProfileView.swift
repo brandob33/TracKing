@@ -167,6 +167,11 @@ private struct ProfileHeader: View {
     @Environment(\.eventGroupNames) private var eventGroupNames
 
     var body: some View {
+        if !athlete.isGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         HStack(spacing: 16) {
             ZStack {
                 Circle()

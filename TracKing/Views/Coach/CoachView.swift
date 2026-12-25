@@ -196,7 +196,7 @@ struct CoachView: View {
                 Text("For example, \"Jumps\" or \"Mid Distance\".")
             }
             .confirmationDialog(
-                "Delete \(groupToDelete?.name ?? "Group")?",
+                "Delete \(groupToDelete.flatMap { $0.isGone ? nil : $0.name } ?? "Group")?",
                 isPresented: Binding(
                     get: { groupToDelete != nil },
                     set: { if !$0 { groupToDelete = nil } }
@@ -209,7 +209,7 @@ struct CoachView: View {
                     groupToDelete = nil
                 }
             } message: { group in
-                Text("This removes every set, start time, and note written for \(group.name). Athletes in the group will be unassigned.")
+                Text("This removes every set, start time, and note written for \(group.isGone ? "it" : group.name). Athletes in the group will be unassigned.")
             }
         }
     }
@@ -302,6 +302,11 @@ private struct EventGroupRow: View {
     let athleteCount: Int
 
     var body: some View {
+        if !group.isGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(group.name)
                 .fontWeight(.medium)
@@ -322,6 +327,15 @@ struct AthleteAssignmentView: View {
     @State private var isInvitingParent = false
 
     var body: some View {
+        if athlete.isGone {
+            RemovedView()
+        } else {
+            liveBody
+        }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         Form { Group {
             Section {
                 Picker("Event Group", selection: $athlete.eventGroupID) {

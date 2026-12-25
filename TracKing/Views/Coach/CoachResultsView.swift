@@ -62,6 +62,11 @@ struct CoachResultsPanel: View {
     @State private var editing: ResultCell?
 
     var body: some View {
+        if !workout.isGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         let sessions = GroupSession.all(in: workout, groups: groups, athletes: athletes)
         let timedSessions = sessions.filter { !$0.repSequence.isEmpty }
         let histories = histories(for: timedSessions)
@@ -158,6 +163,11 @@ private struct CheckInsCard: View {
     let athletes: [Athlete]
 
     var body: some View {
+        if !(checkIns.hasGone || athletes.hasGone) { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         if !checkIns.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Check-Ins")
@@ -215,6 +225,11 @@ private struct GroupResultsCard: View {
     @Environment(\.eventGroupNames) private var eventGroupNames
 
     var body: some View {
+        if !session.isGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
                 LaneBadge(colorIndex: session.colorIndex, size: 28)
@@ -261,6 +276,11 @@ private struct SetResultsGrid: View {
     private let rowHeight: CGFloat = 36
 
     var body: some View {
+        if !(workoutSet.isGone || athletes.hasGone) { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         VStack(alignment: .leading, spacing: 6) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(workoutSet.summary)

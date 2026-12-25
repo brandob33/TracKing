@@ -46,6 +46,11 @@ struct TrackBoardView: View {
     }
 
     var body: some View {
+        if !(workout.isGone || sessions.contains(where: \.isGone)) { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         ScrollView {
             LazyVStack(spacing: 12) {
                 BoardTopBar(
@@ -129,6 +134,11 @@ private struct UngroupedCard: View {
     @Environment(\.teamAccess) private var access
 
     var body: some View {
+        if !(athletes.hasGone || groups.hasGone) { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label(athletes.count == 1 ? "1 athlete isn't in a group" : "\(athletes.count) athletes aren't in a group", systemImage: "person.crop.circle.badge.questionmark")
                 .font(.cardTitle)
@@ -222,6 +232,11 @@ struct LaneCard: View {
     }
 
     var body: some View {
+        if !session.isGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         let lane = board.lane(session.id)
         let rep = board.currentRep(for: session)
 
@@ -339,6 +354,11 @@ private struct LaneHeader: View {
     @Environment(\.eventGroupNames) private var eventGroupNames
 
     var body: some View {
+        if !(session.isGone || rep?.set.isGone == true) { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         HStack(spacing: 10) {
             // Tapping the group's name opens it full screen.
             Button(action: onFocus) {
@@ -518,6 +538,11 @@ struct RestBody: View {
     @Environment(TrackBoardModel.self) private var board
 
     var body: some View {
+        if !session.isGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         let paused = board.lane(session.id).pausedRestRemaining
 
         TimelineView(.periodic(from: .now, by: 0.5)) { context in
@@ -561,6 +586,11 @@ private struct RestControls: View {
     @Environment(TrackBoardModel.self) private var board
 
     var body: some View {
+        if !session.isGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         HStack(spacing: 8) {
             // Skip goes on the left: when rest ends, GO appears on the right, so a second tap
             // in the same spot can't send the group by accident.
@@ -751,6 +781,8 @@ struct PendingNames: View {
     let onName: (CapturedRep) -> Void
 
     var body: some View {
+        // Times for a deleted set can't be saved anywhere.
+        let pending = pending.filter { !$0.rep.set.isGone }
         if !pending.isEmpty {
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {

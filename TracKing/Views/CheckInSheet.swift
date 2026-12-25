@@ -21,6 +21,15 @@ struct CheckInSheet: View {
     }
 
     var body: some View {
+        if workout.isGone {
+            RemovedView()
+        } else {
+            liveBody
+        }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         NavigationStack {
             Form { Group {
                 Section {
@@ -137,6 +146,11 @@ struct CheckInSummary: View {
     let checkIn: WorkoutCheckIn
 
     var body: some View {
+        if !checkIn.isGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 16) {
                 Label("Feel \(checkIn.feel)/10", systemImage: "face.smiling")

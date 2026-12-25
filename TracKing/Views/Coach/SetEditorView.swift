@@ -16,10 +16,19 @@ struct SetEditorView: View {
         self.workout = workout
         self.groupID = groupID
         self.existing = existing
-        _draft = State(initialValue: existing.map(SetDraft.init(from:)) ?? SetDraft())
+        _draft = State(initialValue: existing.flatMap { $0.isGone ? nil : SetDraft(from: $0) } ?? SetDraft())
     }
 
     var body: some View {
+        if workout.isGone || existing?.isGone == true {
+            RemovedView()
+        } else {
+            liveBody
+        }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         NavigationStack {
             Form { Group {
                 SetDraftSections(draft: $draft)

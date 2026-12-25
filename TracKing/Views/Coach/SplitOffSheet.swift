@@ -14,6 +14,15 @@ struct SplitOffSheet: View {
     }
 
     var body: some View {
+        if session.isGone {
+            RemovedView()
+        } else {
+            liveBody
+        }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         NavigationStack {
             List(session.athletes, id: \.athleteID, selection: $selection) { athlete in Group {
                 Text(athlete.name.isEmpty ? "Unnamed Athlete" : athlete.name)

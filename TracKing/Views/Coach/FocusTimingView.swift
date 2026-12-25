@@ -24,6 +24,15 @@ struct FocusTimingView: View {
     }
 
     var body: some View {
+        if workout.isGone {
+            RemovedView()
+        } else {
+            liveBody
+        }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         let sessions = GroupSession.all(in: workout, groups: groups, athletes: athletes)
         let index = sessions.firstIndex { $0.id == selectedID } ?? 0
 
@@ -143,6 +152,11 @@ private struct FocusLane: View {
     @State private var goLockedUntil: Date?
 
     var body: some View {
+        if !session.isGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         let lane = board.lane(session.id)
         let rep = board.currentRep(for: session)
         let label = session.label(colorIndex: colorIndex, eventGroupNames: eventGroupNames)
@@ -256,6 +270,11 @@ private struct MiniLane: View {
     @Environment(\.eventGroupNames) private var eventGroupNames
 
     var body: some View {
+        if !session.isGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         let lane = board.lane(session.id)
         let rep = board.currentRep(for: session)
 

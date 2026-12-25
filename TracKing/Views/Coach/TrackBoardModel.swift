@@ -32,8 +32,11 @@ struct CapturedRep: Identifiable {
     let rep: RepRef
     /// Seconds from the start to each finish, fastest first.
     let splits: [TimeInterval]
-    /// Who ran it.
+    /// Who ran it, including anyone taken off the team since. Use `runners` to read them.
     let athletes: [Athlete]
+
+    /// Who ran it and is still on the team.
+    var runners: [Athlete] { athletes.withoutGone }
 }
 
 /// The live state of one group's card on the Track Board.
@@ -181,8 +184,11 @@ final class TrackBoardModel {
 
     private func position(after rep: RepRef, in session: GroupSession) -> LaneState.Position {
         let sequence = session.repSequence
-        if let index = sequence.firstIndex(of: rep), index + 1 < sequence.count {
-            return .rep(sequence[index + 1])
+        let pending = Set(lane(session.id).pending.map(\.rep))
+        // Skip reps that already have times, e.g. after running them out of order.
+        if let index = sequence.firstIndex(of: rep),
+           let next = sequence[(index + 1)...].first(where: { !session.isTimed($0) && !pending.contains($0) }) {
+            return .rep(next)
         }
         // Past the last rep: go back to anything still untimed.
         return .auto
@@ -306,7 +312,7 @@ final class TrackBoardModel {
         guard let snapshot = undoSnapshots[session.id] else { return }
         clearUndo(session.id)
         cancelRest(session.id)
-        if let rep = snapshot.soloRep, let athleteID = snapshot.soloAthleteID,
+        if let rep = snapshot.soloRep, !rep.set.isGone, let athleteID = snapshot.soloAthleteID,
            let result = rep.set.result(forRep: rep.repNumber, athleteID: athleteID) {
             if let previous = snapshot.soloPrevious {
                 result.seconds = previous.seconds
@@ -473,9 +479,12 @@ final class TrackBoardModel {
 
     /// A binding to a group's rest, for screens that start rests themselves.
     func restBinding(for session: GroupSession, label: LaneLabel) -> Binding<RestTimer?> {
-        Binding {
-            self.lane(session.id).rest
+        // Read now: SwiftUI can ask for the value again after the session is deleted.
+        let id = session.id
+        return Binding {
+            self.lane(id).rest
         } set: { timer in
+            guard !session.isGone else { return }
             self.labels[session.id] = label
             if timer != nil, let next = self.currentRep(for: session) {
                 self.nextRepNames[session.id] = "Next: \(next.set.repName)"
@@ -521,6 +530,10 @@ final class TrackBoardModel {
     /// Call it when a timing screen appears.
     func timingScreenAppeared(_ sessions: [GroupSession], eventGroupNames: [String: String]) {
         visibleSessions = sessions
+        // Times waiting for names have nowhere to go once their set is deleted.
+        for (id, lane) in lanes where lane.pending.contains(where: { $0.rep.set.isGone }) {
+            update(id) { $0.pending.removeAll { $0.rep.set.isGone } }
+        }
         // Ready the haptic motors so the first GO buzzes right on the tap.
         Haptics.prepare()
         for session in sessions where labels[session.id] == nil {
@@ -624,7 +637,7 @@ final class TrackBoardModel {
                     BoardSnapshot.Captured(
                         rep: BoardSnapshot.Rep(setID: captured.rep.set.persistentModelID, repNumber: captured.rep.repNumber),
                         splits: captured.splits,
-                        athleteIDs: captured.athletes.map(\.athleteID)
+                        athleteIDs: captured.runners.map(\.athleteID)
                     )
                 },
                 lastOrder: lane.lastOrder,

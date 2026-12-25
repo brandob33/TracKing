@@ -14,15 +14,15 @@ struct DashboardView: View {
     private let calendar = Calendar.current
 
     private var workoutDays: Set<Date> {
-        Set(workouts.map { calendar.startOfDay(for: $0.date) })
+        Set(workouts.withoutGone.map { calendar.startOfDay(for: $0.date) })
     }
 
     private var selectedDayWorkouts: [Workout] {
-        workouts.filter { calendar.isDate($0.date, inSameDayAs: selectedDate) }
+        workouts.filter { !$0.isGone && calendar.isDate($0.date, inSameDayAs: selectedDate) }
     }
 
     private var selectedWeek: TrainingWeek? {
-        weeks.first { $0.contains(selectedDate) }
+        weeks.first { !$0.isGone && $0.contains(selectedDate) }
     }
 
     private var isToday: Bool {
@@ -127,6 +127,11 @@ struct WorkoutCard: View {
     @Environment(\.isViewOnly) private var isViewOnly
 
     var body: some View {
+        if !workout.isGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         let totalReps = workout.visibleSets(for: profile).reduce(0) { $0 + $1.totalReps }
         let loggedReps = workout.loggedRepCount(for: profile)
         let isDone = totalReps > 0 && loggedReps >= totalReps
@@ -206,6 +211,11 @@ struct WeekCard: View {
     let week: TrainingWeek
 
     var body: some View {
+        if !week.isGone { liveBody }
+    }
+
+    @ViewBuilder
+    private var liveBody: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(week.teamName)
