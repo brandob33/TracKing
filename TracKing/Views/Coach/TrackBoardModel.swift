@@ -678,9 +678,10 @@ final class TrackBoardModel {
             Date.now.timeIntervalSince(snapshot.savedAt) < 24 * 60 * 60
         else { return }
 
-        let setsByID = Dictionary(sets.map { ($0.persistentModelID, $0) }, uniquingKeysWith: { first, _ in first })
+        // Compare IDs one by one: a saved ID equals the live one but can hash differently, so
+        // looking it up in a dictionary misses it at random.
         func repRef(_ saved: BoardSnapshot.Rep?) -> RepRef? {
-            guard let saved, let workoutSet = setsByID[saved.setID] else { return nil }
+            guard let saved, let workoutSet = sets.first(where: { $0.persistentModelID == saved.setID }) else { return nil }
             return RepRef(set: workoutSet, repNumber: saved.repNumber)
         }
 
@@ -710,7 +711,7 @@ final class TrackBoardModel {
             lanes[id] = lane
 
             guard let restRep = saved.restRep, let restStart = saved.restStart, let restEnd = saved.restEnd else { continue }
-            let timer = RestTimer(rep: RepKey(setID: restRep.setID, repNumber: restRep.repNumber), startDate: restStart, endDate: restEnd)
+            let timer = RestTimer(rep: repRef(restRep)?.key ?? RepKey(setID: restRep.setID, repNumber: restRep.repNumber), startDate: restStart, endDate: restEnd)
             if let paused = saved.pausedRestRemaining {
                 lanes[id]?.rest = timer
                 lanes[id]?.pausedRestRemaining = paused
