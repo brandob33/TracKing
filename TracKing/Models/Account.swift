@@ -199,6 +199,7 @@ enum AccountError: LocalizedError {
     case tooYoung
     case adultsOnly
     case notSignedIn
+    case wrongCurrentPassword
     case appleSignInFailed
     case googleSignInFailed
 
@@ -216,6 +217,7 @@ enum AccountError: LocalizedError {
         case .tooYoung: "TracKing is for ages \(BirthDate.minimumAge) and up."
         case .adultsOnly: "Coach and parent accounts are for adults 18 and older. Athletes can pick I'm an athlete."
         case .notSignedIn: "You're signed out. Sign in and try again."
+        case .wrongCurrentPassword: "Your current password isn't right. Check it and try again."
         case .appleSignInFailed: "Sign in with Apple didn't finish. Try again."
         case .googleSignInFailed: "Google sign-in didn't finish. Try again."
         }
@@ -226,7 +228,7 @@ enum AccountError: LocalizedError {
 
 /// How someone tried to sign in, so an error can say what to do next.
 enum SignInMethod {
-    case email, apple, google
+    case email, apple, google, phone
 }
 
 extension AuthModel {
@@ -250,6 +252,8 @@ extension AuthModel {
                 return "Sign in with Apple couldn't be verified. Try again, or use email."
             case .google:
                 return "Google sign-in couldn't be verified. Try again, or use email."
+            case .phone:
+                return "That code couldn't be verified. Ask for a new one and try again."
             }
         case .emailAlreadyInUse:
             return "There's already an account with this email. Switch to Sign In."
@@ -258,7 +262,23 @@ extension AuthModel {
         case .invalidEmail:
             return "That doesn't look like an email address."
         case .weakPassword:
-            return "Choose a password with at least 6 characters."
+            return "Choose a stronger password: at least \(PasswordRule.minimumLength) characters, with a capital letter, a number, and a special character."
+        case .passwordDoesNotMeetRequirements:
+            return "That password doesn't meet the rules: at least \(PasswordRule.minimumLength) characters, with a capital letter, a number, and a special character."
+        case .invalidPhoneNumber, .missingPhoneNumber:
+            return "That doesn't look like a phone number. Outside the US, start with + and the country code."
+        case .invalidVerificationCode, .missingVerificationCode:
+            return "That code isn't right. Check the text and try again."
+        case .sessionExpired, .invalidVerificationID:
+            return "That code has expired. Ask for a new one."
+        case .quotaExceeded:
+            return "We can't send more texts right now. Try again later, or sign in another way."
+        case .operationNotAllowed where method == .phone:
+            // Phone sign-in or this country is turned off in the Firebase console.
+            return "We can't text that number. Sign in with Apple, Google, or email instead."
+        case .captchaCheckFailed, .appNotVerified, .missingAppCredential, .invalidAppCredential, .missingAppToken,
+             .notificationNotForwarded, .webContextCancelled, .webNetworkRequestFailed:
+            return "We couldn't check this phone, so no code was sent. Try again, or sign in another way."
         case .networkError:
             return "No connection. Check your internet and try again."
         case .tooManyRequests:
@@ -352,6 +372,16 @@ final class AuthModel {
     var suggestedName = ""
 
     private(set) var email: String?
+    /// The number of an account that signs in by text.
+    private(set) var phoneNumber: String?
+    /// Whether this account signs in with an email and password, so it has a password to change.
+    private(set) var hasPassword = false
+    private(set) var isEmailVerified = false
+    /// An email account was just made and hasn't been asked to verify its email yet.
+    private(set) var isAskingToVerifyEmail = false
+
+    /// Only email and password accounts: Apple and Google have already checked theirs.
+    var needsEmailVerification: Bool { hasPassword && email != nil && !isEmailVerified }
     /// Goes up when an account is deleted, so the app clears this phone's copy of its data.
     private(set) var deletedAccountCount = 0
 
@@ -379,12 +409,19 @@ final class AuthModel {
             return
         }
         listener = Auth.auth().addStateDidChangeListener { [weak self] _, user in
-            let email = user?.email
             Task {
-                self?.email = email
+                self?.updateSignInDetails(from: user)
                 await self?.userChanged(user?.uid)
             }
         }
+    }
+
+    /// Copies what the screens show about how this person signs in.
+    private func updateSignInDetails(from user: User?) {
+        email = user?.email
+        phoneNumber = user?.phoneNumber
+        hasPassword = user?.providerData.contains { $0.providerID == EmailAuthProvider.id } ?? false
+        isEmailVerified = user?.isEmailVerified ?? false
     }
 
     private func userChanged(_ uid: String?) async {
@@ -399,6 +436,7 @@ final class AuthModel {
         }
         lastSignedInUID = uid ?? ""
         guard let uid else {
+            isAskingToVerifyEmail = false
             self.uid = nil
             account = nil
             stopListeningToTeam()
@@ -588,6 +626,52 @@ final class AuthModel {
         try await Auth.auth().sendPasswordReset(withEmail: email)
     }
 
+    /// Changes the password of the account that's signed in. The current password is checked
+    /// first, so someone who picks up an unlocked phone can't take over the account.
+    func changePassword(from current: String, to new: String) async throws {
+        guard let user = Auth.auth().currentUser, let email = user.email else { throw AccountError.notSignedIn }
+        do {
+            try await user.reauthenticate(with: EmailAuthProvider.credential(withEmail: email, password: current))
+        } catch let error as NSError where error.domain == AuthErrorDomain
+                    && [AuthErrorCode.wrongPassword.rawValue, AuthErrorCode.invalidCredential.rawValue].contains(error.code) {
+            throw AccountError.wrongCurrentPassword
+        }
+        try await user.updatePassword(to: new)
+    }
+
+    /// Emails the link that proves this address is theirs.
+    func sendEmailVerification() async throws {
+        guard let user = Auth.auth().currentUser else { throw AccountError.notSignedIn }
+        try await user.sendEmailVerification()
+    }
+
+    /// Asks Firebase whether the link in the email has been opened.
+    func checkEmailVerified() async throws -> Bool {
+        guard let user = Auth.auth().currentUser else { throw AccountError.notSignedIn }
+        try await user.reload()
+        updateSignInDetails(from: Auth.auth().currentUser)
+        return isEmailVerified
+    }
+
+    /// Verified, or skipped for now: sign-up moves on to the team.
+    func finishAskingToVerifyEmail() {
+        isAskingToVerifyEmail = false
+    }
+
+    // MARK: Phone
+
+    /// Texts a code to a "+15551234567" number. Returns the ID to send back with the code.
+    /// Firebase first checks the request comes from the real app, with a silent push or, if
+    /// that doesn't arrive, a web page.
+    func sendPhoneCode(to number: String) async throws -> String {
+        try await PhoneAuthProvider.provider().verifyPhoneNumber(number, uiDelegate: nil)
+    }
+
+    /// Signs in with the texted code, making the sign-in if the number is new.
+    func signInWithPhone(verificationID: String, code: String) async throws {
+        try await Auth.auth().signIn(with: PhoneAuthProvider.provider().credential(withVerificationID: verificationID, verificationCode: code))
+    }
+
     // MARK: Apple
 
     /// A fresh random value for a Sign in with Apple request. The request carries its hash,
@@ -648,6 +732,24 @@ final class AuthModel {
         return top
     }
 
+    /// Someone turned away by the age check at sign-up: deletes the sign-in they just made, so
+    /// their email or phone number isn't kept. Accounts already set up are only signed out.
+    func signOutAfterAgeCheck() {
+        guard account == nil, let user = Auth.auth().currentUser else {
+            signOut()
+            return
+        }
+        Task {
+            try? await db.collection("users").document(user.uid).collection("private").document("push").delete()
+            do {
+                try await user.delete()
+                GIDSignIn.sharedInstance.signOut()
+            } catch {
+                signOut()
+            }
+        }
+    }
+
     func signOut() {
         // Stop this phone getting the account's chat notifications.
         if let uid { PushTokenStore.shared.removeToken(for: uid) }
@@ -673,6 +775,7 @@ final class AuthModel {
         let batch = db.batch()
         try batch.setData(from: account, forDocument: db.collection("users").document(uid))
         try await batch.commit()
+        isAskingToVerifyEmail = needsEmailVerification
         self.account = account
     }
 
@@ -892,6 +995,7 @@ final class AuthModel {
         let providers = Auth.auth().currentUser?.providerData.map(\.providerID) ?? []
         if providers.contains("apple.com") { return .apple }
         if providers.contains("google.com") { return .google }
+        if providers.contains(PhoneAuthProvider.id), !providers.contains(EmailAuthProvider.id) { return .phone }
         return .email
     }
 
@@ -911,8 +1015,11 @@ final class AuthModel {
     ///   coach logged stay with the team, without a name.
     /// - The account document, the Sign in with Apple token, and the sign-in itself go last.
     ///
-    /// - Parameter password: Needed for email accounts.
-    func deleteAccount(password: String = "") async throws {
+    /// - Parameters:
+    ///   - password: Needed for email accounts.
+    ///   - phoneVerificationID: Needed for phone accounts, from `sendPhoneCode(to:)`.
+    ///   - phoneCode: The code texted to a phone account.
+    func deleteAccount(password: String = "", phoneVerificationID: String = "", phoneCode: String = "") async throws {
         guard let user = Auth.auth().currentUser, let uid else { throw AccountError.notSignedIn }
 
         var appleAuthorizationCode: String?
@@ -920,6 +1027,8 @@ final class AuthModel {
         case .email:
             guard let email = user.email else { throw AccountError.notSignedIn }
             try await user.reauthenticate(with: EmailAuthProvider.credential(withEmail: email, password: password))
+        case .phone:
+            try await user.reauthenticate(with: PhoneAuthProvider.provider().credential(withVerificationID: phoneVerificationID, verificationCode: phoneCode))
         case .google:
             try await user.reauthenticate(with: googleCredential())
         case .apple:

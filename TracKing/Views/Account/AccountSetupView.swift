@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Shown once, right after someone first signs in: their name and whether they're a coach
-/// or an athlete, then creating or joining a team. The account type sets which tabs they get.
+/// or an athlete, verifying their email if they signed up with one, then creating or joining a
+/// team. The account type sets which tabs they get.
 struct AccountSetupView: View {
     @Environment(AuthModel.self) private var auth
 
@@ -30,6 +31,8 @@ struct AccountSetupView: View {
                 NotAvailableView { isUnavailable = false }
             } else if auth.account == nil {
                 accountStep
+            } else if auth.isAskingToVerifyEmail {
+                VerifyEmailView(onDone: auth.finishAskingToVerifyEmail)
             } else {
                 // Account saved: create or join a team, or skip for now.
                 TeamSetupView(onDone: auth.finishSetup)
@@ -557,7 +560,7 @@ struct NotAvailableView: View {
             Spacer()
             Button("Go Back", action: onBack)
                 .buttonStyle(.bordered)
-            Button("Sign Out", role: .destructive) { auth.signOut() }
+            Button("Sign Out", role: .destructive) { auth.signOutAfterAgeCheck() }
                 .font(.subheadline)
                 .padding(.bottom, 32)
         }

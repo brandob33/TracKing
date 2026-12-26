@@ -129,9 +129,7 @@ struct ProfileView: View {
                             isJoiningTeam = true
                         }
                     }
-                    if let email = auth.email {
-                        LabeledContent("Email", value: email)
-                    }
+                    SignInDetailsRows()
                     Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
                         auth.signOut()
                     }

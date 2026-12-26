@@ -35,6 +35,12 @@ Built: coach-only times, Analytics with check-in flags, athlete view, team chat 
    - In Firestore, create `config/operator` with `uid` (your TracKing account's ID, from Authentication > Users) and `email` (`brandonburnsdev@gmail.com`). Urgent pushes go to that account's phones.
    - Test: report an athlete's message as Minor safety, report a coach's message, and send Contact TracKing Safety from an athlete with "Also tell my parent" on. Expect three emails from alerts@trackingreps.com (two URGENT), a push on your phone, and a push on the parent's phone.
    - Incident export: set up `tools/incident-export` on your Mac once (its README) and try it on the test team.
+3d. **Passwords, email verification, and phone sign-in** (built 2026-12-24). In Firebase console > Authentication, before a build with this goes out:
+   - **Turn on Phone:** Sign-in method > Add new provider > Phone > Enable. Until then Continue with Phone shows an error.
+   - **Allow US texts only:** Settings > SMS region policy > Allow > United States. New projects allow no regions, and limiting it to the US stops text-message fraud from abroad. US texts cost $0.01 each after the first 10 a day.
+   - **APNs key:** Project settings > Cloud Messaging should already have it, since chat notifications use it. Phone sign-in uses it for a silent check.
+   - **Password policy:** Settings > Password policy: minimum 8, uppercase, numeric, and non-alphanumeric, set to Require. Leave "Force upgrade on sign-in" **off**, or accounts with older passwords (including the App Review login) can't sign in. Without the policy, only the app checks new passwords; the Forgot password web page still takes 6 characters.
+   - **App Privacy** in App Store Connect: add Phone Number (linked to the person, App Functionality, not tracking).
 4. **App Check:** App Attest looks registered in Firebase console > App Check; confirm the iOS app shows App Attest there before TestFlight.
 5. **Age:** rate the app 13+ in App Store Connect (the terms and sign-in say 13+, with a parent's or guardian's permission under 18). Adopt Apple's Declared Age Range API (iOS 26) alongside the birth year; Texas's app store age law is in effect. See `SAFETY_OPERATIONS.md`.
 5b. **Safety operations:** read `SAFETY_OPERATIONS.md` and set up the report inbox, the removal request form, and the NCMEC registration before beta. Have an attorney review the youth safety design before the App Store launch.

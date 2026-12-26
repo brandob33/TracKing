@@ -21,11 +21,19 @@ Run this on real iPhones with a **TestFlight build** (a release build: App Attes
 
 ## 1. Sign in and accounts
 
-- [ ] Sign in with Apple, Google, and email each work from a fresh install.
+- [ ] Sign in with Apple, Google, email, and phone each work from a fresh install.
 - [ ] ⚠️ Apple with "Hide My Email": the account works and shows the relay address.
 - [ ] ⚠️ Cancel each sign-in sheet halfway: back on the sign-in screen, no error, no half-made account.
 - [ ] Email: wrong password, unknown email, weak password, and badly formed email each show a clear message.
 - [ ] Forgot password sends an email, and the new password works.
+- [ ] Create an account with email: each password rule (8 characters, capital, number, special character) turns green as it's met, and Create Account stays off until all four are. iPhone's suggested password passes.
+- [ ] ⚠️ An older account whose password is shorter than the new rules (including the App Review login) still signs in.
+- [ ] After picking an account type with a new email account, Verify Your Email shows and the email arrives. Opening the link and coming back moves on by itself. Do This Later also moves on, and Profile then shows Verify Your Email until it's done.
+- [ ] Apple, Google, and phone accounts are never asked to verify an email.
+- [ ] Profile > Change Password (coach, athlete, and parent): a wrong current password is refused; a good change works, and the old password stops working. Apple, Google, and phone accounts don't show it.
+- [ ] Continue with Phone: the code arrives and fills in from Messages. A new number goes to account setup, a known one straight to its tabs. A wrong code and a badly formed number each show a clear message.
+- [ ] ⚠️ Continue with Phone with notifications turned off for TracKing: the code still arrives.
+- [ ] ⚠️ New phone or email account, athlete birthday under 13, then Sign Out: it's turned away, and the sign-in is gone from Firebase console > Authentication > Users.
 - [ ] ⚠️ Same email used with Google on one phone and Apple on another: decide what should happen and check it does.
 - [ ] Choosing Coach or Athlete on first sign-in lands on the right tabs; the choice can't be changed later.
 - [ ] ⚠️ Kill the app on the Coach/Athlete choice and reopen: it asks again, nothing broken.
@@ -268,7 +276,7 @@ Use a High school team for most of these. A1 is 16 (birth year), A2 is 19.
 - [ ] Delete Account as AC: AC is off the team; their DMs stay readable for the head coach.
 - [ ] Delete Account as HC: the whole team, chats, and files are deleted; other members' phones clear the team.
 - [ ] ⚠️ HC deletes their account while subscribed: check whether billing continues (it does unless canceled with Apple; the Terms say so).
-- [ ] ⚠️ Delete Account with each sign-in type (Apple and Google ask you to sign in again first).
+- [ ] ⚠️ Delete Account with each sign-in type (Apple and Google ask you to sign in again first, email asks for the password, and phone texts a code).
 - [ ] Signing in again with a deleted account starts fresh.
 
 ## 13. Polish
