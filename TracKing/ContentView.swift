@@ -245,8 +245,6 @@ struct ContentView: View {
     }
 
     /// Keeps this phone's data, sync, and tabs in step with who's signed in.
-    /// Not `onChange`: when signing in changes several things in one frame, SwiftUI can skip the
-    /// last change, which left sync off and the screens empty. This always gets the latest.
     private func followAccount() async {
         var last: (identity: TeamIdentity, key: String)?
         let changes = Observations {
@@ -302,7 +300,6 @@ struct ContentView: View {
         if deviceAthlete.athleteID != athleteID {
             deviceAthlete.athleteID = athleteID
         }
-        // Coaches used to be put in Short Sprints when the app was installed.
         if account.role == .coach, !SampleData.isDemo, !deviceAthlete.eventGroupID.isEmpty {
             deviceAthlete.eventGroupID = ""
         }
