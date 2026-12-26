@@ -960,9 +960,13 @@ final class AuthModel {
         // Members last, since the rules check the coach's member document for every other delete.
         // Reports and chats kept on record stay: the server keeps them for a set time after the
         // team is gone, in case of an incident, and no one on the team can see them anymore.
-        for collection in ["results", "checkIns", "workouts", "weeks", "eventGroups", "series", "templates", "importGuide", "notices", "contactPrefs", "roster"] {
+        for collection in ["results", "checkIns", "workouts", "weeks", "eventGroups", "series", "templates", "importGuide", "notices", "contactPrefs"] {
             try await deleteAll(try await teamRef.collection(collection).getDocuments().documents.map(\.reference))
         }
+        // Names an athlete is claiming are left out: the rules don't let anyone delete those, and
+        // one refused delete would stop the rest. The server removes them.
+        let roster = try await teamRef.collection("roster").getDocuments().documents
+        try await deleteAll(roster.filter { $0.get("claimedBy") as? String == nil }.map(\.reference))
         let level = team?.teamLevel ?? .highSchool
         for chat in try await teamRef.collection("chats").getDocuments().documents {
             if level.protectsEveryAthlete { break }

@@ -906,3 +906,49 @@ describe("the server's notices", () => {
     await assertSucceeds(deleteDoc(doc(as('coach'), path)));
   });
 });
+
+// What deleteAccount in Account.swift does, step by step.
+describe('deleting an account', () => {
+  const PARTS = ['results', 'checkIns', 'workouts', 'weeks', 'eventGroups', 'series', 'templates', 'importGuide', 'notices', 'contactPrefs'];
+  const seed = (docs) => env.withSecurityRulesDisabled(async (c) => {
+    for (const [path, data] of Object.entries(docs)) await setDoc(doc(c.firestore(), path), data);
+  });
+
+  test("the head coach can list and delete each part of the team", async () => {
+    await seed(Object.fromEntries(PARTS.map((part) => [`teams/${TEAM}/${part}/x`, { athleteID: 'athlete' }])));
+    const db = as('coach');
+    for (const part of PARTS) {
+      const found = await assertSucceeds(getDocs(collection(db, `teams/${TEAM}/${part}`)));
+      for (const d of found.docs) await assertSucceeds(deleteDoc(d.ref));
+    }
+  });
+
+  test("a name being claimed can't be deleted, so the app skips it", async () => {
+    await seed({
+      [`teams/${TEAM}/roster/open`]: { name: 'Open', claimedBy: null },
+      [`teams/${TEAM}/roster/claimed`]: { name: 'Claimed', claimedBy: 'athlete' },
+    });
+    const db = as('coach');
+    await assertSucceeds(getDocs(collection(db, `teams/${TEAM}/roster`)));
+    await assertSucceeds(deleteDoc(doc(db, `teams/${TEAM}/roster/open`)));
+    await assertFails(deleteDoc(doc(db, `teams/${TEAM}/roster/claimed`)));
+  });
+
+  test("a code that's already gone can be looked up but not deleted, so the app checks first", async () => {
+    const db = as('coach');
+    for (const codes of ['joinCodes', 'coachInviteCodes', 'parentInviteCodes']) {
+      await assertSucceeds(getDoc(doc(db, `${codes}/GONE99`)));
+      await assertFails(deleteDoc(doc(db, `${codes}/GONE99`)));
+    }
+  });
+
+  test("a pending athlete can't search the team, but can read and delete their own place", async () => {
+    await seed({ [`teams/${TEAM}/members/newbie`]: { name: 'New', role: 'athlete', status: 'pending' } });
+    const db = as('newbie');
+    await assertFails(getDocs(query(collection(db, `teams/${TEAM}/results`), where('athleteID', '==', 'newbie'), where('loggedByCoach', '==', false))));
+    await assertSucceeds(getDoc(doc(db, `teams/${TEAM}/members/newbie`)));
+    await assertSucceeds(deleteDoc(doc(db, `teams/${TEAM}/members/newbie`)));
+    // Someone already removed can still see that their place is gone.
+    await assertSucceeds(getDoc(doc(db, `teams/${TEAM}/members/newbie`)));
+  });
+});
