@@ -31,7 +31,7 @@ Run this on real iPhones with a **TestFlight build** (a release build: App Attes
 - [ ] After picking an account type with a new email account, Verify Your Email shows and the email arrives. Opening the link and coming back moves on by itself. Do This Later also moves on, and Profile then shows Verify Your Email until it's done.
 - [ ] Apple, Google, and phone accounts are never asked to verify an email.
 - [ ] Profile > Change Password (coach, athlete, and parent): a wrong current password is refused; a good change works, and the old password stops working. Apple, Google, and phone accounts don't show it.
-- [ ] Continue with Phone: the code arrives and fills in from Messages. A new number goes to account setup, a known one straight to its tabs. A wrong code and a badly formed number each show a clear message.
+- [ ] Continue with Phone: the code arrives and fills in from Messages. A new number goes to account setup, a known one straight to its tabs. A wrong code and a badly formed number each show a clear message. The "not a robot" page doesn't normally show (Firebase can still use it now and then).
 - [ ] ⚠️ Continue with Phone with notifications turned off for TracKing: the code still arrives.
 - [ ] ⚠️ New phone or email account, athlete birthday under 13, then Sign Out: it's turned away, and the sign-in is gone from Firebase console > Authentication > Users.
 - [ ] ⚠️ Same email used with Google on one phone and Apple on another: decide what should happen and check it does.
@@ -277,6 +277,8 @@ Use a High school team for most of these. A1 is 16 (birth year), A2 is 19.
 - [ ] Delete Account as HC: the whole team, chats, and files are deleted; other members' phones clear the team.
 - [ ] ⚠️ HC deletes their account while subscribed: check whether billing continues (it does unless canceled with Apple; the Terms say so).
 - [ ] ⚠️ Delete Account with each sign-in type (Apple and Google ask you to sign in again first, email asks for the password, and phone texts a code).
+- [ ] Delete Account shows a full screen, "Are you sure you want to delete your account?", with what's deleted and what stays, for a head coach, an assistant coach, an athlete, and a parent. Keep My Account and Cancel delete nothing.
+- [ ] ⚠️ Tapping the texted code above the keyboard fills it in, both signing in with a phone and deleting a phone account.
 - [ ] Signing in again with a deleted account starts fresh.
 
 ## 13. Polish

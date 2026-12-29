@@ -13,13 +13,9 @@ struct PhoneSignInView: View {
     @State private var isWorking = false
     @State private var message: String?
     @State private var secondsUntilResend = 0
-    @FocusState private var focusedField: Field?
+    @FocusState private var isNumberFocused: Bool
 
-    enum Field {
-        case number, code
-    }
-
-    static let codeLength = 6
+    private static let codeLength = OneTimeCodeField.codeLength
 
     private var normalizedNumber: String? { PhoneNumber.normalized(number) }
     private var isEnteringCode: Bool { verificationID != nil }
@@ -43,18 +39,15 @@ struct PhoneSignInView: View {
 
                     Group {
                         if isEnteringCode {
-                            TextField("Code", text: $code)
-                                .textContentType(.oneTimeCode)
-                                .keyboardType(.numberPad)
-                                .font(.system(.title2, design: .monospaced).weight(.semibold))
-                                .focused($focusedField, equals: .code)
-                                .onChange(of: code) { _, newValue in codeChanged(newValue) }
+                            OneTimeCodeField(code: $code)
+                                // Continue by itself once the whole code is in, typed or filled in from Messages.
+                                .onChange(of: code) { if canSubmit { signIn() } }
                         } else {
                             TextField("Phone number", text: $number)
                                 .textContentType(.telephoneNumber)
                                 .keyboardType(.phonePad)
                                 .font(.title3)
-                                .focused($focusedField, equals: .number)
+                                .focused($isNumberFocused)
                         }
                     }
                     .padding(16)
@@ -109,7 +102,7 @@ struct PhoneSignInView: View {
                     Button("Cancel") { dismiss() }
                 }
             }
-            .onAppear { focusedField = .number }
+            .onAppear { isNumberFocused = true }
             .task(id: secondsUntilResend) {
                 guard secondsUntilResend > 0 else { return }
                 try? await Task.sleep(for: .seconds(1))
@@ -122,23 +115,12 @@ struct PhoneSignInView: View {
         if isEnteringCode { signIn() } else { sendCode() }
     }
 
-    private func codeChanged(_ newValue: String) {
-        let digits = String(newValue.filter { $0.isASCII && $0.isNumber }.prefix(Self.codeLength))
-        guard digits == newValue else {
-            code = digits
-            return
-        }
-        // Continue by itself once the whole code is in, typed or filled in from Messages.
-        if canSubmit { signIn() }
-    }
-
     private func sendCode() {
         guard let normalizedNumber else { return }
         run {
             verificationID = try await auth.sendPhoneCode(to: normalizedNumber)
             code = ""
             secondsUntilResend = 30
-            focusedField = .code
         }
     }
 
@@ -156,7 +138,7 @@ struct PhoneSignInView: View {
         code = ""
         message = nil
         secondsUntilResend = 0
-        focusedField = .number
+        isNumberFocused = true
     }
 
     private func run(_ work: @escaping () async throws -> Void) {
