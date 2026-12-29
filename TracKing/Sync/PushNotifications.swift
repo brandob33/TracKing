@@ -22,9 +22,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate, MessagingDelegate, UNU
         return true
     }
 
-    /// Hands Apple's device token to Firebase Messaging, which turns it into an FCM token.
+    /// Hands Apple's device token to Firebase Messaging, which turns it into an FCM token, and to
+    /// Firebase Auth, which otherwise shows a "not a robot" page before texting a sign-in code.
+    /// The Auth line needs Firebase 13.3.0 or later: before that it could crash at launch.
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         Messaging.messaging().apnsToken = deviceToken
+        Auth.auth().setAPNSToken(deviceToken, type: .unknown)
     }
 
     /// Phone sign-in: Firebase sends a silent push to check the request came from the real app.
