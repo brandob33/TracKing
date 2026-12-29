@@ -630,13 +630,19 @@ final class AuthModel {
     /// first, so someone who picks up an unlocked phone can't take over the account.
     func changePassword(from current: String, to new: String) async throws {
         guard let user = Auth.auth().currentUser, let email = user.email else { throw AccountError.notSignedIn }
+        try await checkPassword(current, email: email, user: user)
+        try await user.updatePassword(to: new)
+    }
+
+    /// Checks the password of the account that's signed in, with a message that fits: the
+    /// sign-in screen's one suggests making an account.
+    private func checkPassword(_ password: String, email: String, user: User) async throws {
         do {
-            try await user.reauthenticate(with: EmailAuthProvider.credential(withEmail: email, password: current))
+            try await user.reauthenticate(with: EmailAuthProvider.credential(withEmail: email, password: password))
         } catch let error as NSError where error.domain == AuthErrorDomain
                     && [AuthErrorCode.wrongPassword.rawValue, AuthErrorCode.invalidCredential.rawValue].contains(error.code) {
             throw AccountError.wrongCurrentPassword
         }
-        try await user.updatePassword(to: new)
     }
 
     /// Emails the link that proves this address is theirs.
@@ -1026,7 +1032,7 @@ final class AuthModel {
         switch signInMethod {
         case .email:
             guard let email = user.email else { throw AccountError.notSignedIn }
-            try await user.reauthenticate(with: EmailAuthProvider.credential(withEmail: email, password: password))
+            try await checkPassword(password, email: email, user: user)
         case .phone:
             try await user.reauthenticate(with: PhoneAuthProvider.provider().credential(withVerificationID: phoneVerificationID, verificationCode: phoneCode))
         case .google:

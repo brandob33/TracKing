@@ -61,7 +61,7 @@ struct DeleteAccountView: View {
                 .foregroundStyle(.red)
                 .accessibilityHidden(true)
             Text("Are you sure you want to delete your account?")
-                .font(.system(size: 28, weight: .bold))
+                .font(.title.bold())
                 .accessibilityAddTraits(.isHeader)
             Text("This can't be undone.")
                 .foregroundStyle(.secondary)
@@ -174,7 +174,7 @@ struct DeleteAccountView: View {
         let isPhone = auth.signInMethod == .phone
         VStack(alignment: .leading, spacing: 6) {
             Text(isPhone ? "Enter your code" : "Enter your password")
-                .font(.system(size: 28, weight: .bold))
+                .font(.title.bold())
                 .accessibilityAddTraits(.isHeader)
             Text(isPhone
                 ? "We texted a code to \(PhoneNumber.display(auth.phoneNumber ?? "your phone")). Enter it to delete your account."
