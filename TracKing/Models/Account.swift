@@ -200,6 +200,7 @@ enum AccountError: LocalizedError {
     case adultsOnly
     case notSignedIn
     case wrongCurrentPassword
+    case wrongPasswordToDelete
     case appleSignInFailed
     case googleSignInFailed
 
@@ -218,6 +219,7 @@ enum AccountError: LocalizedError {
         case .adultsOnly: "Coach and parent accounts are for adults 18 and older. Athletes can pick I'm an athlete."
         case .notSignedIn: "You're signed out. Sign in and try again."
         case .wrongCurrentPassword: "Your current password isn't right. Check it and try again."
+        case .wrongPasswordToDelete: "That password isn't right, so nothing was deleted. Check it and try again."
         case .appleSignInFailed: "Sign in with Apple didn't finish. Try again."
         case .googleSignInFailed: "Google sign-in didn't finish. Try again."
         }
@@ -1026,7 +1028,12 @@ final class AuthModel {
         switch signInMethod {
         case .email:
             guard let email = user.email else { throw AccountError.notSignedIn }
-            try await user.reauthenticate(with: EmailAuthProvider.credential(withEmail: email, password: password))
+            do {
+                try await user.reauthenticate(with: EmailAuthProvider.credential(withEmail: email, password: password))
+            } catch let error as NSError where error.domain == AuthErrorDomain
+                        && [AuthErrorCode.wrongPassword.rawValue, AuthErrorCode.invalidCredential.rawValue].contains(error.code) {
+                throw AccountError.wrongPasswordToDelete
+            }
         case .phone:
             try await user.reauthenticate(with: PhoneAuthProvider.provider().credential(withVerificationID: phoneVerificationID, verificationCode: phoneCode))
         case .google:
