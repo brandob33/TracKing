@@ -61,11 +61,7 @@ struct CoachProfileView: View {
                 Section {
                     if let team = auth.team {
                         LabeledContent("Team", value: team.name)
-                        LabeledContent("Join Code") {
-                            Text(team.joinCode)
-                                .font(.system(.body, design: .monospaced).weight(.semibold))
-                                .textSelection(.enabled)
-                        }
+                        JoinCodeRow(title: "Join Code", code: team.joinCode)
                         ShareLink(
                             "Share Invite Link",
                             item: InviteLink.teamShareText(teamName: team.name, code: team.joinCode, expiresAt: team.joinCodeExpiresAt)
@@ -194,6 +190,42 @@ struct CoachProfileView: View {
             } catch {
                 nameError = error.localizedDescription
             }
+        }
+    }
+}
+
+/// The team's join code. Tapping it copies the code, with a moment of "Copied" to confirm.
+struct JoinCodeRow: View {
+    let title: String
+    let code: String
+
+    @State private var didCopy = false
+
+    var body: some View {
+        Button {
+            UIPasteboard.general.string = code
+            Haptics.success()
+            didCopy = true
+        } label: {
+            LabeledContent(title) {
+                HStack(spacing: 8) {
+                    Text(code)
+                        .font(.system(.body, design: .monospaced).weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Label(didCopy ? "Copied" : "Copy", systemImage: didCopy ? "checkmark" : "doc.on.doc")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(didCopy ? Theme.go : Theme.blue)
+                        .contentTransition(.symbolEffect(.replace))
+                }
+            }
+        }
+        .tint(.primary)
+        .accessibilityLabel("\(title), \(code.map(String.init).joined(separator: " "))")
+        .accessibilityHint("Copies the code")
+        .task(id: didCopy) {
+            guard didCopy else { return }
+            try? await Task.sleep(for: .seconds(2))
+            didCopy = false
         }
     }
 }

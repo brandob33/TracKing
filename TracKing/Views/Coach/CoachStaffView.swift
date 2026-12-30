@@ -334,11 +334,7 @@ struct AthleteJoiningView: View {
         Form { Group {
             if let team = auth.team {
                 Section {
-                    LabeledContent("Team Code") {
-                        Text(team.joinCode)
-                            .font(.system(.body, design: .monospaced).weight(.semibold))
-                            .textSelection(.enabled)
-                    }
+                    JoinCodeRow(title: "Team Code", code: team.joinCode)
                     if let expiresAt = team.joinCodeExpiresAt {
                         LabeledContent(team.isJoinCodeExpired ? "Expired" : "Expires", value: expiresAt.formatted(date: .abbreviated, time: .omitted))
                     }

@@ -724,12 +724,15 @@ private struct BulkMoveSheet: View {
                             .transition(.opacity)
                     }
                     HStack(spacing: 10) {
+                        // A group everyone picked is already in is grayed out.
                         Menu {
                             ForEach(groups) { group in
                                 Button(group.name) { move(toEventGroup: group.groupID, name: group.name) }
+                                    .disabled(selected.allSatisfy { $0.eventGroupID == group.groupID })
                             }
                             Divider()
                             Button("Unassigned") { move(toEventGroup: "", name: "Unassigned") }
+                                .disabled(selected.allSatisfy { !knownGroupIDs.contains($0.eventGroupID) })
                         } label: {
                             Label("Move to Group", systemImage: "arrow.right.circle.fill")
                                 .frame(maxWidth: .infinity)
@@ -738,6 +741,7 @@ private struct BulkMoveSheet: View {
                         Menu {
                             ForEach(TrainingGroup.genderGroups) { group in
                                 Button(group.name) { move(toGender: group.id, name: group.name) }
+                                    .disabled(selected.allSatisfy { $0.genderGroupID == group.id })
                             }
                         } label: {
                             Label("Men / Women", systemImage: "person.2")
@@ -760,14 +764,17 @@ private struct BulkMoveSheet: View {
         }
     }
 
+    private var knownGroupIDs: Set<String> { Set(groups.map(\.groupID)) }
+
+    /// Moves only those not already there, so the count is how many actually moved.
     private func move(toEventGroup groupID: String, name: String) {
-        let moving = selected
+        let moving = selected.filter { groupID.isEmpty ? knownGroupIDs.contains($0.eventGroupID) : $0.eventGroupID != groupID }
         for athlete in moving { athlete.eventGroupID = groupID }
         finish(count: moving.count, to: name)
     }
 
     private func move(toGender groupID: String, name: String) {
-        let moving = selected
+        let moving = selected.filter { $0.genderGroupID != groupID }
         for athlete in moving { athlete.genderGroupID = groupID }
         finish(count: moving.count, to: name)
     }
