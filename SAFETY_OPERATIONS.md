@@ -37,7 +37,7 @@ No one can read `safetyReports` in the app. Open every report on the private rep
 
 Email goes out through Resend from alerts@trackingreps.com (replies go to brandonburnsdev@gmail.com), and every email is logged in `emailLog`, with `status: failed` if it didn't send. See BEFORE_RELEASE.md 3c for setup.
 
-**The report page** (`https://tracking-1c17a.firebaseapp.com/reports/`, code in `hosting/reports` and `functions/reports.js`):
+**The report page** (https://reports.trackingreps.com once it's connected, and always `https://tracking-1c17a.firebaseapp.com/reports/`; code in `hosting/reports` and `functions/reports.js`):
 
 - Only the Google account in `config/operator.email` can use it. The server checks that on every request, asks for a new sign-in after an hour, and the page signs out after 15 minutes idle or when the tab closes. Keep 2-Step Verification on for that Google account: it's the key to this page and to the Firebase console.
 - Each report has a case in `safetyCases` with a copy of the report, the messages around it, and a log of every step (including each time it was opened). Coaches can't read it.

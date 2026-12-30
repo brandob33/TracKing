@@ -40,6 +40,11 @@ Built: coach-only times, Analytics with check-in flags, athlete view, team chat 
      2. `firebase deploy --only functions,hosting`
      3. Check that `config/operator.email` is the Google account you'll sign in with, and that it has 2-Step Verification on.
      4. Open https://tracking-1c17a.firebaseapp.com/reports/ and sign in.
+   - **Its own address, reports.trackingreps.com** (optional; the address above keeps working):
+     1. Firebase console > Hosting > Add custom domain > `reports.trackingreps.com`. Leave the redirect option off.
+     2. GoDaddy > trackingreps.com > DNS > Add New Record: copy the type and value Firebase shows, with `reports` as the name. Don't change the other records. Back in Firebase, press Verify and wait for Connected.
+     3. Firebase console > Authentication > Settings > Authorized domains > Add domain > `reports.trackingreps.com`.
+     4. Open it and sign in. Once that works, add a string field `reportPage` = `reports.trackingreps.com` to `config/operator` in Firestore, so emails link there.
 3d. **Passwords, email verification, and phone sign-in** (built 2026-12-24). In Firebase console > Authentication, before a build with this goes out:
    - **Turn on Phone:** Sign-in method > Add new provider > Phone > Enable. Until then Continue with Phone shows an error.
    - **Allow US texts only:** Settings > SMS region policy > Allow > United States. New projects allow no regions, and limiting it to the US stops text-message fraud from abroad. US texts cost $0.01 each after the first 10 a day.

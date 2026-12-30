@@ -800,7 +800,8 @@ exports.purgeRetainedTeams = onSchedule("every day 03:00", async () => {
 // only), so there's a record even if sending fails.
 //
 // Who the operator is: config/operator {uid, email} in Firestore, set in the console. `uid` is
-// the account whose phones get urgent pushes; `email` defaults to OPERATOR_EMAIL.
+// the account whose phones get urgent pushes; `email` defaults to OPERATOR_EMAIL; `reportPage` is
+// the address emails link to (reports.js, caseLink).
 
 const OPERATOR_EMAIL = "brandonburnsdev@gmail.com";
 const MINOR_SAFETY = "Minor safety";
@@ -838,7 +839,11 @@ async function sendEmail({to, subject, text, html, key}) {
 async function operatorConfig() {
   const doc = await getFirestore().doc("config/operator").get();
   const data = (doc.exists && doc.data()) || {};
-  return {uid: typeof data.uid === "string" ? data.uid : "", email: data.email || OPERATOR_EMAIL};
+  return {
+    uid: typeof data.uid === "string" ? data.uid : "",
+    email: data.email || OPERATOR_EMAIL,
+    reportPage: typeof data.reportPage === "string" ? data.reportPage.trim() : "",
+  };
 }
 
 /** An email's HTML: its text, with a button to the report page. What people wrote is escaped. */
@@ -873,7 +878,7 @@ async function alertOperator(report, docPath, teamID, onlyTracKing, eventID) {
   // morning email tries again.
   let link = "";
   try {
-    link = reports.caseLink(await reports.ensureCase(docPath, report));
+    link = reports.caseLink(await reports.ensureCase(docPath, report), operator.reportPage);
   } catch (error) {
     logger.error("report case not made", {docPath, error: String(error)});
   }
@@ -964,15 +969,15 @@ exports.alertOnSafetyReport = onDocumentCreated({document: "safetyReports/{repor
 exports.reportDigest = onSchedule({schedule: "every day 08:00", timeZone: "America/Los_Angeles", secrets: [RESEND_API_KEY]}, async () => {
   const due = await reports.dueCases();
   if (due.length === 0) return;
+  const operator = await operatorConfig();
   const count = `${due.length} report${due.length === 1 ? "" : "s"}`;
   const lines = [`${count} to look at today:`, ""];
   for (const {id, data, report} of due) {
     const days = Math.floor((Date.now() - data.createdAt.toMillis()) / 86400000);
     lines.push(`- ${data.minorSafety ? "URGENT " : ""}${report.reason || "no reason"}, ` +
       `${data.status === "followUp" ? "follow-up due" : "no action yet"}, ` +
-      `${days} day${days === 1 ? "" : "s"} old: ${reports.caseLink(id)}`);
+      `${days} day${days === 1 ? "" : "s"} old: ${reports.caseLink(id, operator.reportPage)}`);
   }
-  const operator = await operatorConfig();
   await sendEmail({
     to: operator.email,
     subject: `TracKing: ${count} to look at today`,

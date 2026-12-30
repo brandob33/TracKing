@@ -18,8 +18,8 @@ const {getFirestore, FieldValue, Timestamp} = require("firebase-admin/firestore"
 const {getStorage} = require("firebase-admin/storage");
 
 const MINOR_SAFETY = "Minor safety";
-const PAGE = "https://tracking-1c17a.firebaseapp.com/reports/";
-const PAGE_ORIGINS = ["https://tracking-1c17a.firebaseapp.com", "https://tracking-1c17a.web.app"];
+// Where the page can be opened. The first always works; the last once its DNS record is in.
+const PAGE_ORIGINS = ["https://tracking-1c17a.firebaseapp.com", "https://tracking-1c17a.web.app", "https://reports.trackingreps.com"];
 const DAY = 24 * 60 * 60 * 1000;
 // Sign in again after this long, whatever the browser remembers.
 const MAX_SIGN_IN_AGE = 60 * 60 * 1000;
@@ -56,8 +56,12 @@ function caseIDFor(reportPath) {
   return parts[0] === "safetyReports" ? `safety_${parts[1]}` : `team_${parts[1]}_${parts[3]}`;
 }
 
-function caseLink(caseID) {
-  return `${PAGE}?case=${encodeURIComponent(caseID)}`;
+/** A link to a case. Emails use the address in config/operator.reportPage (like
+ * "reports.trackingreps.com") if it's one of ours, so they only switch once it's working. */
+function caseLink(caseID, reportPage) {
+  const chosen = `https://${reportPage}`;
+  const origin = PAGE_ORIGINS.includes(chosen) ? chosen : PAGE_ORIGINS[0];
+  return `${origin}/reports/?case=${encodeURIComponent(caseID)}`;
 }
 
 function caseRef(caseID) {
