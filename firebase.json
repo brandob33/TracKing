@@ -59,6 +59,13 @@
           }
         ]
       }
+    ],
+    "redirects": [
+      {
+        "source": "/",
+        "destination": "/reports/",
+        "type": 302
+      }
     ]
   }
 }
