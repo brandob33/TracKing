@@ -6,7 +6,6 @@ struct CoachProfileView: View {
     @Environment(TrackBoardModel.self) private var board
     @AppStorage(TimingSettings.restSoundsKey) private var restSounds = true
     @AppStorage(TimingSettings.volumeButtonsKey) private var volumeButtons = false
-    @AppStorage(AthletePreview.key) private var isPreviewingAsAthlete = false
 
     @State private var name = ""
     @State private var isCreatingTeam = false
@@ -109,18 +108,6 @@ struct CoachProfileView: View {
                 }
 
                 AppearanceSection()
-
-                if AthletePreview.isAvailable {
-                    Section {
-                        Button("Switch to Athlete View", systemImage: "eye") {
-                            isPreviewingAsAthlete = true
-                        }
-                    } header: {
-                        Text("Testing")
-                    } footer: {
-                        Text("Debug builds only. Shows the athlete's tabs on this phone; tap Back to Coach at the top to return.")
-                    }
-                }
 
                 if auth.team != nil {
                     Section {

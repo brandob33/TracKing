@@ -10,10 +10,9 @@ enum AppRole: String, Codable {
     case parent
 }
 
-/// Debug builds only: lets a coach switch to the athlete's tabs to try them out, without a
-/// second account. Release builds always show the tabs for the account type.
+/// Debug builds only: the App Store demo scheme's `-AppStoreAthleteView YES` argument shows a
+/// coach the athlete's tabs, for screenshots. Release builds always show the tabs for the account type.
 enum AthletePreview {
-    static let key = "PreviewAsAthlete"
     /// The App Store demo's launch argument for the athlete tabs.
     static let appStoreKey = "AppStoreAthleteView"
 
@@ -54,17 +53,12 @@ struct ContentView: View {
     @State private var isShowingPaywall = false
     /// For a parent following siblings: whose data this phone holds now.
     @State private var syncedParentAthleteID: String?
-    @AppStorage(AthletePreview.key) private var isPreviewingAsAthlete = false
     /// The open tab, so a tapped chat notification can switch to Chat.
     @State private var selectedTab: AppTab = .workout
 
-    /// Whether a coach is looking at the athlete tabs. In the App Store demo that's set only by
-    /// the scheme's `-AppStoreAthleteView YES` argument, since the banner with Back to Coach is hidden.
+    /// Whether a coach is looking at the athlete tabs, for the App Store demo's screenshots.
     private var showsAthletePreview: Bool {
-        if SampleData.isAppStoreDemo {
-            return UserDefaults.standard.bool(forKey: AthletePreview.appStoreKey)
-        }
-        return isPreviewingAsAthlete
+        SampleData.isAppStoreDemo && UserDefaults.standard.bool(forKey: AthletePreview.appStoreKey)
     }
 
     /// The athlete using this device, as opposed to teammates on the coach's roster.
@@ -133,11 +127,6 @@ struct ContentView: View {
                 switch auth.account?.role {
                 case .coach? where AthletePreview.isAvailable && showsAthletePreview:
                     athleteTabs
-                        // The App Store demo hides the banner so athlete screenshots look real.
-                        // Switch views there with the scheme's -AppStoreAthleteView argument.
-                        .safeAreaInset(edge: .top, spacing: 0) {
-                            if !SampleData.isAppStoreDemo { athletePreviewBanner }
-                        }
                 case .coach?: coachTabs
                 case .athlete? where auth.isPendingApproval: PendingApprovalView()
                 case .athlete?: athleteTabs
@@ -168,7 +157,6 @@ struct ContentView: View {
         .environment(\.eventGroupNames, Dictionary(eventGroups.map { ($0.groupID, $0.name) }, uniquingKeysWith: { first, _ in first }))
         .onChange(of: auth.account) { linkDeviceAthlete() }
         .onChange(of: auth.linkedAthleteName) { linkDeviceAthlete() }
-        .onChange(of: isPreviewingAsAthlete) { selectedTab = firstTab }
         .onChange(of: auth.deletedAccountCount) { clearLocalData(forgetDeviceAthlete: true) }
         .onChange(of: NotificationRouter.shared.pendingChatID) { _, chatID in
             if chatID != nil { selectedTab = .chat }
@@ -195,7 +183,7 @@ struct ContentView: View {
         .task(id: "\(auth.state == .ready)/\(auth.access.isHeadCoach)/\(auth.team?.isOnTeamPlan == true)/\(auth.team != nil)") {
             // Wait a moment so it doesn't cover the app the instant it opens.
             try? await Task.sleep(for: .seconds(3))
-            guard !Task.isCancelled, auth.state == .ready, !isPreviewingAsAthlete, !isShowingInviteJoin,
+            guard !Task.isCancelled, auth.state == .ready, !isShowingInviteJoin,
                   TeamPlanPaywall.shouldShow(auth: auth, lastShown: paywallLastShown) else { return }
             paywallLastShown = Date.now.timeIntervalSince1970
             isShowingPaywall = true
@@ -408,22 +396,6 @@ struct ContentView: View {
                 CoachProfileView()
             }
         }
-    }
-
-    /// Shown over the athlete tabs while a coach is trying them out.
-    private var athletePreviewBanner: some View {
-        HStack {
-            Label("Athlete View", systemImage: "eye")
-                .font(.footnote.weight(.semibold))
-            Spacer()
-            Button("Back to Coach") { isPreviewingAsAthlete = false }
-                .font(.footnote.weight(.semibold))
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-        }
-        .padding(.horizontal)
-        .padding(.vertical, 6)
-        .background(.bar)
     }
 
     /// A parent's tabs: their athlete's plan, history, and analytics, read-only, plus the
