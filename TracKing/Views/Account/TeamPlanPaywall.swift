@@ -171,45 +171,9 @@ struct TeamPlanPaywall: View {
     }
 
     private func planCard(_ product: Product) -> some View {
-        let isYearly = product.id == TeamSubscription.yearlyID
-        let isSelected = product.id == selectedProduct?.id
-        return Button {
+        PlanOptionCard(product: product, isSelected: product.id == selectedProduct?.id, savings: subscription.yearlySavings) {
             selectedID = product.id
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .font(.title2)
-                    .foregroundStyle(isSelected ? Theme.blue : Color.secondary)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(isYearly ? "Yearly" : "Monthly")
-                        .font(.headline)
-                    Text(isYearly ? perMonthText(product) : "Cancel anytime")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 4) {
-                    if isYearly, let savings = yearlySavings {
-                        Text("Save \(savings)%")
-                            .font(.caption.weight(.heavy))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Theme.gold, in: .capsule)
-                            .foregroundStyle(Theme.midnight)
-                    }
-                    Text(isYearly ? "\(product.displayPrice)/yr" : "\(product.displayPrice)/mo")
-                        .font(.headline.monospacedDigit())
-                }
-            }
-            .padding(16)
-            .background(Theme.card, in: .rect(cornerRadius: Theme.cardRadius))
-            .overlay {
-                RoundedRectangle(cornerRadius: Theme.cardRadius)
-                    .strokeBorder(isSelected ? Theme.blue : Theme.hairline, lineWidth: isSelected ? 2 : 1)
-            }
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var callToAction: some View {
@@ -268,15 +232,7 @@ struct TeamPlanPaywall: View {
     // MARK: Prices
 
     private var trialText: String? {
-        guard isTrialEligible, let offer = selectedProduct?.subscription?.introductoryOffer, offer.paymentMode == .freeTrial else { return nil }
-        let period = offer.period
-        switch period.unit {
-        case .day: return "\(period.value)-Day"
-        case .week: return "\(period.value * 7)-Day"
-        case .month: return period.value == 1 ? "1-Month" : "\(period.value)-Month"
-        case .year: return "1-Year"
-        @unknown default: return nil
-        }
+        TeamSubscription.trialLabel(for: selectedProduct, isEligible: isTrialEligible)
     }
 
     private var ctaTitle: String {
@@ -289,21 +245,6 @@ struct TeamPlanPaywall: View {
         let price = product.id == TeamSubscription.yearlyID ? "\(product.displayPrice) a year" : "\(product.displayPrice) a month"
         if trialText != nil { return "Free for the trial, then \(price). Cancel anytime before it ends and you won't be charged." }
         return "\(price) for the whole team. Cancel anytime."
-    }
-
-    private func perMonthText(_ product: Product) -> String {
-        let perMonth = product.price / 12
-        return "Just \(perMonth.formatted(product.priceFormatStyle)) a month"
-    }
-
-    /// How much cheaper a year is than 12 months, e.g. 31.
-    private var yearlySavings: Int? {
-        guard let yearly = subscription.products.first(where: { $0.id == TeamSubscription.yearlyID }),
-              let monthly = subscription.products.first(where: { $0.id == TeamSubscription.monthlyID }) else { return nil }
-        let full = monthly.price * 12
-        guard full > 0 else { return nil }
-        let saved = NSDecimalNumber(decimal: (full - yearly.price) / full * 100).doubleValue
-        return saved >= 5 ? Int(saved.rounded()) : nil
     }
 }
 

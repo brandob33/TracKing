@@ -20,7 +20,7 @@ struct CoachProfileView: View {
     /// "Team plan" or "Free · 3 of 5 athletes".
     private var planSummary: String {
         guard let team = auth.team else { return "" }
-        if auth.isOnTeamPlan { return "Team plan" }
+        if auth.isOnTeamPlan { return "Team plan · everything unlocked" }
         return "Free · \(team.athleteCount ?? 0) of \(Team.freeAthleteLimit) athletes"
     }
 
@@ -127,12 +127,37 @@ struct CoachProfileView: View {
                         Button {
                             isShowingPlans = true
                         } label: {
-                            LabeledContent {
-                                Text(planSummary)
-                            } label: {
-                                Label("TracKing Team", systemImage: "star.circle")
+                            HStack(spacing: 12) {
+                                Image(systemName: "crown.fill")
+                                    .font(.title3)
+                                    .foregroundStyle(Theme.midnight)
+                                    .frame(width: 40, height: 40)
+                                    .background(Theme.gold, in: .rect(cornerRadius: 10))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("TracKing Team")
+                                        .font(.headline)
+                                        .foregroundStyle(.primary)
+                                    Text(planSummary)
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if !auth.isOnTeamPlan && auth.access.isHeadCoach {
+                                    Text("Upgrade")
+                                        .font(.caption.weight(.heavy))
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(Theme.blue, in: .capsule)
+                                        .foregroundStyle(.white)
+                                }
+                                Image(systemName: "chevron.right")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
                             }
+                            .padding(.vertical, 4)
                         }
+                    } header: {
+                        Text(auth.isOnTeamPlan ? "Your Plan" : "Upgrade Your Team")
                     } footer: {
                         Text("Unlimited athletes, assistant coaches, team chat, analytics, and AI plan uploads. Athletes never pay.")
                     }
