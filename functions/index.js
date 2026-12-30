@@ -27,6 +27,7 @@ const {getFirestore, FieldValue, Timestamp} = require("firebase-admin/firestore"
 const {getMessaging} = require("firebase-admin/messaging");
 const {getStorage} = require("firebase-admin/storage");
 const {defineSecret} = require("firebase-functions/params");
+const reports = require("./reports");
 
 setGlobalOptions({maxInstances: 10});
 initializeApp();
@@ -789,7 +790,8 @@ exports.purgeRetainedTeams = onSchedule("every day 03:00", async () => {
 // alertOnSafetyReport: a report only TracKing sees (safetyReports): a coach's message, or
 // Profile > Contact TracKing Safety. Always emailed; Minor Safety is urgent as above.
 // Both tell the reporter's parents (a push, without what the report says) when an athlete asks.
-// reportDigest: each morning, one email listing reports still open after 24 hours.
+// reportDigest: each morning, one email listing reports that need TracKing that day.
+// operatorReports: the private report page (hosting/reports, reports.js).
 //
 // Email goes out through Resend (resend.com), from alerts@trackingreps.com, with replies going
 // to OPERATOR_EMAIL. The API key lives in Secret Manager as RESEND_API_KEY
@@ -811,7 +813,7 @@ const RESEND_API_KEY = defineSecret("RESEND_API_KEY");
  * email is logged, so the push and the rest of the alert still happen. Functions that call it
  * list RESEND_API_KEY in their `secrets`. `key` (e.g. the event ID) stops a retried function
  * from sending the same email twice. */
-async function sendEmail({to, subject, text, key}) {
+async function sendEmail({to, subject, text, html, key}) {
   const log = {to, subject, text, from: SENDER, createdAt: FieldValue.serverTimestamp()};
   try {
     const headers = {"Authorization": `Bearer ${RESEND_API_KEY.value()}`, "Content-Type": "application/json"};
@@ -819,7 +821,7 @@ async function sendEmail({to, subject, text, key}) {
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers,
-      body: JSON.stringify({from: SENDER, to: [to], reply_to: OPERATOR_EMAIL, subject, text}),
+      body: JSON.stringify({from: SENDER, to: [to], reply_to: OPERATOR_EMAIL, subject, text, ...(html ? {html} : {})}),
     });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(`Resend ${response.status}: ${body.message || JSON.stringify(body)}`);
@@ -837,6 +839,15 @@ async function operatorConfig() {
   const doc = await getFirestore().doc("config/operator").get();
   const data = (doc.exists && doc.data()) || {};
   return {uid: typeof data.uid === "string" ? data.uid : "", email: data.email || OPERATOR_EMAIL};
+}
+
+/** An email's HTML: its text, with a button to the report page. What people wrote is escaped. */
+function emailHTML(text, button, link) {
+  const escape = (value) => String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  return `<div style="font:15px/1.5 -apple-system,Segoe UI,Arial,sans-serif;color:#16233b;max-width:600px">` +
+    `<p><a href="${escape(link)}" style="display:inline-block;background:#0b3d91;color:#fff;text-decoration:none;` +
+    `font-weight:600;padding:12px 22px;border-radius:8px">${escape(button)}</a></p>` +
+    `<div style="white-space:pre-wrap;overflow-wrap:anywhere">${escape(text)}</div></div>`;
 }
 
 /** A console link to a document, from its path. */
@@ -858,6 +869,14 @@ async function alertOperator(report, docPath, teamID, onlyTracKing, eventID) {
   const urgent = report.reason === MINOR_SAFETY;
   const operator = await operatorConfig();
   const name = await teamName(teamID);
+  // The case is what the report page opens. If making it fails, the email still goes out; the
+  // morning email tries again.
+  let link = "";
+  try {
+    link = reports.caseLink(await reports.ensureCase(docPath, report));
+  } catch (error) {
+    logger.error("report case not made", {docPath, error: String(error)});
+  }
   const what = report.kind === "contact" ? "Safety contact" : "Report";
   const subject = `${urgent ? "URGENT: " : ""}TracKing ${what.toLowerCase()}: ${report.reason || "no reason"}` +
     (name ? ` (${name})` : "");
@@ -885,7 +904,14 @@ async function alertOperator(report, docPath, teamID, onlyTracKing, eventID) {
       `Open in the Firebase console: ${consoleLink(docPath)}`,
       "To pull everything for an incident, run tools/incident-export on your Mac (see its README).",
   );
-  await sendEmail({to: operator.email, subject, text: lines.filter((line, i) => line !== "" || i > 0).join("\n"), key: eventID});
+  const text = lines.filter((line, i) => line !== "" || i > 0).join("\n");
+  await sendEmail({
+    to: operator.email,
+    subject,
+    text: link ? `Review this report: ${link}\n\n${text}` : text,
+    html: link ? emailHTML(text, "Review report", link) : undefined,
+    key: eventID,
+  });
   if (urgent && operator.uid) {
     await pushToUser(operator.uid,
         {title: "URGENT: Minor Safety report", body: `${name || "TracKing"}: check your email now.`},
@@ -933,33 +959,29 @@ exports.alertOnSafetyReport = onDocumentCreated({document: "safetyReports/{repor
   ]);
 });
 
-// reportDigest: every morning (Pacific), one email listing reports still open after 24 hours:
-// team reports the coaches haven't handled, and safety reports you haven't closed. Close a
-// safety report by setting its status to "resolved" in the console.
+// reportDigest: every morning (Pacific), one email listing reports that need TracKing: open for
+// more than 24 hours, or with a follow-up due that day. Close them on the report page.
 exports.reportDigest = onSchedule({schedule: "every day 08:00", timeZone: "America/Los_Angeles", secrets: [RESEND_API_KEY]}, async () => {
-  const db = getFirestore();
-  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
-  const [teamReports, safetyReports] = await Promise.all([
-    db.collectionGroup("reports").where("status", "==", "open").get(),
-    db.collection("safetyReports").where("status", "==", "open").get(),
-  ]);
-  const stale = [...teamReports.docs, ...safetyReports.docs].filter((doc) => {
-    const created = doc.data().createdAt;
-    return created && created.toMillis() < cutoff;
-  });
-  if (stale.length === 0) return;
-  const lines = [`${stale.length} report${stale.length === 1 ? "" : "s"} open for more than 24 hours:`, ""];
-  for (const doc of stale) {
-    const report = doc.data();
-    const days = Math.floor((Date.now() - report.createdAt.toMillis()) / 86400000);
-    lines.push(`- ${report.reason === MINOR_SAFETY ? "URGENT " : ""}${report.reason || "no reason"}, ` +
-      `${days} day${days === 1 ? "" : "s"} old, from ${report.reporterName || "(no name)"}: ${consoleLink(doc.ref.path)}`);
+  const due = await reports.dueCases();
+  if (due.length === 0) return;
+  const count = `${due.length} report${due.length === 1 ? "" : "s"}`;
+  const lines = [`${count} to look at today:`, ""];
+  for (const {id, data, report} of due) {
+    const days = Math.floor((Date.now() - data.createdAt.toMillis()) / 86400000);
+    lines.push(`- ${data.minorSafety ? "URGENT " : ""}${report.reason || "no reason"}, ` +
+      `${data.status === "followUp" ? "follow-up due" : "no action yet"}, ` +
+      `${days} day${days === 1 ? "" : "s"} old: ${reports.caseLink(id)}`);
   }
   const operator = await operatorConfig();
   await sendEmail({
     to: operator.email,
-    subject: `TracKing: ${stale.length} report${stale.length === 1 ? "" : "s"} waiting over 24 hours`,
+    subject: `TracKing: ${count} to look at today`,
     text: lines.join("\n"),
     key: `digest-${new Date().toISOString().slice(0, 10)}`,
   });
 });
+
+// operatorReports: everything the private report page does (hosting/reports). reports.js refuses
+// anyone but the operator before it reads anything.
+exports.operatorReports = onCall({cors: reports.PAGE_ORIGINS, maxInstances: 2}, async (request) =>
+  reports.handle(request, await operatorConfig()));

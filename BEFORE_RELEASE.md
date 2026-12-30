@@ -35,6 +35,11 @@ Built: coach-only times, Analytics with check-in flags, athlete view, team chat 
    - In Firestore, create `config/operator` with `uid` (your TracKing account's ID, from Authentication > Users) and `email` (`brandonburnsdev@gmail.com`). Urgent pushes go to that account's phones.
    - Test: report an athlete's message as Minor safety, report a coach's message, and send Contact TracKing Safety from an athlete with "Also tell my parent" on. Expect three emails from alerts@trackingreps.com (two URGENT), a push on your phone, and a push on the parent's phone.
    - Incident export: set up `tools/incident-export` on your Mac once (its README) and try it on the test team.
+   - **Report page** (built 2026-12-29, not deployed or tested yet):
+     1. Firebase console > Project settings > General > Your apps > Add app > Web. Name it "Report page". Skip the code it shows.
+     2. `firebase deploy --only functions,hosting`
+     3. Check that `config/operator.email` is the Google account you'll sign in with, and that it has 2-Step Verification on.
+     4. Open https://tracking-1c17a.firebaseapp.com/reports/ and sign in.
 3d. **Passwords, email verification, and phone sign-in** (built 2026-12-24). In Firebase console > Authentication, before a build with this goes out:
    - **Turn on Phone:** Sign-in method > Add new provider > Phone > Enable. Until then Continue with Phone shows an error.
    - **Allow US texts only:** Settings > SMS region policy > Allow > United States. New projects allow no regions, and limiting it to the US stops text-message fraud from abroad. US texts cost $0.01 each after the first 10 a day.
