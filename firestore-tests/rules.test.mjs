@@ -536,6 +536,39 @@ describe('athlete approval and code expiry', () => {
     await assertFails(updateDoc(doc(as('newbie'), `teams/${TEAM}/members/newbie`), { status: 'active' }));
   });
 
+  test('a waiting athlete sees the event groups and picks theirs, as often as they like', async () => {
+    await env.withSecurityRulesDisabled(async (c) => {
+      await updateDoc(doc(c.firestore(), `teams/${TEAM}`), { autoAcceptAthletes: false });
+      await setDoc(doc(c.firestore(), `teams/${TEAM}/eventGroups/shortSprint`), { name: 'Short Sprints', order: 0 });
+      await setDoc(doc(c.firestore(), `teams/${TEAM}/eventGroups/hurdles`), { name: 'Hurdles', order: 1 });
+    });
+    await assertSucceeds(join('pending'));
+    await assertSucceeds(getDocs(collection(as('newbie'), `teams/${TEAM}/eventGroups`)));
+    await assertFails(getDocs(collection(as('outsider'), `teams/${TEAM}/eventGroups`)));
+    const pick = (groupID, extra = {}) => updateDoc(doc(as('newbie'), `teams/${TEAM}/members/newbie`), { eventGroupID: groupID, choseOwnGroup: true, ...extra });
+    await assertFails(pick('noSuchGroup'));
+    await assertFails(updateDoc(doc(as('newbie'), `teams/${TEAM}/members/newbie`), { eventGroupID: 'hurdles' }));
+    await assertFails(pick('hurdles', { genderGroupID: 'men' }));
+    await assertSucceeds(pick('hurdles'));
+    await assertSucceeds(pick('shortSprint'));
+  });
+
+  test('an athlete let straight in picks a group once, only while unassigned', async () => {
+    await env.withSecurityRulesDisabled(async (c) => {
+      await setDoc(doc(c.firestore(), `teams/${TEAM}/eventGroups/shortSprint`), { name: 'Short Sprints', order: 0 });
+      await setDoc(doc(c.firestore(), `teams/${TEAM}/eventGroups/hurdles`), { name: 'Hurdles', order: 1 });
+    });
+    await assertSucceeds(join(null));
+    const pick = (groupID) => updateDoc(doc(as('newbie'), `teams/${TEAM}/members/newbie`), { eventGroupID: groupID, choseOwnGroup: true });
+    await assertSucceeds(pick('hurdles'));
+    await assertFails(pick('shortSprint'));
+    // Someone the coach already put in a group can't move themselves.
+    await assertFails(updateDoc(doc(as('athlete'), `teams/${TEAM}/members/athlete`), { eventGroupID: 'hurdles', choseOwnGroup: true }));
+    // Changing their name keeps the flag as it is.
+    await assertFails(updateDoc(doc(as('newbie'), `teams/${TEAM}/members/newbie`), { name: 'Newer', choseOwnGroup: false }));
+    await assertSucceeds(updateDoc(doc(as('newbie'), `teams/${TEAM}/members/newbie`), { name: 'Newer' }));
+  });
+
   test('a roster coach approves a pending athlete', async () => {
     await env.withSecurityRulesDisabled(async (c) => {
       await updateDoc(doc(c.firestore(), `teams/${TEAM}`), { autoAcceptAthletes: false });
@@ -887,6 +920,28 @@ describe('roster names', () => {
 
   test("an athlete can't link a roster name to their own member document", async () => {
     await assertFails(updateDoc(doc(as('athlete'), `teams/${TEAM}/members/athlete`), { rosterID: 'r1' }));
+    await assertFails(updateDoc(doc(as('athlete'), `teams/${TEAM}/members/athlete`), { rosterName: 'Jordan Lee' }));
+  });
+
+  test('a roster coach links a name to an athlete who has none, including one waiting for approval', async () => {
+    await seedName('r1');
+    await seedName('r2', { name: 'Sam Park' });
+    await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), `teams/${TEAM}/members/newbie`),
+      { name: 'New', role: 'athlete', eventGroupID: '', genderGroupID: '', joinCode: CODE, status: 'pending' }));
+    // Not to a coach, someone off the team, or by the timing-only coach.
+    await assertFails(updateDoc(doc(as('coach'), `teams/${TEAM}/roster/r1`), { claimedBy: 'asst', claimedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(as('coach'), `teams/${TEAM}/roster/r1`), { claimedBy: 'nobody', claimedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(as('asst'), `teams/${TEAM}/roster/r1`), { claimedBy: 'newbie', claimedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(as('coach'), `teams/${TEAM}/roster/r1`), { claimedBy: 'newbie', name: 'New' }));
+    await assertSucceeds(updateDoc(doc(as('coach'), `teams/${TEAM}/roster/r1`), { claimedBy: 'newbie', claimedAt: serverTimestamp() }));
+    // An athlete already linked to a name can't get a second.
+    await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), `teams/${TEAM}/members/athlete`), { rosterID: 'r9' }));
+    await assertFails(updateDoc(doc(as('coach'), `teams/${TEAM}/roster/r2`), { claimedBy: 'athlete', claimedAt: serverTimestamp() }));
+  });
+
+  test("only the server reads and writes what moved when a name was linked", async () => {
+    await assertFails(getDoc(doc(as('coach'), `teams/${TEAM}/rosterLinks/athlete`)));
+    await assertFails(setDoc(doc(as('coach'), `teams/${TEAM}/rosterLinks/athlete`), { rosterID: 'r1' }));
   });
 
   test('coaches time a roster name like any athlete', async () => {

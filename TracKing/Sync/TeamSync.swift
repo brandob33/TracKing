@@ -386,6 +386,8 @@ final class TeamSync {
             if athlete.name != name { athlete.name = name }
             if athlete.eventGroupID != eventGroupID { athlete.eventGroupID = eventGroupID }
             if !genderGroupID.isEmpty, athlete.genderGroupID != genderGroupID { athlete.genderGroupID = genderGroupID }
+            let rosterName = data["rosterID"] == nil ? "" : (data["rosterName"] as? String ?? "")
+            if athlete.linkedRosterName != rosterName { athlete.linkedRosterName = rosterName }
             syncedGroups[document.documentID] = (athlete.eventGroupID, athlete.genderGroupID)
         }
 

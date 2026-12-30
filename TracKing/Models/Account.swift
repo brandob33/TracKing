@@ -57,8 +57,17 @@ struct Team: Codable, Equatable {
     /// High school, college, or personal training (`TeamLevel`). Teams made before it was
     /// asked count as high school, which has the most protections.
     var level: String?
+    /// The event group new athletes start in, picked by the head coach. Missing means the first group.
+    var newAthleteGroupID: String?
 
     var teamLevel: TeamLevel { level.flatMap(TeamLevel.init) ?? .highSchool }
+
+    /// The group a new athlete starts in: the head coach's pick, or the first group if that's gone
+    /// or was never picked. Empty when the team has no groups.
+    func newAthleteGroup(from groupIDs: [String]) -> String {
+        if let newAthleteGroupID, groupIDs.contains(newAthleteGroupID) { return newAthleteGroupID }
+        return groupIDs.first ?? ""
+    }
 
     /// Free teams have up to this many athletes.
     static let freeAthleteLimit = 5
@@ -114,6 +123,10 @@ struct TeamMember: Codable, Hashable {
     /// For an athlete: the name their coach added before they joined, once they've claimed it.
     /// Set by the server.
     var rosterID: String?
+    /// For an athlete: that roster name, to show the coach what they're linked to. Set by the server.
+    var rosterName: String?
+    /// For an athlete: they picked their own event group when they joined. A coach can change it.
+    var choseOwnGroup: Bool?
 
     var isPending: Bool { status == TeamMember.pending }
 

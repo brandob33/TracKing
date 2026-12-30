@@ -18,6 +18,8 @@ final class Athlete {
     /// A name the coach added before the athlete has the app. The coach times them like anyone
     /// else; when they join and claim the name, their times move to their account.
     var isRosterOnly: Bool = false
+    /// For an athlete who joined: the roster name they're linked to, if any, so a coach can unlink it.
+    var linkedRosterName: String = ""
 
     init(
         name: String = "",

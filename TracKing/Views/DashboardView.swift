@@ -37,6 +37,8 @@ struct DashboardView: View {
 
                     RosterClaimCard()
 
+                    GroupPickCard()
+
                     WeekStrip(selectedDate: $selectedDate, workoutDays: workoutDays)
                         .padding(.vertical, 10)
                         .padding(.horizontal, 6)

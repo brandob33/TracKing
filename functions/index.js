@@ -443,11 +443,12 @@ exports.appStoreNotifications = onRequest(async (req, res) => {
 // countAthletes: keeps `athleteCount` on the team (athletes on it or waiting for approval), so
 // the security rules can hold Free teams to 5 athletes. It also keeps `coachCount`, which the
 // rules use to require at least two coaches in every chat that protects a minor.
-/** When an athlete claims a name their coach added (teams/{team}/roster/{id}), move everything
- * filed under that name to their account: logged times, attendance, and day groups. Their
- * member document gets the name's groups if the coach hadn't picked theirs yet, and the
- * roster ID, so they can't claim a second name. Then the name comes off the roster, since
- * the athlete is on it themselves now. */
+/** When an athlete claims a name their coach added (teams/{team}/roster/{id}), or a roster coach
+ * links it to them, move everything filed under that name to their account: logged times,
+ * attendance, and day groups. Their member document gets the name's group (over one they picked
+ * themselves) and the roster ID, so they can't claim a second name. What moved is kept in
+ * teams/{team}/rosterLinks/{uid}, so unlinkRosterSpot can put it back. Then the name comes off
+ * the roster, since the athlete is on it themselves now. */
 exports.claimRosterSpot = onDocumentUpdated("teams/{teamID}/roster/{rosterID}", async (event) => {
   const before = event.data.before.data() || {};
   const after = event.data.after.data() || {};
@@ -473,11 +474,13 @@ exports.claimRosterSpot = onDocumentUpdated("teams/{teamID}/roster/{rosterID}", 
     batch = db.batch();
     writes = 0;
   };
+  const resultIDs = [];
   for (const doc of results.docs) {
     const data = doc.data();
     const newID = `${data.workoutID}_${data.setID}_${data.repNumber}_${uid}`;
     batch.set(teamRef.collection("results").doc(newID), {...data, athleteID: uid});
     batch.delete(doc.ref);
+    resultIDs.push(newID);
     writes += 2;
     if (writes >= 400) await flush();
   }
@@ -485,30 +488,127 @@ exports.claimRosterSpot = onDocumentUpdated("teams/{teamID}/roster/{rosterID}", 
 
   // Sessions that mark them absent or time them in a day group.
   const workouts = await teamRef.collection("workouts").get();
+  const workoutIDs = [];
   for (const doc of workouts.docs) {
     const data = doc.data();
     const absent = data.absentAthleteIDs || [];
     const dayGroups = data.dayGroups || [];
     const inDayGroup = dayGroups.some((group) => (group.athleteIDs || []).includes(rosterID));
     if (!absent.includes(rosterID) && !inDayGroup) continue;
-    const swap = (ids) => ids.map((id) => (id === rosterID ? uid : id));
-    batch.update(doc.ref, {
-      absentAthleteIDs: swap(absent),
-      dayGroups: dayGroups.map((group) => ({...group, athleteIDs: swap(group.athleteIDs || [])})),
-    });
+    batch.update(doc.ref, swapAthlete(data, rosterID, uid));
+    workoutIDs.push(doc.id);
     writes += 1;
     if (writes >= 400) await flush();
   }
 
   const memberData = member.data();
-  const fields = {rosterID};
-  if (!memberData.eventGroupID && after.eventGroupID) fields.eventGroupID = after.eventGroupID;
+  const fields = {rosterID, rosterName: after.name || ""};
+  // The coach's group for the name wins over one the athlete picked for themselves.
+  if (after.eventGroupID && (!memberData.eventGroupID || memberData.choseOwnGroup === true)) {
+    fields.eventGroupID = after.eventGroupID;
+  }
   if (!memberData.genderGroupID && after.genderGroupID) fields.genderGroupID = after.genderGroupID;
   batch.update(member.ref, fields);
+  batch.set(teamRef.collection("rosterLinks").doc(uid), {
+    rosterID,
+    name: after.name || "",
+    eventGroupID: after.eventGroupID || "",
+    genderGroupID: after.genderGroupID || "",
+    createdBy: after.createdBy || "",
+    linkedAt: FieldValue.serverTimestamp(),
+    resultIDs,
+    workoutIDs,
+  });
   batch.delete(event.data.after.ref);
-  writes += 2;
+  writes += 3;
   await flush();
   logger.info("Roster name claimed", {teamID, rosterID, uid, times: results.size});
+});
+
+/** A session's attendance and day groups with one athlete ID swapped for another. */
+function swapAthlete(workout, fromID, toID) {
+  const swap = (ids) => ids.map((id) => (id === fromID ? toID : id));
+  return {
+    absentAthleteIDs: swap(workout.absentAthleteIDs || []),
+    dayGroups: (workout.dayGroups || []).map((group) => ({...group, athleteIDs: swap(group.athleteIDs || [])})),
+  };
+}
+
+// Callable: a roster coach undoes a link between a name they added and an athlete's account,
+// e.g. when an athlete claimed the wrong name. The name goes back on the roster with the times
+// and attendance that moved when it was linked; anything logged since stays with the athlete.
+exports.unlinkRosterSpot = onCall({enforceAppCheck: true}, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in first.");
+  const teamID = typeof request.data.teamID === "string" ? request.data.teamID : "";
+  const uid = typeof request.data.athleteID === "string" ? request.data.athleteID : "";
+  if (!teamID || !uid || teamID.includes("/") || uid.includes("/")) {
+    throw new HttpsError("invalid-argument", "Missing team or athlete.");
+  }
+
+  const db = getFirestore();
+  const teamRef = db.collection("teams").doc(teamID);
+  const [team, coach] = await Promise.all([teamRef.get(), teamRef.collection("members").doc(request.auth.uid).get()]);
+  if (!team.exists) throw new HttpsError("not-found", "No such team.");
+  const isHead = (team.data().headCoachID || team.data().createdBy) === request.auth.uid;
+  const coachData = coach.exists ? coach.data() : {};
+  const canRoster = coachData.role === "coach" && coachData.status !== "pending" &&
+      (isHead || (coachData.permissions || []).includes("roster"));
+  if (!canRoster) throw new HttpsError("permission-denied", "Only coaches who manage the roster can unlink a name.");
+
+  const linkRef = teamRef.collection("rosterLinks").doc(uid);
+  const [link, member] = await Promise.all([linkRef.get(), teamRef.collection("members").doc(uid).get()]);
+  if (!link.exists || !member.exists) throw new HttpsError("not-found", "This athlete isn't linked to a roster name.");
+  const {rosterID, name, eventGroupID, genderGroupID, createdBy} = link.data();
+  const resultIDs = link.data().resultIDs || [];
+  const workoutIDs = link.data().workoutIDs || [];
+
+  let batch = db.batch();
+  let writes = 0;
+  const flush = async () => {
+    if (writes > 0) await batch.commit();
+    batch = db.batch();
+    writes = 0;
+  };
+
+  for (const id of resultIDs) {
+    const doc = await teamRef.collection("results").doc(id).get();
+    if (!doc.exists || doc.data().athleteID !== uid) continue;
+    const data = doc.data();
+    const oldID = `${data.workoutID}_${data.setID}_${data.repNumber}_${rosterID}`;
+    batch.set(teamRef.collection("results").doc(oldID), {...data, athleteID: rosterID});
+    batch.delete(doc.ref);
+    writes += 2;
+    if (writes >= 400) await flush();
+  }
+  for (const id of workoutIDs) {
+    const doc = await teamRef.collection("workouts").doc(id).get();
+    if (!doc.exists) continue;
+    batch.update(doc.ref, swapAthlete(doc.data(), uid, rosterID));
+    writes += 1;
+    if (writes >= 400) await flush();
+  }
+
+  batch.set(teamRef.collection("roster").doc(rosterID), {
+    name: name || "Athlete",
+    eventGroupID: eventGroupID || "",
+    genderGroupID: genderGroupID || "",
+    createdBy: createdBy || request.auth.uid,
+    createdAt: FieldValue.serverTimestamp(),
+    claimedBy: null,
+  });
+  batch.update(member.ref, {rosterID: FieldValue.delete(), rosterName: FieldValue.delete()});
+  batch.delete(linkRef);
+  writes += 3;
+  await flush();
+  logger.info("Roster name unlinked", {teamID, rosterID, uid, by: request.auth.uid, times: resultIDs.length});
+  return {ok: true};
+});
+
+// forgetRosterLink: an athlete who leaves the team, is removed, or deletes their account can't
+// be unlinked anymore, so their record of what moved goes too.
+exports.forgetRosterLink = onDocumentDeleted("teams/{teamID}/members/{uid}", async (event) => {
+  const {teamID, uid} = event.params;
+  await getFirestore().doc(`teams/${teamID}/rosterLinks/${uid}`).delete();
 });
 
 exports.countAthletes = onDocumentWritten("teams/{teamID}/members/{uid}", async (event) => {

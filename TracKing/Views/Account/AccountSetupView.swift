@@ -314,20 +314,27 @@ struct PendingApprovalView: View {
     @State private var message: String?
 
     var body: some View {
-        ContentUnavailableView {
-            Label("Waiting for Your Coach", systemImage: "hourglass")
-        } description: {
-            Text("You asked to join \(auth.team?.name ?? "the team"). You'll see the team's plan as soon as a coach approves you.")
-            if let message {
-                Text(message).foregroundStyle(.red)
-            }
-        } actions: {
-            Button("Cancel Request", role: .destructive) {
-                Task {
-                    do { try await auth.cancelJoinRequest() } catch { message = error.localizedDescription }
+        ScrollView {
+            VStack(spacing: 8) {
+                ContentUnavailableView {
+                    Label("Waiting for Your Coach", systemImage: "hourglass")
+                } description: {
+                    Text("You asked to join \(auth.team?.name ?? "the team"). You'll see the team's plan as soon as a coach approves you.")
+                    if let message {
+                        Text(message).foregroundStyle(.red)
+                    }
+                } actions: {
+                    Button("Cancel Request", role: .destructive) {
+                        Task {
+                            do { try await auth.cancelJoinRequest() } catch { message = error.localizedDescription }
+                        }
+                    }
+                    Button("Sign Out") { auth.signOut() }
                 }
+                GroupPickCard()
+                    .padding(.horizontal)
             }
-            Button("Sign Out") { auth.signOut() }
+            .padding(.top, 40)
         }
         .background(Color.screenBackground)
     }

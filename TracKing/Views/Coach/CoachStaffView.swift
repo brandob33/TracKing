@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 
 /// The team's coaches. The head coach invites assistants, sets what each can do, and can
 /// hand the team to someone else; assistants see who's on staff and what they can do.
@@ -321,7 +322,10 @@ private struct PermissionToggles: View {
 /// in, when it expires, and making a new one.
 struct AthleteJoiningView: View {
     @Environment(AuthModel.self) private var auth
+    @Query(sort: \EventGroup.order) private var groups: [EventGroup]
     @State private var staff: StaffModel?
+
+    private var liveGroups: [EventGroup] { groups.filter { !$0.isGone } }
     @State private var lifetime = CodeLifetime.never
     @State private var isConfirmingNewCode = false
     @State private var errorMessage: String?
@@ -380,6 +384,19 @@ struct AthleteJoiningView: View {
                     Text(team.acceptsAthletesAutomatically
                         ? "Anyone with the code joins right away. Good when you've shared it with the whole team."
                         : "Athletes who use the code wait under Join Requests on the Team tab until a coach approves them.")
+                }
+
+                if !liveGroups.isEmpty {
+                    Section {
+                        Picker("New Athletes Start In", selection: Binding(
+                            get: { team.newAthleteGroup(from: liveGroups.map(\.groupID)) },
+                            set: { groupID in run { try await $0.setNewAthleteGroup(groupID) } }
+                        )) {
+                            ForEach(liveGroups) { Text($0.name).tag($0.groupID) }
+                        }
+                    } footer: {
+                        Text("New athletes pick their own group when they join, starting with this one. Join requests start in the group they picked, and you can change anyone's group on the Team tab.")
+                    }
                 }
 
                 Section {

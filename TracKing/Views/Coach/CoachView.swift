@@ -87,7 +87,7 @@ struct CoachView: View {
         NavigationStack {
             List { Group {
                 if access.can(.roster), let staff, !staff.pendingAthletes.isEmpty {
-                    JoinRequestsSection(staff: staff, errorMessage: $requestError)
+                    JoinRequestsSection(staff: staff, groups: groups, openNames: roster.filter(\.isRosterOnly), errorMessage: $requestError)
                 }
 
                 Section {
@@ -241,6 +241,15 @@ struct CoachView: View {
                         .padding(.vertical, 2)
                         .background(Theme.quietFill, in: .capsule)
                         .accessibilityLabel("hasn't joined yet")
+                } else if access.can(.roster), athlete.linkedRosterName.isEmpty,
+                          RosterLink.suggestion(for: athlete.name, in: roster.filter(\.isRosterOnly)) != nil {
+                    // Joined, and a name the coach added matches: tap through to link it.
+                    Label("Link name", systemImage: "link")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Theme.blue)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Theme.blue.opacity(0.12), in: .capsule)
                 }
             }
         }
@@ -322,9 +331,25 @@ struct AthleteAssignmentView: View {
     @Bindable var athlete: Athlete
 
     @Query(sort: \EventGroup.order) private var groups: [EventGroup]
+    @Query(sort: \Athlete.name) private var athletes: [Athlete]
     @Environment(AuthModel.self) private var auth
     @Environment(\.teamAccess) private var access
     @State private var isInvitingParent = false
+    @State private var linking: Athlete?
+    @State private var isConfirmingUnlink = false
+    @State private var isWorking = false
+    @State private var linkError: String?
+
+    /// Names the coach added that nobody has claimed, best match first.
+    private var openNames: [Athlete] {
+        let names = athletes.filter { $0.isRosterOnly && !$0.isGone }
+        guard let match = RosterLink.suggestion(for: athlete.name, in: names)?.name else { return names }
+        return [match] + names.filter { $0.athleteID != match.athleteID }
+    }
+
+    private var canLink: Bool {
+        auth.account?.teamID != nil && access.can(.roster) && !athlete.isRosterOnly && !athlete.athleteID.isEmpty && !SampleData.isDemo
+    }
 
     var body: some View {
         if athlete.isGone {
@@ -369,15 +394,106 @@ struct AthleteAssignmentView: View {
                     Text("Makes a one-time code for \(athlete.name.isEmpty ? "this athlete" : athlete.name)'s parent or guardian. Parents see the athlete's workouts, times, and announcements, and change nothing.")
                 }
             }
+
+            if canLink {
+                rosterNameSection
+            }
         }
         .listRowBackground(Theme.card)
         }
         .themedList()
+        .disabled(isWorking)
         .sheet(isPresented: $isInvitingParent) {
             InviteParentView(athleteID: athlete.athleteID, athleteName: athlete.name.isEmpty ? "your athlete" : athlete.name)
         }
+        .confirmationDialog(
+            "Link to \(linking?.name ?? "")?",
+            isPresented: Binding(get: { linking != nil }, set: { if !$0 { linking = nil } }),
+            titleVisibility: .visible,
+            presenting: linking
+        ) { name in
+            Button("Link") { link(name) }
+        } message: { name in
+            Text("Times and attendance you logged for \(name.name) move to \(athlete.name.isEmpty ? "this athlete" : athlete.name), and they join \(name.name)'s group. You can unlink it later.")
+        }
+        .confirmationDialog("Unlink \(athlete.linkedRosterName)?", isPresented: $isConfirmingUnlink, titleVisibility: .visible) {
+            Button("Unlink", role: .destructive, action: unlink)
+        } message: {
+            Text("\(athlete.linkedRosterName) goes back on the roster with the times logged for it before it was linked. Times logged since stay with \(athlete.name.isEmpty ? "this athlete" : athlete.name).")
+        }
+        .alert("Couldn't Change the Roster Name", isPresented: Binding(get: { linkError != nil }, set: { if !$0 { linkError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(linkError ?? "")
+        }
         .navigationTitle(athlete.name.isEmpty ? "Athlete" : athlete.name)
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// Which name the coach added, if any, this athlete's account is linked to.
+    @ViewBuilder
+    private var rosterNameSection: some View {
+        if !athlete.linkedRosterName.isEmpty {
+            Section {
+                LabeledContent("Linked To", value: athlete.linkedRosterName)
+                Button("Unlink Roster Name", systemImage: "xmark.circle", role: .destructive) { isConfirmingUnlink = true }
+            } header: {
+                Text("Roster Name")
+            } footer: {
+                Text("Linked the wrong name? Unlink it to put the name back on the roster with its times.")
+            }
+        } else if !openNames.isEmpty {
+            Section {
+                Menu {
+                    ForEach(openNames) { name in
+                        Button(name.name) { linking = name }
+                    }
+                } label: {
+                    Label(isWorking ? "Linking…" : "Link to a Roster Name", systemImage: "link")
+                }
+                if let match = RosterLink.suggestion(for: athlete.name, in: openNames) {
+                    Button("Link to \(match.name.name)", systemImage: "person.crop.circle.badge.checkmark") { linking = match.name }
+                        .fontWeight(.semibold)
+                }
+            } header: {
+                Text("Roster Name")
+            } footer: {
+                if let match = RosterLink.suggestion(for: athlete.name, in: openNames), !match.isExact {
+                    Text("\(match.name.name) is a possible match. Check it's the same person before linking.")
+                } else {
+                    Text("Did you add \(athlete.name.isEmpty ? "this athlete" : athlete.name) by name before they joined? Link it to move those times to their account.")
+                }
+            }
+        }
+    }
+
+    private func link(_ name: Athlete) {
+        guard let teamID = auth.account?.teamID else { return }
+        let rosterID = name.athleteID
+        isWorking = true
+        Task {
+            do {
+                try await RosterLink.link(rosterID: rosterID, to: athlete.athleteID, teamID: teamID)
+                Haptics.success()
+            } catch {
+                linkError = "That name may already be linked to someone else. Check the roster and try again."
+            }
+            isWorking = false
+        }
+    }
+
+    private func unlink() {
+        guard let teamID = auth.account?.teamID else { return }
+        isWorking = true
+        Task {
+            do {
+                try await RosterLink.unlink(athleteID: athlete.athleteID, teamID: teamID)
+                Haptics.success()
+            } catch {
+                linkError = "Couldn't unlink right now. Check your connection and try again."
+            }
+            isWorking = false
+        }
     }
 }
 
@@ -387,29 +503,63 @@ struct AthleteAssignmentView: View {
         .modelContainer(SampleData.previewContainer)
 }
 
-/// Athletes who used the join code while approval was on, for a roster coach to let in.
+/// Athletes who used the join code while approval was on, for a roster coach to let in. Each
+/// starts in the group they picked (or the team's group for new athletes), linked to the
+/// matching name the coach added, so Approve is usually one tap.
 private struct JoinRequestsSection: View {
     let staff: StaffModel
+    let groups: [EventGroup]
+    /// Names the coach added that nobody has claimed yet.
+    let openNames: [Athlete]
     @Binding var errorMessage: String?
+
+    @Environment(AuthModel.self) private var auth
+    /// The coach's changes to each athlete's group, by athlete ID.
+    @State private var pickedGroups: [String: String] = [:]
+    /// The coach's changes to each athlete's roster name, by athlete ID: a roster ID, or "" for none.
+    @State private var pickedNames: [String: String] = [:]
+
+    private var groupIDs: [String] { groups.filter { !$0.isGone }.map(\.groupID) }
+
+    private func groupID(for athlete: StaffModel.Person) -> String {
+        if let picked = pickedGroups[athlete.id] { return picked }
+        if groupIDs.contains(athlete.member.eventGroupID) { return athlete.member.eventGroupID }
+        return auth.team?.newAthleteGroup(from: groupIDs) ?? groupIDs.first ?? ""
+    }
+
+    /// The name shown for an athlete: the coach's pick, or a suggested match.
+    private func rosterName(for athlete: StaffModel.Person) -> (name: Athlete, isSuggestion: Bool, isExact: Bool)? {
+        if let picked = pickedNames[athlete.id] {
+            return openNames.first { $0.athleteID == picked }.map { ($0, false, true) }
+        }
+        return RosterLink.suggestion(for: athlete.member.name, in: openNames).map { ($0.name, true, $0.isExact) }
+    }
+
+    /// Every waiting athlete with what's picked for them. A name goes to one athlete only.
+    /// With `exactOnly`, a partial match ("Brandon" for "Brandon Burns") isn't linked, so
+    /// Approve All never links a name the coach hasn't looked at.
+    private func choices(exactOnly: Bool = false) -> [(StaffModel.Person, eventGroupID: String, rosterID: String?)] {
+        var used = Set<String>()
+        return staff.pendingAthletes.map { athlete in
+            let shown = rosterName(for: athlete)
+            var rosterID = shown?.name.athleteID
+            if exactOnly, shown?.isExact == false { rosterID = nil }
+            if let id = rosterID, !used.insert(id).inserted { rosterID = nil }
+            return (athlete, groupID(for: athlete), rosterID)
+        }
+    }
 
     var body: some View {
         Section {
             if staff.pendingAthletes.count > 1 {
                 Button("Approve All \(staff.pendingAthletes.count)", systemImage: "checkmark.circle.fill") {
-                    run { try await staff.approveAll() }
+                    let choices = choices(exactOnly: true)
+                    run { try await staff.approveAll(choices) }
                 }
                 .fontWeight(.semibold)
             }
-            ForEach(staff.pendingAthletes) { athlete in
-                HStack {
-                    Text(athlete.name)
-                    Spacer()
-                    Button("Decline", role: .destructive) { run { try await staff.decline(athlete) } }
-                        .buttonStyle(.bordered)
-                    Button("Approve") { run { try await staff.approve(athlete) } }
-                        .buttonStyle(.borderedProminent)
-                }
-                .controlSize(.small)
+            ForEach(choices(), id: \.0.id) { athlete, eventGroupID, rosterID in
+                requestRow(athlete, eventGroupID: eventGroupID, rosterID: rosterID)
             }
         } header: {
             Text("Join Requests")
@@ -417,9 +567,73 @@ private struct JoinRequestsSection: View {
             if let errorMessage {
                 Text(errorMessage).foregroundStyle(.red)
             } else {
-                Text("They used your team code or invite link. Approve only athletes you know. If you added them by name, they can claim it once they're in, and keep their times.")
+                Text("They used your team code or invite link. Approve only athletes you know. Linking a name you added moves the times you logged for it to their account. Approve All links exact name matches only.")
             }
         }
+    }
+
+    private func requestRow(_ athlete: StaffModel.Person, eventGroupID: String, rosterID: String?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(athlete.name)
+                    .fontWeight(.semibold)
+                Spacer()
+                Button("Decline", role: .destructive) { run { try await staff.decline(athlete) } }
+                    .buttonStyle(.bordered)
+                Button("Approve") { run { try await staff.approve(athlete, eventGroupID: eventGroupID, rosterID: rosterID) } }
+                    .buttonStyle(.borderedProminent)
+            }
+            .controlSize(.small)
+
+            HStack(spacing: 8) {
+                Menu {
+                    Picker("Event Group", selection: Binding(get: { eventGroupID }, set: { pickedGroups[athlete.id] = $0 })) {
+                        Text("Unassigned").tag("")
+                        ForEach(groups.filter { !$0.isGone }) { group in
+                            Text(group.name).tag(group.groupID)
+                        }
+                    }
+                } label: {
+                    chip(groups.first { $0.groupID == eventGroupID }?.name ?? "Unassigned", systemImage: "person.3")
+                }
+                if !openNames.isEmpty {
+                    Menu {
+                        Picker("Roster Name", selection: Binding(get: { rosterID ?? "" }, set: { pickedNames[athlete.id] = $0 })) {
+                            Text("Don't Link").tag("")
+                            ForEach(openNames) { name in
+                                Text(name.name).tag(name.athleteID)
+                            }
+                        }
+                    } label: {
+                        chip(openNames.first { $0.athleteID == rosterID }.map { "Link to \($0.name)" } ?? "No Roster Name", systemImage: "link")
+                    }
+                }
+            }
+            if let shown = rosterName(for: athlete), shown.isSuggestion, !shown.isExact, rosterID == shown.name.athleteID {
+                Label("Possible match. Check it's the same person before approving.", systemImage: "questionmark.circle")
+                    .font(.caption)
+                    .foregroundStyle(Theme.rest)
+            }
+            if athlete.member.choseOwnGroup == true, pickedGroups[athlete.id] == nil, eventGroupID == athlete.member.eventGroupID {
+                Text("They picked this group.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func chip(_ title: String, systemImage: String) -> some View {
+        HStack(spacing: 4) {
+            Label(title, systemImage: systemImage)
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.caption2)
+        }
+        .font(.caption.weight(.semibold))
+        .lineLimit(1)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(Theme.quietFill, in: .capsule)
     }
 
     private func run(_ action: @escaping () async throws -> Void) {

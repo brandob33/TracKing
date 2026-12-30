@@ -222,6 +222,8 @@ service cloud.firestore {
         && request.resource.data.get('status', 'active') == resource.data.get('status', 'active')
         && request.resource.data.get('permissions', []) == resource.data.get('permissions', [])
         && request.resource.data.get('rosterID', '') == resource.data.get('rosterID', '')
+        && request.resource.data.get('rosterName', '') == resource.data.get('rosterName', '')
+        && request.resource.data.get('choseOwnGroup', false) == resource.data.get('choseOwnGroup', false)
         && request.resource.data.get('athleteIDs', []) == resource.data.get('athleteIDs', [])
         && (request.resource.data.get('adultOn', '') == resource.data.get('adultOn', '')
             || request.resource.data.adultOn == adultOnFor(request.auth.uid));
@@ -378,6 +380,16 @@ service cloud.firestore {
               && request.resource.data.get('adultOn', '') == resource.data.get('adultOn', ''))
           // Anyone can change their own name, but nothing a coach sets.
           || (request.auth.uid == uid && keepsCoachFields())
+          // A new athlete picks their own event group, so the coach can approve them in one
+          // tap: as often as they like while waiting for approval, and once after that if they're
+          // still unassigned. Coaches can change it later.
+          || (request.auth.uid == uid && resource.data.role == 'athlete'
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['eventGroupID', 'choseOwnGroup'])
+              && request.resource.data.choseOwnGroup == true
+              && (resource.data.get('status', 'active') == 'pending'
+                  || (resource.data.get('eventGroupID', '') == '' && resource.data.get('choseOwnGroup', false) != true))
+              && request.resource.data.eventGroupID is string
+              && exists(/databases/$(database)/documents/teams/$(team)/eventGroups/$(request.resource.data.eventGroupID)))
           // A parent switches between the athletes they follow (siblings).
           || (request.auth.uid == uid && resource.data.role == 'parent'
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['athleteID'])
@@ -460,7 +472,16 @@ service cloud.firestore {
               && resource.data.get('claimedBy', null) == null
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimedBy', 'claimedAt'])
               && request.resource.data.claimedBy == request.auth.uid
-              && myMember(team).get('rosterID', '') == '');
+              && myMember(team).get('rosterID', '') == '')
+          // A roster coach links an unclaimed name to an athlete who joined (or asked to) and
+          // isn't linked to one yet. claimRosterSpot does the rest.
+          || (can(team, 'roster')
+              && resource.data.get('claimedBy', null) == null
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimedBy', 'claimedAt'])
+              && request.resource.data.claimedBy is string
+              && exists(memberPath(team, request.resource.data.claimedBy))
+              && get(memberPath(team, request.resource.data.claimedBy)).data.role == 'athlete'
+              && get(memberPath(team, request.resource.data.claimedBy)).data.get('rosterID', '') == '');
         allow delete: if can(team, 'roster') && resource.data.get('claimedBy', null) == null;
       }
 
@@ -641,9 +662,11 @@ service cloud.firestore {
         allow write: if can(team, 'plan');
       }
 
-      // The plan: weeks, workouts, event groups, and the series library.
+      // The plan: weeks, workouts, event groups, and the series library. Athletes waiting for
+      // approval see the event group names too, to pick theirs.
       match /{collection}/{doc} {
-        allow read: if isMember(team) && collection in ['weeks', 'workouts', 'eventGroups', 'series'];
+        allow read: if (isMember(team) && collection in ['weeks', 'workouts', 'eventGroups', 'series'])
+          || (collection == 'eventGroups' && signedIn() && exists(memberPath(team, request.auth.uid)));
         allow write: if can(team, 'plan') && collection in ['weeks', 'workouts', 'eventGroups', 'series'];
       }
     }

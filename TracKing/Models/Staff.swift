@@ -136,18 +136,31 @@ final class StaffModel {
 
     // MARK: Athletes waiting to join (roster coaches)
 
-    func approve(_ athlete: Person) async throws {
-        try await teamRef.collection("members").document(athlete.id).updateData(["status": FieldValue.delete()])
+    /// Lets an athlete in, in an event group, and links them to a name the coach added if one
+    /// is picked. A linked name's group replaces this one (`claimRosterSpot`).
+    func approve(_ athlete: Person, eventGroupID: String, rosterID: String?) async throws {
+        let batch = db.batch()
+        add(athlete, eventGroupID: eventGroupID, rosterID: rosterID, to: batch)
+        try await batch.commit()
     }
 
-    /// Lets every waiting athlete in at once. Firestore batches hold up to 500 writes.
-    func approveAll() async throws {
-        for chunk in stride(from: 0, to: pendingAthletes.count, by: 450).map({ Array(pendingAthletes[$0..<min($0 + 450, pendingAthletes.count)]) }) {
+    /// Lets every waiting athlete in at once, each in the group picked for them. Firestore
+    /// batches hold up to 500 writes, and each athlete takes up to two.
+    func approveAll(_ choices: [(Person, eventGroupID: String, rosterID: String?)]) async throws {
+        for start in stride(from: 0, to: choices.count, by: 200) {
             let batch = db.batch()
-            for athlete in chunk {
-                batch.updateData(["status": FieldValue.delete()], forDocument: teamRef.collection("members").document(athlete.id))
+            for (athlete, eventGroupID, rosterID) in choices[start..<min(start + 200, choices.count)] {
+                add(athlete, eventGroupID: eventGroupID, rosterID: rosterID, to: batch)
             }
             try await batch.commit()
+        }
+    }
+
+    private func add(_ athlete: Person, eventGroupID: String, rosterID: String?, to batch: WriteBatch) {
+        batch.updateData(["status": FieldValue.delete(), "eventGroupID": eventGroupID],
+                         forDocument: teamRef.collection("members").document(athlete.id))
+        if let rosterID {
+            RosterLink.link(rosterID: rosterID, to: athlete.id, teamID: teamID, in: batch)
         }
     }
 
@@ -156,6 +169,11 @@ final class StaffModel {
     }
 
     // MARK: The join code (head coach)
+
+    /// The event group new athletes start in.
+    func setNewAthleteGroup(_ groupID: String) async throws {
+        try await teamRef.updateData(["newAthleteGroupID": groupID])
+    }
 
     /// Whether the code lets athletes straight in. Kept on the code's lookup too, so an
     /// athlete's phone knows before joining whether they'll need approval.
